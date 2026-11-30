@@ -1,0 +1,36 @@
+package eu.isygoit.ui.edyra.aps.views.schoollife.health.dialog;
+
+import com.vaadin.flow.component.html.Div;
+import com.vaadin.flow.component.icon.VaadinIcon;
+import eu.isygoit.dto.data.StudentHealthEventDto;
+import eu.isygoit.i18n.I18n;
+import eu.isygoit.ui.edyra.aps.views.common.ApsDetailsDialog;
+import eu.isygoit.ui.edyra.aps.views.common.ApsDialogLayout;
+import eu.isygoit.ui.edyra.aps.views.common.ApsEnumTag;
+
+public final class StudentHealthEventDetailsDialog extends ApsDetailsDialog {
+
+    public StudentHealthEventDetailsDialog(StudentHealthEventDto dto) {
+        super(I18n.t("health.dialog.details.title", dto.getStudentCode()));
+        applyWidth(ApsDialogLayout.WIDTH_M);
+        Div details = createDetailGrid();
+        addFieldToGrid(details, VaadinIcon.USER, I18n.t("health.field.student"), dash(dto.getStudentCode()));
+        addFieldToGrid(details, VaadinIcon.CALENDAR_CLOCK,
+                I18n.t("health.field.event-at"), dash(dto.getEventAt()));
+        ApsEnumTag.addDetailField(details, VaadinIcon.TAG,
+                I18n.t("health.field.category"), dto.getCategory(), "health.category");
+        ApsEnumTag.addDetailField(details, VaadinIcon.HEART,
+                I18n.t("health.field.status"), dto.getStatus(), "health.status");
+        addFieldToGrid(details, VaadinIcon.PHONE, I18n.t("health.field.guardian-notified"),
+                Boolean.TRUE.equals(dto.getGuardianNotified()) ? I18n.t("common.yes") : I18n.t("common.no"));
+        addFieldToGrid(details, VaadinIcon.CALENDAR_CLOCK, I18n.t("health.field.guardian-notified-at"),
+                dash(dto.getGuardianNotifiedAt()));
+        addFieldToGrid(details, VaadinIcon.CALENDAR, I18n.t("health.field.follow-up-date"),
+                dash(dto.getFollowUpDate()));
+        addFieldToGrid(details, VaadinIcon.USER_STAR, I18n.t("health.field.handled-by"),
+                dash(dto.getHandledBy()));
+        addTab(I18n.t("aps.dialog.tab.general"),
+                createSection(I18n.t("aps.dialog.tab.general"), details));
+        addAuditTab(dto.getCreatedBy(), dto.getCreateDate(), dto.getUpdatedBy(), dto.getUpdateDate());
+    }
+}

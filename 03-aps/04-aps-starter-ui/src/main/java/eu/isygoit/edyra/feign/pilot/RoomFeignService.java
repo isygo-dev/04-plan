@@ -1,0 +1,16 @@
+package eu.isygoit.edyra.feign.aps;
+
+import eu.isygoit.api.RoomServiceApi;
+import eu.isygoit.config.FeignConfig;
+import org.springframework.cloud.openfeign.FeignClient;
+import org.springframework.context.annotation.Profile;
+
+@Profile("dev")
+@FeignClient(
+        configuration = FeignConfig.class,
+        name = "edyra-aps-service",
+        contextId = "edyra-aps-room",
+        path = "/api/v1/private/room"
+)
+public interface RoomFeignService extends RoomServiceApi {
+}

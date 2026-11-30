@@ -1,0 +1,50 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xmlns="http://maven.apache.org/POM/4.0.0"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/xsd/maven-4.0.0.xsd">
+    <modelVersion>4.0.0</modelVersion>
+    <version>PLAN-1.0.261129-T0903</version>
+
+    <groupId>eu.isygo-it.services</groupId>
+    <artifactId>workforce-jpa</artifactId>
+    <packaging>jar</packaging>
+
+    <name>PLAN Workforce JPA</name>
+    <description>PLAN Workforce JPA Implementation</description>
+
+    <parent>
+        <groupId>eu.isygo-it.services</groupId>
+        <artifactId>workforce-parent</artifactId>
+        <version>PLAN-1.0.261129-T0903</version>
+        <relativePath>../pom.xml</relativePath>
+    </parent>
+
+    <properties>
+    </properties>
+
+    <dependencies>
+        <dependency>
+            <groupId>eu.isygo-it.services</groupId>
+            <artifactId>service-stack-jpa</artifactId>
+        </dependency>
+
+        <dependency>
+            <groupId>org.projectlombok</groupId>
+            <artifactId>lombok</artifactId>
+            <version>${lombok.version}</version>
+        </dependency>
+
+        <dependency>
+            <groupId>org.postgresql</groupId>
+            <artifactId>postgresql</artifactId>
+        </dependency>
+
+        <dependency>
+            <groupId>eu.isygo-it.services</groupId>
+            <artifactId>workforce-shared</artifactId>
+            <version>PLAN-1.0.261129-T0903</version>
+        </dependency>
+    </dependencies>
+</project>
+
+
