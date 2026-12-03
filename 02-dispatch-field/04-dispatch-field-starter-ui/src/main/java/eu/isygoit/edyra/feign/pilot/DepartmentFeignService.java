@@ -10,7 +10,7 @@ import org.springframework.context.annotation.Profile;
  * <p>Mirrors {@link StudentFeignService} for consistency across the sispatchfield domain.
  * Exposes the full facade surface: CRUD + Image + File + MultiFile.
  */
-@Profile("dev")
+
 @FeignClient(
         configuration = FeignConfig.class,
         name = "edyra-sispatchfield-service",
