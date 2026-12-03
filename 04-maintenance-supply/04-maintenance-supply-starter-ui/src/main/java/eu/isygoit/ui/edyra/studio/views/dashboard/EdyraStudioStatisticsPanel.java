@@ -50,9 +50,9 @@ public class EdyraMaintenanceSupplyStatisticsPanel extends AbstractStatisticsPan
     private EdyraMaintenanceSupplyGeographicMapComponent geographicStats;
 
     public EdyraMaintenanceSupplyStatisticsPanel(UI ui,
-                                     DashboardStatsServiceApi dashboardStatsService,
-                                     StaffFacadeServiceApi staffService,
-                                     RecipientGroupServiceApi recipientGroupService) {
+                                                 DashboardStatsServiceApi dashboardStatsService,
+                                                 StaffFacadeServiceApi staffService,
+                                                 RecipientGroupServiceApi recipientGroupService) {
         super(ui);
         this.dashboardStatsService = dashboardStatsService;
         // Initialize all sections with the dashboard service

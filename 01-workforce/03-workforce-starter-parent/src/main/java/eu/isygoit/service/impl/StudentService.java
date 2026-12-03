@@ -37,7 +37,6 @@ public class StudentService
     static final String ADMISSION_PREFIX = "ADM-";
 
 
-
     @Override
     public AppNextCode initCodeGenerator() {
         return AppNextCode.builder()

@@ -31,10 +31,10 @@ public class WorkforceMainView extends ManagementVerticalView implements HasDyna
 
     @Autowired
     public WorkforceMainView(DashboardStatsServiceApi dashboardStatsService,
-                              StudentFacadeServiceApi studentService,
-                              DailyBriefServiceApi dailyBriefService,
-                              StaffFacadeServiceApi staffService,
-                              RecipientGroupServiceApi recipientGroupService) {
+                             StudentFacadeServiceApi studentService,
+                             DailyBriefServiceApi dailyBriefService,
+                             StaffFacadeServiceApi staffService,
+                             RecipientGroupServiceApi recipientGroupService) {
         this.ui = UI.getCurrent();
 
         ui.getPushConfiguration().setPushMode(com.vaadin.flow.shared.communication.PushMode.AUTOMATIC);

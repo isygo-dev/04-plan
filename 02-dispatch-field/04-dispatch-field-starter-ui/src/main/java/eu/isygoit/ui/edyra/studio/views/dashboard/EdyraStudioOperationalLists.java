@@ -42,7 +42,7 @@ public class EdyraDispatchFieldOperationalLists extends HorizontalLayout {
     private boolean lookupsLoaded;
 
     public EdyraDispatchFieldOperationalLists(StaffFacadeServiceApi staffService,
-                                      RecipientGroupServiceApi recipientGroupService) {
+                                              RecipientGroupServiceApi recipientGroupService) {
         this.staffService = staffService;
         this.recipientGroupService = recipientGroupService;
         setWidthFull();

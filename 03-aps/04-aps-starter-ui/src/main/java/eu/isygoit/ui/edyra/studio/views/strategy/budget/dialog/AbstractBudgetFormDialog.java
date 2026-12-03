@@ -74,14 +74,6 @@ abstract class AbstractBudgetFormDialog extends AbstractBudgetFileFormDialog<Bud
 
     final BudgetView parentView;
     final BudgetFacadeServiceApi service;
-
-    /* Lookup APIs — resolved lazily so a missing bean does not break the dialog. */
-    private ProjectServiceApi projectLookupApi;
-    private DepartmentServiceApi departmentLookupApi;
-    private StaffServiceApi staffLookupApi;
-    private AnnexServiceApi annexServiceApi;
-    private boolean lookupApisResolved;
-
     TextField nameField;
     ComboBox<ProjectMinDto> projectField;
     TextArea descriptionField;
@@ -97,6 +89,12 @@ abstract class AbstractBudgetFormDialog extends AbstractBudgetFileFormDialog<Bud
     ComboBox<StaffMinDto> responsibleField;
     TextField accountCodeField;
     TextArea notesField;
+    /* Lookup APIs — resolved lazily so a missing bean does not break the dialog. */
+    private ProjectServiceApi projectLookupApi;
+    private DepartmentServiceApi departmentLookupApi;
+    private StaffServiceApi staffLookupApi;
+    private AnnexServiceApi annexServiceApi;
+    private boolean lookupApisResolved;
 
     AbstractBudgetFormDialog(String title,
                              Runnable onSuccess,
@@ -107,6 +105,41 @@ abstract class AbstractBudgetFormDialog extends AbstractBudgetFileFormDialog<Bud
         super(title, onSuccess, messagePrefix, creating);
         this.parentView = parentView;
         this.service = service;
+    }
+
+    private static String projectLabel(ProjectMinDto p) {
+        if (p == null) return "";
+        String name = p.getName() == null ? "" : p.getName().trim();
+        String code = p.getCode() == null ? null : p.getCode().trim();
+        if (!name.isEmpty()) {
+            return code == null || code.isEmpty() || code.equals(name) ? name : name + " (" + code + ")";
+        }
+        if (code != null && !code.isEmpty()) return code;
+        return p.getId() == null ? "" : "#" + p.getId();
+    }
+
+    private static String departmentLabel(DepartmentMinDto d) {
+        if (d == null) return "";
+        String name = d.getName() == null ? "" : d.getName().trim();
+        String code = d.getCode() == null ? null : d.getCode().trim();
+        if (!name.isEmpty()) {
+            return code == null || code.isEmpty() || code.equals(name) ? name : name + " (" + code + ")";
+        }
+        if (code != null && !code.isEmpty()) return code;
+        return d.getId() == null ? "" : "#" + d.getId();
+    }
+
+    private static String staffLabel(StaffMinDto s) {
+        if (s == null) return "";
+        String first = s.getFirstName() == null ? "" : s.getFirstName();
+        String last = s.getLastName() == null ? "" : s.getLastName();
+        String name = (first + " " + last).trim();
+        String code = s.getCode() == null ? null : s.getCode().trim();
+        if (!name.isEmpty()) {
+            return code == null || code.isEmpty() ? name : name + " (" + code + ")";
+        }
+        if (code != null && !code.isEmpty()) return code;
+        return s.getId() == null ? "" : "#" + s.getId();
     }
 
     /**
@@ -122,6 +155,10 @@ abstract class AbstractBudgetFormDialog extends AbstractBudgetFileFormDialog<Bud
     AdditionalFilesManager<BudgetLinkedFileDto> customizeFiles(AdditionalFilesManager<BudgetLinkedFileDto> manager) {
         return manager;
     }
+
+    /* ══════════════════════════════════════════════════════════════
+     * Layout
+     * ══════════════════════════════════════════════════════════════ */
 
     @Override
     final ResponseEntity<List<BudgetLinkedFileDto>> upload(Long id, MultipartFile file) {
@@ -139,7 +176,7 @@ abstract class AbstractBudgetFormDialog extends AbstractBudgetFileFormDialog<Bud
     }
 
     /* ══════════════════════════════════════════════════════════════
-     * Layout
+     * Lookup loading
      * ══════════════════════════════════════════════════════════════ */
 
     final void buildForm() {
@@ -251,10 +288,6 @@ abstract class AbstractBudgetFormDialog extends AbstractBudgetFileFormDialog<Bud
         return section;
     }
 
-    /* ══════════════════════════════════════════════════════════════
-     * Lookup loading
-     * ══════════════════════════════════════════════════════════════ */
-
     private void ensureLookupApis() {
         if (lookupApisResolved) return;
         lookupApisResolved = true;
@@ -289,6 +322,10 @@ abstract class AbstractBudgetFormDialog extends AbstractBudgetFileFormDialog<Bud
         }
         return annexServiceApi;
     }
+
+    /* ══════════════════════════════════════════════════════════════
+     * Labels
+     * ══════════════════════════════════════════════════════════════ */
 
     private List<ProjectMinDto> loadProjects() {
         ensureLookupApis();
@@ -336,45 +373,6 @@ abstract class AbstractBudgetFormDialog extends AbstractBudgetFileFormDialog<Bud
             log.warn("Failed to load staff for budget responsible picker", e);
             return new ArrayList<>();
         }
-    }
-
-    /* ══════════════════════════════════════════════════════════════
-     * Labels
-     * ══════════════════════════════════════════════════════════════ */
-
-    private static String projectLabel(ProjectMinDto p) {
-        if (p == null) return "";
-        String name = p.getName() == null ? "" : p.getName().trim();
-        String code = p.getCode() == null ? null : p.getCode().trim();
-        if (!name.isEmpty()) {
-            return code == null || code.isEmpty() || code.equals(name) ? name : name + " (" + code + ")";
-        }
-        if (code != null && !code.isEmpty()) return code;
-        return p.getId() == null ? "" : "#" + p.getId();
-    }
-
-    private static String departmentLabel(DepartmentMinDto d) {
-        if (d == null) return "";
-        String name = d.getName() == null ? "" : d.getName().trim();
-        String code = d.getCode() == null ? null : d.getCode().trim();
-        if (!name.isEmpty()) {
-            return code == null || code.isEmpty() || code.equals(name) ? name : name + " (" + code + ")";
-        }
-        if (code != null && !code.isEmpty()) return code;
-        return d.getId() == null ? "" : "#" + d.getId();
-    }
-
-    private static String staffLabel(StaffMinDto s) {
-        if (s == null) return "";
-        String first = s.getFirstName() == null ? "" : s.getFirstName();
-        String last = s.getLastName() == null ? "" : s.getLastName();
-        String name = (first + " " + last).trim();
-        String code = s.getCode() == null ? null : s.getCode().trim();
-        if (!name.isEmpty()) {
-            return code == null || code.isEmpty() ? name : name + " (" + code + ")";
-        }
-        if (code != null && !code.isEmpty()) return code;
-        return s.getId() == null ? "" : "#" + s.getId();
     }
 
     /* ══════════════════════════════════════════════════════════════

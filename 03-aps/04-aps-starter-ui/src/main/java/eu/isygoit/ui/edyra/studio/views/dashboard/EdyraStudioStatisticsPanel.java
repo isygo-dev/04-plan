@@ -50,9 +50,9 @@ public class EdyraApsStatisticsPanel extends AbstractStatisticsPanel {
     private EdyraApsGeographicMapComponent geographicStats;
 
     public EdyraApsStatisticsPanel(UI ui,
-                                     DashboardStatsServiceApi dashboardStatsService,
-                                     StaffFacadeServiceApi staffService,
-                                     RecipientGroupServiceApi recipientGroupService) {
+                                   DashboardStatsServiceApi dashboardStatsService,
+                                   StaffFacadeServiceApi staffService,
+                                   RecipientGroupServiceApi recipientGroupService) {
         super(ui);
         this.dashboardStatsService = dashboardStatsService;
         // Initialize all sections with the dashboard service

@@ -31,10 +31,10 @@ public class EdyraMaintenanceSupplyMainView extends ManagementVerticalView imple
 
     @Autowired
     public EdyraMaintenanceSupplyMainView(DashboardStatsServiceApi dashboardStatsService,
-                              StudentFacadeServiceApi studentService,
-                              DailyBriefServiceApi dailyBriefService,
-                              StaffFacadeServiceApi staffService,
-                              RecipientGroupServiceApi recipientGroupService) {
+                                          StudentFacadeServiceApi studentService,
+                                          DailyBriefServiceApi dailyBriefService,
+                                          StaffFacadeServiceApi staffService,
+                                          RecipientGroupServiceApi recipientGroupService) {
         this.ui = UI.getCurrent();
 
         ui.getPushConfiguration().setPushMode(com.vaadin.flow.shared.communication.PushMode.AUTOMATIC);
