@@ -1,0 +1,12 @@
+package eu.isygoit.plan.feign.maintenance;
+
+import eu.isygoit.api.AnnexServiceApi;
+import eu.isygoit.config.FeignConfig;
+import org.springframework.cloud.openfeign.FeignClient;
+import org.springframework.context.annotation.Profile;
+
+
+@FeignClient(configuration = FeignConfig.class, name = "maintenance-supply-service", contextId = "maintenance-supply-annex", path = "/api/v1/private/annex")
+public interface AnnexFeignService extends AnnexServiceApi {
+
+}
