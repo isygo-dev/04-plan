@@ -2,28 +2,19 @@
 <project xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns="http://maven.apache.org/POM/4.0.0"
          xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/xsd/maven-4.0.0.xsd">
     <modelVersion>4.0.0</modelVersion>
-    <version>EDYRA-1.0.261129-T0903</version>
+    <version>PLAN-1.0.261129-T0903</version>
 
     <groupId>eu.isygo-it.services</groupId>
-    <artifactId>edyra-aps-parent</artifactId>
+    <artifactId>aps-parent</artifactId>
     <packaging>pom</packaging>
 
-    <name>EDYRA APS</name>
-    <description>
-        EDYRA APS
-        Accompagner
-        Enseignants
-        Créez, évaluez et faites grandir les talents au quotidien. Un espace de travail pensé pour la pédagogie.
-
-        Carnet de notes intelligent
-        Évaluations par compétences
-        Gestion des séances et cahier de texte
-    </description>
+    <name>PLAN APS</name>
+    <description>Advanced planning and scheduling: machines, lines, operations, manufacturing orders, routings, calendars, capacities and precedences on top of ISYGO Plan.</description>
 
     <parent>
         <groupId>eu.isygo-it.services</groupId>
-        <artifactId>edyra-root</artifactId>
-        <version>EDYRA-1.0.261129-T0903</version>
+        <artifactId>plan-root</artifactId>
+        <version>PLAN-1.0.261129-T0903</version>
     </parent>
 
     <properties>
@@ -33,7 +24,7 @@
         <module>01-aps-jpa</module>
         <module>02-aps-shared</module>
         <module>03-aps-starter-parent</module>
-        <module>04-aps-starter-ui</module>
+<!--        <module>04-aps-starter-ui</module>-->
     </modules>
 
     <build>

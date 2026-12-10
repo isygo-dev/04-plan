@@ -6,7 +6,7 @@ import eu.isygoit.model.Student;
 /**
  * Image upload / retrieval service for {@link Student}.
  * <p>
- * Mirrors {@link IInstitutionImageService} for consistency across the maintenancesupply domain.
+ * Mirrors {@link IInstitutionImageService} for consistency across the maintenance domain.
  */
 public interface IStudentImageService extends IImageTenantServiceOperations<Long, Student> {
 }

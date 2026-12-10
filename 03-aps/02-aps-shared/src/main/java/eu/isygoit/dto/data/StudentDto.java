@@ -63,14 +63,6 @@ public class StudentDto extends StudentMinDto {
      */
     private String country;
 
-    /* ---- Parents (family units) ---- */
-
-    /**
-     * Family unit(s) attached to this student, with father / mother references
-     * and per-concern selection enums.
-     */
-    private List<StudentParentLinkDto> parents;
-
     /* ---- Academic record ---- */
 
     /**
@@ -87,16 +79,6 @@ public class StudentDto extends StudentMinDto {
      * Previous class completed. Example: {@code "Grade 8"}.
      */
     private String previousClass;
-
-    /**
-     * School levels the student is (or has been) associated with.
-     */
-    private List<SchoolLevelDto> levels;
-
-    /**
-     * School classes the student is (or has been) associated with.
-     */
-    private List<SchoolClassDto> classes;
 
     /* ---- Learning profile ---- */
 

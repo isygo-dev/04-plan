@@ -16,7 +16,7 @@ import org.springframework.web.bind.annotation.RestController;
 /**
  * Image controller for {@link Student}.
  * <p>
- * Mirrors {@link InstitutionImageController} for consistency across the sispatchfield domain.
+ * Mirrors {@link InstitutionImageController} for consistency across the dispatch domain.
  */
 
 @InjectMapper(mapper = StudentMapper.class, minMapper = StudentMinMapper.class)

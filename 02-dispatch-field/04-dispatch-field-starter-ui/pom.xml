@@ -1,14 +1,14 @@
 <project xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns="http://maven.apache.org/POM/4.0.0"
          xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/xsd/maven-4.0.0.xsd">
     <modelVersion>4.0.0</modelVersion>
-    <version>EDYRA-1.0.261129-T0903</version>
+    <version>PLAN-1.0.261129-T0903</version>
 
     <groupId>eu.isygo-it.services</groupId>
-    <artifactId>edyra-sispatchfield-starter-ui</artifactId>
+    <artifactId>dispatch-field-starter-ui</artifactId>
     <packaging>jar</packaging>
 
-    <name>EDYRA DispatchField Starter UI</name>
-    <description>EDYRA DispatchField Spring Boot Starter UI</description>
+    <name>PLAN Dispatch Field Starter UI</name>
+    <description>PLAN Dispatch Field Spring Boot Starter UI</description>
 
     <parent>
         <groupId>eu.isygo-it.services</groupId>
@@ -20,8 +20,8 @@
         <dependencies>
             <dependency>
                 <groupId>eu.isygo-it.services</groupId>
-                <artifactId>edyra-root</artifactId>
-                <version>EDYRA-1.0.261129-T0903</version>
+                <artifactId>plan-root</artifactId>
+                <version>PLAN-1.0.261129-T0903</version>
                 <type>pom</type>
                 <scope>import</scope>
             </dependency>
@@ -113,17 +113,11 @@
 
         <dependency>
             <groupId>eu.isygo-it.services</groupId>
-            <artifactId>edyra-sispatchfield-shared</artifactId>
-            <version>EDYRA-1.0.261129-T0903</version>
+            <artifactId>dispatch-field-shared</artifactId>
+            <version>PLAN-1.0.261129-T0903</version>
         </dependency>
 
-        <dependency>
-            <groupId>eu.isygo-it.services</groupId>
-            <artifactId>edyra-pilot-shared</artifactId>
-            <version>EDYRA-1.0.261129-T0903</version>
-        </dependency>
-
-        <!-- Student record PDF (AGPL, version managed by edyra-root) -->
+        <!-- Student record PDF (AGPL, version managed by plan-root) -->
         <dependency>
             <groupId>com.itextpdf</groupId>
             <artifactId>itextpdf</artifactId>

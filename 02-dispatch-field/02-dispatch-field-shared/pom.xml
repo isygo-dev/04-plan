@@ -3,19 +3,19 @@
          xmlns="http://maven.apache.org/POM/4.0.0"
          xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/xsd/maven-4.0.0.xsd">
     <modelVersion>4.0.0</modelVersion>
-    <version>EDYRA-1.0.261129-T0903</version>
+    <version>PLAN-1.0.261129-T0903</version>
 
     <groupId>eu.isygo-it.services</groupId>
-    <artifactId>edyra-sispatchfield-shared</artifactId>
+    <artifactId>dispatch-field-shared</artifactId>
     <packaging>jar</packaging>
 
-    <name>EDYRA DispatchField Shared</name>
-    <description>EDYRA DispatchField Shared Components</description>
+    <name>PLAN Dispatch Field Shared</name>
+    <description>PLAN Dispatch Field Shared Components</description>
 
     <parent>
         <groupId>eu.isygo-it.services</groupId>
-        <artifactId>edyra-sispatchfield-parent</artifactId>
-        <version>EDYRA-1.0.261129-T0903</version>
+        <artifactId>dispatch-field-parent</artifactId>
+        <version>PLAN-1.0.261129-T0903</version>
         <relativePath>../pom.xml</relativePath>
     </parent>
 

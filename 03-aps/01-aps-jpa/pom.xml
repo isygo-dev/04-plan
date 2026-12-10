@@ -3,19 +3,19 @@
          xmlns="http://maven.apache.org/POM/4.0.0"
          xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/xsd/maven-4.0.0.xsd">
     <modelVersion>4.0.0</modelVersion>
-    <version>EDYRA-1.0.261129-T0903</version>
+    <version>PLAN-1.0.261129-T0903</version>
 
     <groupId>eu.isygo-it.services</groupId>
-    <artifactId>edyra-aps-jpa</artifactId>
+    <artifactId>aps-jpa</artifactId>
     <packaging>jar</packaging>
 
-    <name>EDYRA Aps JPA</name>
-    <description>EDYRA Aps JPA Implementation</description>
+    <name>PLAN APS JPA</name>
+    <description>PLAN APS JPA Implementation</description>
 
     <parent>
         <groupId>eu.isygo-it.services</groupId>
-        <artifactId>edyra-aps-parent</artifactId>
-        <version>EDYRA-1.0.261129-T0903</version>
+        <artifactId>aps-parent</artifactId>
+        <version>PLAN-1.0.261129-T0903</version>
         <relativePath>../pom.xml</relativePath>
     </parent>
 
@@ -41,8 +41,8 @@
 
         <dependency>
             <groupId>eu.isygo-it.services</groupId>
-            <artifactId>edyra-aps-shared</artifactId>
-            <version>EDYRA-1.0.261129-T0903</version>
+            <artifactId>aps-shared</artifactId>
+            <version>PLAN-1.0.261129-T0903</version>
         </dependency>
     </dependencies>
 </project>

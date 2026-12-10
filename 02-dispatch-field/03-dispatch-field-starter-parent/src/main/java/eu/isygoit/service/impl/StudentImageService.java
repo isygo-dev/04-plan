@@ -16,11 +16,6 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-/**
- * Image service implementation for {@link Student}.
- * <p>
- * Mirrors {@link InstitutionImageService} for consistency across the sispatchfield domain.
- */
 @Slf4j
 @Service
 @Transactional

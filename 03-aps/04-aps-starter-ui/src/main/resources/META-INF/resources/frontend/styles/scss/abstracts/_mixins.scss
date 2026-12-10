@@ -1,4 +1,4 @@
-@use "aps-variables" as *;
+@use "workforce-variables" as *;
 
 @mixin mobile {
   @media (max-width: $breakpoint-md) {

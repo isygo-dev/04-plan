@@ -6,16 +6,16 @@
     <version>PLAN-1.0.261129-T0903</version>
 
     <groupId>eu.isygo-it.services</groupId>
-    <artifactId>edyra-sispatchfield-jpa</artifactId>
+    <artifactId>dispatch-field-jpa</artifactId>
     <packaging>jar</packaging>
 
-    <name>EDYRA DispatchField JPA</name>
-    <description>EDYRA DispatchField JPA Implementation</description>
+    <name>PLAN Dispatch Field JPA</name>
+    <description>PLAN Dispatch Field JPA Implementation</description>
 
     <parent>
         <groupId>eu.isygo-it.services</groupId>
-        <artifactId>edyra-sispatchfield-parent</artifactId>
-        <version>EDYRA-1.0.261129-T0903</version>
+        <artifactId>dispatch-field-parent</artifactId>
+        <version>PLAN-1.0.261129-T0903</version>
         <relativePath>../pom.xml</relativePath>
     </parent>
 
@@ -41,8 +41,8 @@
 
         <dependency>
             <groupId>eu.isygo-it.services</groupId>
-            <artifactId>edyra-sispatchfield-shared</artifactId>
-            <version>EDYRA-1.0.261129-T0903</version>
+            <artifactId>dispatch-field-shared</artifactId>
+            <version>PLAN-1.0.261129-T0903</version>
         </dependency>
     </dependencies>
 </project>

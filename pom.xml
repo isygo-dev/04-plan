@@ -159,9 +159,9 @@
 
     <modules>
         <module>01-workforce</module>
-<!--        <module>02-dispatch-field</module>-->
-<!--        <module>03-aps</module>-->
-<!--        <module>04-maintenance-supply</module>-->
+        <module>02-dispatch-field</module>
+        <module>03-aps</module>
+        <module>04-maintenance-supply</module>
     </modules>
 
     <build>

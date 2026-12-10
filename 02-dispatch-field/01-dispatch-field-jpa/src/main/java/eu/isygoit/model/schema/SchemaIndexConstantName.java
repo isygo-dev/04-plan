@@ -67,7 +67,7 @@ public interface SchemaIndexConstantName {
     String IDX_CUSTOM_KEY_STORE_TYPE = "IDX_CUSTOM_KEY_STORE_TYPE";
 
     /* ================================================================
-     * DispatchField domain — school
+     * Dispatch domain — school
      * ================================================================ */
     String IDX_SCHOOL_YEAR_TENANT = "IDX_SCHOOL_YEAR_TENANT";
     String IDX_SCHOOL_CLASS_TENANT = "IDX_SCHOOL_CLASS_TENANT";

@@ -3,19 +3,19 @@
          xmlns="http://maven.apache.org/POM/4.0.0"
          xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/xsd/maven-4.0.0.xsd">
     <modelVersion>4.0.0</modelVersion>
-    <version>EDYRA-1.0.261129-T0903</version>
+    <version>PLAN-1.0.261129-T0903</version>
 
     <groupId>eu.isygo-it.services</groupId>
-    <artifactId>edyra-maintenancesupply-jpa</artifactId>
+    <artifactId>maintenance-supply-jpa</artifactId>
     <packaging>jar</packaging>
 
-    <name>EDYRA MaintenanceSupply JPA</name>
-    <description>EDYRA MaintenanceSupply JPA Implementation</description>
+    <name>PLAN Maintenance Supply JPA</name>
+    <description>PLAN Maintenance Supply JPA Implementation</description>
 
     <parent>
         <groupId>eu.isygo-it.services</groupId>
-        <artifactId>edyra-maintenancesupply-parent</artifactId>
-        <version>EDYRA-1.0.261129-T0903</version>
+        <artifactId>maintenance-supply-parent</artifactId>
+        <version>PLAN-1.0.261129-T0903</version>
         <relativePath>../pom.xml</relativePath>
     </parent>
 
@@ -41,8 +41,8 @@
 
         <dependency>
             <groupId>eu.isygo-it.services</groupId>
-            <artifactId>edyra-maintenancesupply-shared</artifactId>
-            <version>EDYRA-1.0.261129-T0903</version>
+            <artifactId>maintenance-supply-shared</artifactId>
+            <version>PLAN-1.0.261129-T0903</version>
         </dependency>
     </dependencies>
 </project>

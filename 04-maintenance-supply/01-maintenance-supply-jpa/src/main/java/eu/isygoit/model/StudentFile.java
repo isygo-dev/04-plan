@@ -14,7 +14,7 @@ import org.hibernate.annotations.DynamicUpdate;
  * Student single attached file.
  * <p>
  * Mirrors {@link InstitutionFile} and {@link StaffFile} for consistency across
- * the maintenancesupply domain. Backed by the {@code T_STUDENT_FILE} secondary table
+ * the maintenance domain. Backed by the {@code T_STUDENT_FILE} secondary table
  * declared on {@link Student}.
  * <p>
  * Typical content: the primary document of the student — most often the

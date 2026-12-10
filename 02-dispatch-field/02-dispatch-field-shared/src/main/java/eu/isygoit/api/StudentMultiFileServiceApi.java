@@ -6,7 +6,7 @@ import eu.isygoit.dto.data.StudentLinkedFileDto;
 /**
  * Multi-file API for {@link eu.isygoit.model.Student}.
  * <p>
- * Mirrors {@link InstitutionMultiFileServiceApi} for consistency across the sispatchfield domain.
+ * Mirrors {@link InstitutionMultiFileServiceApi} for consistency across the dispatch domain.
  */
 public interface StudentMultiFileServiceApi extends IMappedMultiFileApi<StudentLinkedFileDto, Long> {
 }

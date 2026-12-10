@@ -20,7 +20,7 @@ import org.springframework.web.bind.annotation.RestController;
 /**
  * Multi-file controller for {@link Student}.
  * <p>
- * Mirrors {@link InstitutionMultiFileController} for consistency across the maintenancesupply domain.
+ * Mirrors {@link InstitutionMultiFileController} for consistency across the maintenance domain.
  */
 
 @InjectMapper(mapper = StudentMapper.class, minMapper = StudentMinMapper.class)

@@ -39,7 +39,7 @@ public interface SchemaUcConstantName extends ComSchemaUcConstantName {
     String UC_UK_TAG_KEY_TENANT_KEY = "UC_UK_TAG_KEY_TENANT_KEY";
 
     /* ================================================================
-     * MaintenanceSupply domain
+     * Maintenance domain
      * ================================================================ */
     String UC_SCHOOL_YEAR_TENANT_NAME = "UC_SCHOOL_YEAR_TENANT_NAME";
     String UC_SCHOOL_LEVEL_TENANT_CODE = "UC_SCHOOL_LEVEL_TENANT_CODE";

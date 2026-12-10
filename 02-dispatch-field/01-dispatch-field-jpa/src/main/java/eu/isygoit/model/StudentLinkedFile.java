@@ -13,7 +13,7 @@ import lombok.experimental.SuperBuilder;
  * Student additional (multi) linked file.
  * <p>
  * Mirrors {@link InstitutionLinkedFile} and {@link StaffLinkedFile} for
- * consistency across the sispatchfield domain. Attached files are cascaded from
+ * consistency across the dispatch domain. Attached files are cascaded from
  * {@link Student#getAdditionalFiles()}.
  * <p>
  * Typical contents: birth certificate, vaccine record, previous transcripts,

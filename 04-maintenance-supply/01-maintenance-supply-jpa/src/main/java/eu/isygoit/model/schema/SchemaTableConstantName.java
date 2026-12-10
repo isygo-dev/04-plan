@@ -31,7 +31,7 @@ public interface SchemaTableConstantName extends ComSchemaTableConstantName {
     String T_TOKEN_AUDIENCE = "T_TOKEN_AUDIENCE";
 
     /* ================================================================
-     * MaintenanceSupply domain — core entities
+     * Maintenance domain — core entities
      * ================================================================ */
     String T_SCHOOL_YEAR = "T_SCHOOL_YEAR";
     String T_SCHOOL_LEVEL = "T_SCHOOL_LEVEL";

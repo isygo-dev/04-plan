@@ -16,7 +16,7 @@ import org.springframework.web.bind.annotation.RestController;
 /**
  * Single-file controller for {@link Student}.
  * <p>
- * Mirrors {@link InstitutionFileController} for consistency across the sispatchfield domain.
+ * Mirrors {@link InstitutionFileController} for consistency across the dispatch domain.
  */
 
 @InjectMapper(mapper = StudentMapper.class, minMapper = StudentMinMapper.class)

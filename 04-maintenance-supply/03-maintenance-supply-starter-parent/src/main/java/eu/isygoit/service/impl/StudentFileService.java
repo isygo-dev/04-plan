@@ -21,7 +21,7 @@ import org.springframework.transaction.annotation.Transactional;
 /**
  * Single-file service implementation for {@link Student}.
  * <p>
- * Mirrors {@link InstitutionFileService} for consistency across the maintenancesupply domain.
+ * Mirrors {@link InstitutionFileService} for consistency across the maintenance domain.
  */
 @Slf4j
 @Service

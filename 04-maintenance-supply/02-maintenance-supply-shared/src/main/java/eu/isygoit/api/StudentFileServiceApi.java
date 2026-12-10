@@ -6,7 +6,7 @@ import eu.isygoit.dto.data.StudentDto;
 /**
  * Single-file API for {@link eu.isygoit.model.Student}.
  * <p>
- * Mirrors {@link InstitutionFileServiceApi} for consistency across the maintenancesupply domain.
+ * Mirrors {@link InstitutionFileServiceApi} for consistency across the maintenance domain.
  */
 public interface StudentFileServiceApi extends IMappedFileApi<Long, StudentDto> {
 }

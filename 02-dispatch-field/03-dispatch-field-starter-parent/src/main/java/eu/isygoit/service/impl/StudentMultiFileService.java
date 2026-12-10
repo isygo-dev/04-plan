@@ -19,7 +19,7 @@ import org.springframework.transaction.annotation.Transactional;
 /**
  * Multi-file service implementation for {@link Student}.
  * <p>
- * Mirrors {@link InstitutionMultiFileService} for consistency across the sispatchfield domain.
+ * Mirrors {@link InstitutionMultiFileService} for consistency across the dispatch domain.
  */
 @Slf4j
 @Service

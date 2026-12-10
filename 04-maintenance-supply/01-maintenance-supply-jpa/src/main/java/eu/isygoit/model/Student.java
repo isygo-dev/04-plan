@@ -151,16 +151,6 @@ public class Student extends AuditableEntity<Long>
     @Column(name = SchemaColumnConstantName.C_COUNTRY, length = 100)
     private String country;
 
-    /* ---- Parents — unidirectional ---- */
-
-    @OneToMany(fetch = FetchType.LAZY, cascade = CascadeType.ALL, orphanRemoval = true)
-    @JoinColumn(
-            name = SchemaColumnConstantName.C_STUDENT,
-            referencedColumnName = SchemaColumnConstantName.C_CODE,
-            foreignKey = @ForeignKey(name = SchemaFkConstantName.FK_LINK_REF_STUDENT)
-    )
-    private List<StudentParentLink> parents;
-
     /* ---- Academic record ---- */
 
     @Criteria
@@ -195,29 +185,6 @@ public class Student extends AuditableEntity<Long>
     @Column(name = SchemaColumnConstantName.C_PREVIOUS_CLASS, length = 50)
     private String previousClass;
 
-    @ManyToMany(fetch = FetchType.LAZY)
-    @JoinTable(
-            name = SchemaTableConstantName.T_STUDENT_LEVELS,
-            joinColumns = @JoinColumn(
-                    name = SchemaColumnConstantName.C_STUDENT,
-                    foreignKey = @ForeignKey(name = SchemaFkConstantName.FK_LEVELS_REF_STUDENT)),
-            inverseJoinColumns = @JoinColumn(
-                    name = SchemaColumnConstantName.C_SCHOOL_LEVEL,
-                    foreignKey = @ForeignKey(name = SchemaFkConstantName.FK_LEVELS_REF_SCHOOL_LEVEL))
-    )
-    private List<SchoolLevel> levels;
-
-    @ManyToMany(fetch = FetchType.LAZY)
-    @JoinTable(
-            name = SchemaTableConstantName.T_STUDENT_CLASSES,
-            joinColumns = @JoinColumn(
-                    name = SchemaColumnConstantName.C_STUDENT,
-                    foreignKey = @ForeignKey(name = SchemaFkConstantName.FK_CLASSES_REF_STUDENT)),
-            inverseJoinColumns = @JoinColumn(
-                    name = SchemaColumnConstantName.C_SCHOOL_CLASS,
-                    foreignKey = @ForeignKey(name = SchemaFkConstantName.FK_CLASSES_REF_SCHOOL_CLASS))
-    )
-    private List<SchoolClass> classes;
 
     @Criteria
     @Enumerated(EnumType.STRING)
@@ -357,22 +324,4 @@ public class Student extends AuditableEntity<Long>
             foreignKey = @ForeignKey(name = SchemaFkConstantName.FK_ADD_FILES_REF_STUDENT)
     )
     private List<StudentLinkedFile> additionalFiles;
-
-    @OneToMany(fetch = FetchType.LAZY)
-    @JoinTable(
-            name = SchemaTableConstantName.T_STUDENT_INCIDENTS,
-            joinColumns = @JoinColumn(
-                    name = SchemaColumnConstantName.C_STUDENT_ID,
-                    referencedColumnName = SchemaColumnConstantName.C_ID,
-                    foreignKey = @ForeignKey(name = SchemaFkConstantName.FK_STUDENT_INCIDENT_REF_STUDENT)),
-            inverseJoinColumns = @JoinColumn(
-                    name = SchemaColumnConstantName.C_INCIDENT_ID,
-                    referencedColumnName = SchemaColumnConstantName.C_ID,
-                    unique = true,
-                    foreignKey = @ForeignKey(name = SchemaFkConstantName.FK_STUDENT_INCIDENT_REF_INCIDENT))
-    )
-    @Builder.Default
-    @ToString.Exclude
-    @EqualsAndHashCode.Exclude
-    private List<Incident> incidents = new ArrayList<>();
 }

@@ -6,7 +6,7 @@ import eu.isygoit.dto.data.StudentDto;
 /**
  * Image API for {@link eu.isygoit.model.Student}.
  * <p>
- * Mirrors {@link InstitutionImageServiceApi} for consistency across the sispatchfield domain.
+ * Mirrors {@link InstitutionImageServiceApi} for consistency across the pilot domain.
  */
 public interface StudentImageServiceApi extends IMappedImageApi<Long, StudentDto> {
 }

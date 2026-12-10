@@ -5,7 +5,7 @@ import eu.isygoit.api.AnnexServiceApi;
 import eu.isygoit.com.rest.controller.constants.CtrlConstants;
 import eu.isygoit.com.rest.controller.impl.tenancy.MappedCrudTenantController;
 import eu.isygoit.dto.data.AnnexDto;
-import eu.isygoit.exception.handler.MaintenanceSupplyExceptionHandler;
+import eu.isygoit.exception.handler.MaintenanceExceptionHandler;
 import eu.isygoit.mapper.AnnexMapper;
 import eu.isygoit.model.Annex;
 import eu.isygoit.service.IAnnexService;
@@ -28,7 +28,7 @@ import java.util.List;
 @Slf4j
 @Validated
 @RestController
-@InjectMapperAndService(handler = MaintenanceSupplyExceptionHandler.class, mapper = AnnexMapper.class, minMapper = AnnexMapper.class, service = AnnexService.class)
+@InjectMapperAndService(handler = MaintenanceExceptionHandler.class, mapper = AnnexMapper.class, minMapper = AnnexMapper.class, service = AnnexService.class)
 @RequestMapping(path = "/api/v1/private/annex")
 public class AnnexController extends MappedCrudTenantController<Long, Annex, AnnexDto, AnnexDto, AnnexService>
         implements AnnexServiceApi {

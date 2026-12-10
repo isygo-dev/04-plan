@@ -28,7 +28,7 @@ public interface SchemaFkConstantName extends ComSchemaFkConstantName {
     String FK_AUDIENCE_REF_TOKEN_CONFIG = "FK_AUDIENCE_REF_TOKEN_CONFIG";
 
     /* ================================================================
-     * DispatchField domain — academic
+     * Dispatch domain — academic
      * ================================================================ */
     String FK_SCHOOL_CLASS_REF_LEVEL = "FK_SCHOOL_CLASS_REF_LEVEL";
     String FK_SCHOOL_CLASS_REF_YEAR = "FK_SCHOOL_CLASS_REF_YEAR";

@@ -6,7 +6,7 @@ import eu.isygoit.model.Student;
 /**
  * Single-file upload / retrieval service for {@link Student}.
  * <p>
- * Mirrors {@link IInstitutionFileService} for consistency across the maintenancesupply domain.
+ * Mirrors {@link IInstitutionFileService} for consistency across the maintenance domain.
  */
 public interface IStudentFileService extends IFileTenantServiceOperations<Long, Student> {
 }

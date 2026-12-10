@@ -10,7 +10,6 @@ import eu.isygoit.exception.handler.ApsExceptionHandler;
 import eu.isygoit.mapper.StudentMapper;
 import eu.isygoit.mapper.StudentMinMapper;
 import eu.isygoit.model.Student;
-import eu.isygoit.service.StatusWorkflowService;
 import eu.isygoit.service.impl.StudentService;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import lombok.extern.slf4j.Slf4j;
@@ -44,70 +43,4 @@ public class StudentController
         extends MappedCrudTenantController<Long, Student, StudentMinDto, StudentDto, StudentService>
         implements StudentServiceApi {
 
-    @Autowired
-    private StatusWorkflowService workflow;
-    @Autowired
-    private StudentMapper studentMapper;
-    @Autowired
-    private eu.isygoit.mapper.EnrollmentMapper enrollmentMapper;
-
-    @Override
-    public List<StatusTransitionOptionDto> transitions(@PathVariable("id") Long id) {
-        return workflow.studentTransitions(workflowTenant(), id);
-    }
-
-    @Override
-    public StudentDto transition(@PathVariable("id") Long id, @RequestBody StatusTransitionRequestDto request) {
-        Authentication authentication = SecurityContextHolder.getContext().getAuthentication();
-        String actor = authentication == null ? StatusWorkflowService.SYSTEM_ACTOR : authentication.getName();
-        return studentMapper.entityToDto(workflow.transitionStudent(workflowTenant(), id, request, actor));
-    }
-
-    @Override
-    public List<StatusChangeDto> history(@PathVariable("id") Long id) {
-        return workflow.studentHistory(workflowTenant(), id);
-    }
-
-    /**
-     * Runs in one read-only transaction so the lazy payments and assignments are mapped with the enrollment.
-     */
-    @Override
-    @org.springframework.transaction.annotation.Transactional(readOnly = true)
-    public List<eu.isygoit.dto.data.EnrollmentDto> enrollments(@PathVariable("id") Long id) {
-        return workflow.studentEnrollments(workflowTenant(), id).stream()
-                .map(enrollmentMapper::entityToDto)
-                .toList();
-    }
-
-    private String workflowTenant() {
-        String tenant = requestContextService().getCurrentContext().getSenderTenant();
-        if (tenant == null || tenant.isBlank()) {
-            throw new IllegalStateException("Authenticated request does not contain a tenant");
-        }
-        return tenant;
-    }
-
-    /**
-     * Active students of the given classes, for pick-lists; tenant taken from the authenticated caller.
-     */
-    @Override
-    public List<eu.isygoit.dto.data.StudentLookupDto> lookupByClasses(List<String> classes) {
-        return crudService().lookupByClasses(
-                requestContextService().getCurrentContext().getSenderTenant(), classes);
-    }
-
-    /**
-     * Addresses of all the tenant's students (the dashboard's geographic data), tenant taken from the
-     * authenticated caller.
-     */
-    @Override
-    public ResponseEntity<List<AddressMapDto>> getStudentLocations() {
-        try {
-            String tenant = requestContextService().getCurrentContext().getSenderTenant();
-            return ResponseFactory.responseOk(crudService().findLocations(tenant));
-        } catch (Throwable e) {
-            log.error(CtrlConstants.ERROR_API_EXCEPTION, e);
-            return getBackExceptionResponse(e);
-        }
-    }
 }

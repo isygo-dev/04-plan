@@ -8,7 +8,7 @@ import org.mapstruct.NullValueCheckStrategy;
 /**
  * Mapper for {@link Student} ↔ {@link StudentDto}.
  * <p>
- * Mirrors {@link InstitutionMapper} for consistency across the sispatchfield domain.
+ * Mirrors {@link InstitutionMapper} for consistency across the dispatch domain.
  * <p>
  * Nested references are mapped automatically by MapStruct using:
  * <ul>
