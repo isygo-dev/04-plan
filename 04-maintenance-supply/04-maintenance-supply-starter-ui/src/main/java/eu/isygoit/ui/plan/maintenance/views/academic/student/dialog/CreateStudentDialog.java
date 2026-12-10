@@ -1,8 +1,5 @@
 package eu.isygoit.ui.plan.maintenance.views.academic.student.dialog;
 
-import eu.isygoit.api.ParentFacadeServiceApi;
-import eu.isygoit.api.SchoolClassServiceApi;
-import eu.isygoit.api.SchoolLevelServiceApi;
 import eu.isygoit.api.StudentFacadeServiceApi;
 import eu.isygoit.dto.data.StudentDto;
 import eu.isygoit.enums.IEnumStudentStatus;
@@ -23,12 +20,9 @@ public class CreateStudentDialog extends AbstractStudentFormDialog {
 
     public CreateStudentDialog(StudentView parentView,
                                StudentFacadeServiceApi service,
-                               ParentFacadeServiceApi parentService,
-                               SchoolLevelServiceApi levelService,
-                               SchoolClassServiceApi classService,
                                Runnable onSuccess) {
         super(I18n.t("student.dialog.create.title"), onSuccess, "student.dialog.create",
-                parentView, service, parentService, levelService, classService);
+                parentView, service);
         setOkButtonText(I18n.t("student.dialog.create.button"));
 
         buildForm();

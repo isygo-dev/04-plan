@@ -179,34 +179,10 @@ public class StudentCard extends ProfileCard<StudentView, Void, StudentMinDto> {
                 () -> parentView.openUpdateDialog(profile));
 
         // Entity-specific action: sits between Edit and Delete (Delete stays last).
-        Button parentsBtn = createIconButton(VaadinIcon.USER_HEART, I18n.t("student.card.parents.tooltip"));
-        parentsBtn.addClickListener(e -> parentView.openParentsDialog(profile));
-
-        Button recordBtn = createIconButton(VaadinIcon.FILE_TEXT_O, I18n.t("student.card.record.tooltip"));
-        recordBtn.addClickListener(e -> parentView.openRecord(profile));
-
-        Button incidentBtn = createIconButton(
-                VaadinIcon.WARNING, I18n.t("student.card.incident.tooltip"));
-        incidentBtn.addClickListener(e -> parentView.openCreateIncident(profile));
-
-        Button statusBtn = createIconButton(VaadinIcon.EXCHANGE, I18n.t("student.card.status.tooltip"));
-        statusBtn.addClickListener(e -> parentView.openChangeStatusDialog(profile));
-
         Button deleteBtn = createDeleteButton(I18n.t("student.card.delete.tooltip"),
                 () -> parentView.deleteStudent(profile));
 
-        // Contextual actions: a terminal status leaves nothing to change; incidents need a student at school.
-        IEnumStudentStatus.Types status = profile.getStatus();
-        List<Button> actions = new java.util.ArrayList<>(List.of(detailsBtn, editBtn, parentsBtn, recordBtn));
-        if (status == null || IEnumStudentStatus.isActive(status)) {
-            actions.add(incidentBtn);
-        }
-        if (status == null || !IEnumStudentStatus.nextStatuses(status).isEmpty()) {
-            actions.add(statusBtn);
-        }
-        Button historyBtn = createIconButton(VaadinIcon.TIME_BACKWARD, I18n.t("status.history.tooltip"));
-        historyBtn.addClickListener(e -> parentView.openHistoryDialog(profile));
-        actions.add(historyBtn);
+        List<Button> actions = new java.util.ArrayList<>(List.of(detailsBtn, editBtn));
         actions.add(deleteBtn);
         return actions;
     }

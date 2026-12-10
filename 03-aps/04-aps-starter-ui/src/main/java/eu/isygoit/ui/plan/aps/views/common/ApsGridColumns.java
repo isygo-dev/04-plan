@@ -83,7 +83,7 @@ public final class ApsGridColumns {
      * the institution profile sets one currency for every amount.
      */
     public static String amount(BigDecimal value, String ignoredRecordCurrency) {
-        return eu.isygoit.ui.plan.aps.views.common.ApsMoney.format(value);
+        return value == null ? "-" : value.toPlainString();
     }
 
     /**

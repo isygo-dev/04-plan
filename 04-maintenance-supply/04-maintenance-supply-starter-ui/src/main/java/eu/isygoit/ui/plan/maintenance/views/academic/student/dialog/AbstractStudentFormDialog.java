@@ -107,8 +107,6 @@ abstract class AbstractStudentFormDialog extends AbstractEditionDialog {
 
     final StudentView parentView;
     final StudentFacadeServiceApi service;
-    /* schooling: the enrollments (and their payments) of the student, shown when editing */
-    final Div enrollmentsSlot = new Div();
     private final String messagePrefix;
     /* identity */
     ComboBox<String> titleCombo;
@@ -135,9 +133,6 @@ abstract class AbstractStudentFormDialog extends AbstractEditionDialog {
     ComboBox<String> previousSchoolCombo;
     ComboBox<String> previousClassCombo;
     ComboBox<IEnumStudentStatus.Types> statusCombo;
-    /* parents */
-    StudentParentsEditor parentsEditor;
-
     /* learning & medical */
     MultiSelectComboBox<IEnumLanguage.Types> languagesCombo;
     Checkbox hasSpecialNeedsCheck;
@@ -325,7 +320,6 @@ abstract class AbstractStudentFormDialog extends AbstractEditionDialog {
         tabs.add(new Tab(I18n.t("student.tab.identity")), buildIdentityTab());
         tabs.add(new Tab(I18n.t("student.tab.contact")), buildContactTab());
         tabs.add(new Tab(I18n.t("student.tab.academic")), buildAcademicTab());
-        tabs.add(new Tab(I18n.t("student.tab.parents")), buildParentsTab());
         tabs.add(new Tab(I18n.t("student.tab.learning")), buildLearningTab());
         tabs.add(new Tab(I18n.t("student.tab.files")), buildFilesTab());
         return tabs;
@@ -413,9 +407,6 @@ abstract class AbstractStudentFormDialog extends AbstractEditionDialog {
         previousClassCombo = AnnexPickers.picker("student.field.previous.class",
                 "student.field.previous.class.placeholder", StudentAnnexTables.PREVIOUS_CLASS);
 
-        enrollmentsSlot.setVisible(false);
-        enrollmentsSlot.setWidthFull();
-
         form.add(categoryCombo, statusCombo);
         if (showAssignedNumbers()) {
             form.add(admissionNumberField, registrationNumberField);
@@ -424,17 +415,11 @@ abstract class AbstractStudentFormDialog extends AbstractEditionDialog {
         } else {
             form.add(previousSchoolCombo, previousClassCombo);
         }
-        form.add(enrollmentsSlot, 2);
 
         section.add(form);
         return section;
     }
 
-    private Component buildParentsTab() {
-        VerticalLayout section = MaintenanceDialogLayout.section(I18n.t("student.section.parents"), VaadinIcon.USER_HEART);
-        section.add(MaintenanceDialogLayout.help(I18n.t("student.parents.help")), parentsEditor);
-        return section;
-    }
 
     private Component buildLearningTab() {
         VerticalLayout section = MaintenanceDialogLayout.section(I18n.t("student.section.learning.medical"), VaadinIcon.HEART);
@@ -594,11 +579,6 @@ abstract class AbstractStudentFormDialog extends AbstractEditionDialog {
         showAssigned(dto);
         AnnexPickers.select(previousSchoolCombo, dto.getPreviousSchool());
         AnnexPickers.select(previousClassCombo, dto.getPreviousClass());
-        enrollmentsSlot.removeAll();
-        enrollmentsSlot.add(new StudentEnrollmentList(service, dto.getId(), dto.getCode(), this::close));
-        enrollmentsSlot.setVisible(true);
-
-        parentsEditor.setValue(dto.getParents());
 
         languagesCombo.setValue(dto.getLanguages() == null
                 ? new HashSet<>()
@@ -671,8 +651,6 @@ abstract class AbstractStudentFormDialog extends AbstractEditionDialog {
         dto.setStatus(statusCombo.getValue());
         dto.setPreviousSchool(previousSchoolCombo.getValue());
         dto.setPreviousClass(previousClassCombo.getValue());
-
-        dto.setParents(parentsEditor.getValue());
 
         dto.setLanguages(languagesCombo.getValue() == null
                 ? List.of() : List.copyOf(languagesCombo.getValue()));

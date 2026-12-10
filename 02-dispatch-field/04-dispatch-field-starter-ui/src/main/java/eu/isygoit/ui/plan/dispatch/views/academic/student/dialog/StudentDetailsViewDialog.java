@@ -12,7 +12,6 @@ import com.vaadin.flow.server.StreamResource;
 import eu.isygoit.api.StudentFacadeServiceApi;
 import eu.isygoit.api.StudentImageServiceApi;
 import eu.isygoit.dto.data.*;
-import eu.isygoit.enums.IEnumParentSelection;
 import eu.isygoit.i18n.I18n;
 import eu.isygoit.ui.common.component.BidiLtr;
 import eu.isygoit.ui.common.component.LocaleAwareDateFormat;
@@ -63,8 +62,7 @@ public class StudentDetailsViewDialog extends DispatchDetailsDialog {
     private static StudentDto reloadFullIfNeeded(StudentDto dto, StudentFacadeServiceApi service) {
         if (dto == null || dto.getId() == null || service == null) return dto;
         boolean needsReload = (dto.getAdditionalFiles() == null || dto.getAdditionalFiles().isEmpty())
-                && (dto.getImagePath() == null || dto.getImagePath().isBlank())
-                && (dto.getParents() == null || dto.getParents().isEmpty());
+                && (dto.getImagePath() == null || dto.getImagePath().isBlank());
         if (!needsReload) return dto;
         try {
             var response = service.findById(dto.getId());
@@ -100,31 +98,15 @@ public class StudentDetailsViewDialog extends DispatchDetailsDialog {
         return Boolean.TRUE.equals(value) ? I18n.t("common.yes") : I18n.t("common.no");
     }
 
-    private static String levels(List<SchoolLevelDto> list) {
-        if (list == null || list.isEmpty()) return "-";
-        return list.stream()
-                .map(l -> l.getCode() != null ? l.getCode() : l.getName())
-                .filter(Objects::nonNull)
-                .collect(Collectors.joining(", "));
-    }
 
     /* ══════════════════════════════════════════════════════════════
      * Hero
      * ══════════════════════════════════════════════════════════════ */
 
-    private static String classes(List<SchoolClassDto> list) {
-        if (list == null || list.isEmpty()) return "-";
-        return list.stream()
-                .map(SchoolClassDto::getName)
-                .filter(Objects::nonNull)
-                .collect(Collectors.joining(", "));
-    }
 
     private void buildContent() {
         addIdentityTab();
         addContactTab();
-        addAcademicTab();
-        addTab(I18n.t("student.dialog.details.section.parents"), buildParentsSection());
         addLearningTab();
 
         // one "Files & documents" tab: primary document + additional files, each with name, size, type, download
@@ -172,29 +154,6 @@ public class StudentDetailsViewDialog extends DispatchDetailsDialog {
                 createSection(I18n.t("student.dialog.details.section.contact"), grid));
     }
 
-    private void addAcademicTab() {
-        Div grid = createDetailGrid();
-        String category = dto.getStudentCategory();
-        DispatchEnumTag.addTagDetailField(grid, VaadinIcon.ARCHIVE, I18n.t("student.field.category"),
-                DispatchEnumTag.ofValue(category, "student.category"));
-        DispatchEnumTag.addDetailField(grid, VaadinIcon.CHECK_CIRCLE, I18n.t("student.field.status"),
-                dto.getStatus(), "student.status");
-        addFieldToGrid(grid, VaadinIcon.DATE_INPUT, I18n.t("student.field.enrollment.date"),
-                date(dto.getEnrollmentDate()));
-        addFieldToGrid(grid, VaadinIcon.TAG, I18n.t("student.field.admission.number"), dash(dto.getAdmissionNumber()));
-        addFieldToGrid(grid, VaadinIcon.TAG, I18n.t("student.field.registration.number"),
-                dash(dto.getRegistrationNumber()));
-        addFieldToGrid(grid, VaadinIcon.BUILDING, I18n.t("student.field.previous.school"),
-                dash(dto.getPreviousSchool()));
-        addFieldToGrid(grid, VaadinIcon.GRID, I18n.t("student.field.previous.class"), dash(dto.getPreviousClass()));
-
-        // Schooling: the enrollments with their payments (most recent first) instead of levels and classes
-        StudentEnrollmentList enrollments = new StudentEnrollmentList(service, dto.getId(), dto.getCode(), this::close);
-        VerticalLayout schooling = DispatchDialogLayout.stack();
-        schooling.add(createSection(I18n.t("student.dialog.details.section.academic"), grid),
-                createSection(I18n.t("student.dialog.details.section.enrollments"), enrollments));
-        addTab(I18n.t("student.dialog.details.section.academic"), schooling);
-    }
 
     private void addLearningTab() {
         Div grid = createDetailGrid();
@@ -275,84 +234,13 @@ public class StudentDetailsViewDialog extends DispatchDetailsDialog {
         return null;
     }
 
-    private Component buildParentsSection() {
-        VerticalLayout section = DispatchDialogLayout.section(
-                I18n.t("student.dialog.details.section.parents"), VaadinIcon.USER_HEART);
-
-        List<StudentParentLinkDto> links = dto.getParents();
-        if (links == null || links.isEmpty()) {
-            Span empty = new Span(I18n.t("student.dialog.details.parents.empty"));
-            empty.addClassName("wams-dlg-empty");
-            section.add(empty);
-            return section;
-        }
-
-        links.forEach(link -> section.add(buildFamilyUnitCard(link)));
-        return section;
-    }
 
     /* ══════════════════════════════════════════════════════════════
      * Helpers
      * ══════════════════════════════════════════════════════════════ */
 
-    private Component buildFamilyUnitCard(StudentParentLinkDto link) {
-        VerticalLayout card = new VerticalLayout();
-        card.setPadding(false);
-        card.setSpacing(false);
-        card.setWidthFull();
-        card.addClassName("wams-dlg-card");
 
-        HorizontalLayout parentsRow = new HorizontalLayout();
-        parentsRow.setSpacing(true);
-        parentsRow.setAlignItems(FlexComponent.Alignment.CENTER);
-        parentsRow.addClassName("wams-dlg-row");
-        parentsRow.add(parentChip(link.getFatherRef(), link.getFather(),
-                I18n.t("student.parent.role.father"), VaadinIcon.MALE));
-        parentsRow.add(parentChip(link.getMotherRef(), link.getMother(),
-                I18n.t("student.parent.role.mother"), VaadinIcon.FEMALE));
-        if (link.getSituation() != null) {
-            parentsRow.add(DispatchEnumTag.of(link.getSituation(), "parent.situation"));
-        }
-        card.add(parentsRow);
 
-        HorizontalLayout responsibilities = new HorizontalLayout();
-        responsibilities.setSpacing(true);
-        responsibilities.addClassName("wams-dlg-row");
-        addSelectionChip(responsibilities, I18n.t("student.parents.primary.contact"), link.getPrimaryContact());
-        addSelectionChip(responsibilities, I18n.t("student.parents.financial.responsible"),
-                link.getFinancialResponsible());
-        addSelectionChip(responsibilities, I18n.t("student.parents.legal.guardian"), link.getLegalGuardian());
-        addSelectionChip(responsibilities, I18n.t("student.parents.emergency.contact"), link.getEmergencyContact());
-        if (responsibilities.getComponentCount() > 0) card.add(responsibilities);
-
-        if (link.getNotes() != null && !link.getNotes().isBlank()) {
-            Span notes = new Span(link.getNotes());
-            notes.addClassName("wams-dlg-note");
-            card.add(notes);
-        }
-        return card;
-    }
-
-    private Span parentChip(ParentMinDto ref, String code, String role, VaadinIcon icon) {
-        String label;
-        if (ref != null && (ref.getFirstName() != null || ref.getLastName() != null)) {
-            label = (nullToEmpty(ref.getFirstName()) + " " + nullToEmpty(ref.getLastName())).trim()
-                    + " (" + role + ")";
-        } else if (code != null && !code.isBlank()) {
-            label = code + " (" + role + ")";
-        } else {
-            label = "-";
-        }
-        Span chip = statusChip(new Span(icon.create(), new Span(" " + label)));
-        chip.addClassName("wams-dlg-chip");
-        return chip;
-    }
-
-    private void addSelectionChip(HorizontalLayout row, String label, IEnumParentSelection.Types value) {
-        if (value == null || value == IEnumParentSelection.Types.NONE) return;
-        row.add(new Span(label + ":"));
-        row.add(DispatchEnumTag.of(value, "parent.selection"));
-    }
 
     private Component buildSingleFileSection() {
         String name = dto.getOriginalFileName();

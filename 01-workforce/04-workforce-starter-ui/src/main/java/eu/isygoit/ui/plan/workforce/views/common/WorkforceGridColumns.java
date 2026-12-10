@@ -83,7 +83,7 @@ public final class WorkforceGridColumns {
      * the institution profile sets one currency for every amount.
      */
     public static String amount(BigDecimal value, String ignoredRecordCurrency) {
-        return eu.isygoit.ui.plan.workforce.views.common.WorkforceMoney.format(value);
+        return value == null ? "-" : value.toPlainString();
     }
 
     /**

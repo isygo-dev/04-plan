@@ -24,7 +24,7 @@
         <module>01-dispatch-field-jpa</module>
         <module>02-dispatch-field-shared</module>
         <module>03-dispatch-field-starter-parent</module>
-<!--        <module>04-dispatch-field-starter-ui</module>-->
+        <module>04-dispatch-field-starter-ui</module>
     </modules>
 
     <build>

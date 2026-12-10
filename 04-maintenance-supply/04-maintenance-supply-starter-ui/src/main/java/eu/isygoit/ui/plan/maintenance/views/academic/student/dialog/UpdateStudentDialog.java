@@ -1,13 +1,8 @@
 package eu.isygoit.ui.plan.maintenance.views.academic.student.dialog;
 
-import eu.isygoit.api.ParentFacadeServiceApi;
-import eu.isygoit.api.SchoolClassServiceApi;
-import eu.isygoit.api.SchoolLevelServiceApi;
 import eu.isygoit.api.StudentFacadeServiceApi;
 import eu.isygoit.dto.data.StudentDto;
-import eu.isygoit.dto.data.StudentLinkedFileDto;
 import eu.isygoit.i18n.I18n;
-import eu.isygoit.ui.common.files.AdditionalFilesManager;
 import eu.isygoit.ui.common.files.OneFilesManager;
 import eu.isygoit.ui.plan.maintenance.views.academic.student.StudentView;
 import lombok.extern.slf4j.Slf4j;
@@ -32,14 +27,11 @@ public class UpdateStudentDialog extends AbstractStudentFormDialog {
 
     public UpdateStudentDialog(StudentView parentView,
                                StudentFacadeServiceApi service,
-                               ParentFacadeServiceApi parentService,
-                               SchoolLevelServiceApi levelService,
-                               SchoolClassServiceApi classService,
                                StudentDto original,
                                Runnable onSuccess) {
         super(I18n.t("student.dialog.update.title", original.getFirstName() + " " + original.getLastName()),
                 onSuccess, "student.dialog.update",
-                parentView, service, parentService, levelService, classService);
+                parentView, service);
         this.original = original;
         setOkButtonText(I18n.t("student.dialog.update.button"));
 
@@ -48,7 +40,6 @@ public class UpdateStudentDialog extends AbstractStudentFormDialog {
         if (original.getOriginalFileName() != null && !original.getOriginalFileName().isBlank()) {
             singleFileManager.setFile(original);
         }
-        loadExistingFiles();
     }
 
     @Override
@@ -91,24 +82,6 @@ public class UpdateStudentDialog extends AbstractStudentFormDialog {
                 .downloader((fileId, version) -> service.downloadFile(original.getId(), null));
     }
 
-    @Override
-    AdditionalFilesManager<StudentLinkedFileDto> customizeMultiFile(
-            AdditionalFilesManager<StudentLinkedFileDto> manager) {
-        return manager
-                .downloader((fileId, version) -> service.download(original.getId(), fileId, version))
-                .categoryUpdater((fileId, category) -> {
-                    var response = service.updateAdditionalFileCategory(original.getId(), fileId, category);
-                    return response != null && response.getStatusCode().is2xxSuccessful()
-                            && Boolean.TRUE.equals(response.getBody());
-                })
-                .deleter(fileId -> {
-                    ResponseEntity<Boolean> response = service.deleteAdditionalFile(original.getId(), fileId);
-                    return response != null
-                            && response.getStatusCode().is2xxSuccessful()
-                            && Boolean.TRUE.equals(response.getBody());
-                })
-                .onFilesChanged(original::setAdditionalFiles);
-    }
 
     @Override
     StudentDto target() {
@@ -136,29 +109,5 @@ public class UpdateStudentDialog extends AbstractStudentFormDialog {
         return dto.getId();
     }
 
-    /**
-     * Attachments are not always part of the list payload: reload them when missing.
-     */
-    private void loadExistingFiles() {
-        StudentDto source = original;
-        boolean needsReload = original.getId() != null
-                && (original.getAdditionalFiles() == null || original.getAdditionalFiles().isEmpty());
 
-        if (needsReload) {
-            try {
-                ResponseEntity<StudentDto> response = service.findById(original.getId());
-                if (response != null
-                        && response.getStatusCode().is2xxSuccessful()
-                        && response.getBody() != null) {
-                    source = response.getBody();
-                }
-            } catch (Exception ex) {
-                log.warn("Failed to reload full student {}", original.getId(), ex);
-            }
-        }
-
-        additionalFilesManager.setFiles(source.getAdditionalFiles() != null
-                ? new ArrayList<>(source.getAdditionalFiles())
-                : new ArrayList<>());
-    }
 }

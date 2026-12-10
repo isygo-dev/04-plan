@@ -33,7 +33,7 @@
         <module>01-workforce-jpa</module>
         <module>02-workforce-shared</module>
         <module>03-workforce-starter-parent</module>
-<!--        <module>04-workforce-starter-ui</module>-->
+        <module>04-workforce-starter-ui</module>
     </modules>
 
     <build>

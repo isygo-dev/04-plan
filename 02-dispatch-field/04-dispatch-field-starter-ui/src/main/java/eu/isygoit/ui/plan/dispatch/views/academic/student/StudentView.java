@@ -13,17 +13,14 @@ import eu.isygoit.dto.common.PaginatedResponseDto;
 import eu.isygoit.dto.data.StudentDto;
 import eu.isygoit.dto.data.StudentMinDto;
 import eu.isygoit.enums.IEnumStudentStatus;
-import eu.isygoit.enums.IncidentOwnerType;
 import eu.isygoit.i18n.I18n;
 import eu.isygoit.ui.common.component.PhoneField;
 import eu.isygoit.ui.common.filters.FilterBar;
 import eu.isygoit.ui.common.view.AbstractPaginatedView;
 import eu.isygoit.ui.plan.dispatch.layout.DispatchMainLayout;
 import eu.isygoit.ui.plan.dispatch.views.academic.student.dialog.*;
-import eu.isygoit.ui.plan.dispatch.views.academic.student.record.StudentRecordView;
 import eu.isygoit.ui.plan.dispatch.views.common.DispatchEnumTag;
 import eu.isygoit.ui.plan.dispatch.views.common.DispatchGridColumns;
-import eu.isygoit.ui.plan.dispatch.views.strategy.compliance.incident.dialog.CreateIncidentDialog;
 import jakarta.annotation.security.PermitAll;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -49,24 +46,12 @@ public class StudentView extends AbstractPaginatedView<StudentMinDto> {
 
     private final java.util.Map<Long, byte[]> photoCache = DispatchGridColumns.newPhotoCache();
     private final StudentFacadeServiceApi service;
-    private final ParentFacadeServiceApi parentService;
-    private final SchoolLevelServiceApi levelService;
-    private final SchoolClassServiceApi classService;
-    private final IncidentServiceApi incidentService;
     private final AnnexServiceApi annexService;
 
     @Autowired
     public StudentView(StudentFacadeServiceApi service,
-                       ParentFacadeServiceApi parentService,
-                       SchoolLevelServiceApi levelService,
-                       SchoolClassServiceApi classService,
-                       IncidentServiceApi incidentService,
                        AnnexServiceApi annexService) {
         this.service = service;
-        this.parentService = parentService;
-        this.levelService = levelService;
-        this.classService = classService;
-        this.incidentService = incidentService;
         this.annexService = annexService;
 
         initPaginatedView();   // ← template method
@@ -155,14 +140,6 @@ public class StudentView extends AbstractPaginatedView<StudentMinDto> {
                         this::openDetailsDialog),
                 DispatchGridColumns.RowAction.<StudentMinDto>of(VaadinIcon.EDIT, I18n.t("student.card.edit.tooltip"),
                         this::openUpdateDialog),
-                DispatchGridColumns.RowAction.<StudentMinDto>of(VaadinIcon.USER_HEART,
-                        I18n.t("student.card.parents.tooltip"), this::openParentsDialog),
-                DispatchGridColumns.RowAction.<StudentMinDto>of(VaadinIcon.FILE_TEXT_O,
-                        I18n.t("student.card.record.tooltip"), this::openRecord),
-                DispatchGridColumns.RowAction.<StudentMinDto>of(VaadinIcon.WARNING,
-                        I18n.t("student.card.incident.tooltip"), this::openCreateIncident),
-                DispatchGridColumns.RowAction.<StudentMinDto>of(VaadinIcon.EXCHANGE,
-                        I18n.t("student.card.status.tooltip"), this::openChangeStatusDialog),
                 DispatchGridColumns.RowAction.<StudentMinDto>danger(VaadinIcon.TRASH,
                         I18n.t("student.card.delete.tooltip"), this::deleteStudent)));
         return true;
@@ -197,8 +174,7 @@ public class StudentView extends AbstractPaginatedView<StudentMinDto> {
 
     @Override
     protected void openCreateDialog() {
-        new CreateStudentDialog(this, service, parentService, levelService, classService,
-                this::refresh).open();
+        new CreateStudentDialog(this, service, this::refresh).open();
     }
 
     // ══════════════════════════════════════════════════════════════
@@ -293,21 +269,7 @@ public class StudentView extends AbstractPaginatedView<StudentMinDto> {
     //  Card action helpers (called by StudentCard)
     // ══════════════════════════════════════════════════════════════
 
-    public void openChangeStatusDialog(StudentMinDto dto) {
-        new eu.isygoit.ui.plan.dispatch.views.academic.student.dialog.ChangeStudentStatusDialog(this, service, dto,
-                this::refresh).open();
-    }
 
-    public void openHistoryDialog(StudentMinDto dto) {
-        java.util.List<eu.isygoit.dto.data.StatusChangeDto> changes;
-        try {
-            changes = service.history(dto.getId());
-        } catch (Exception failure) {
-            changes = java.util.List.of();
-        }
-        new eu.isygoit.ui.plan.dispatch.views.common.StatusHistoryDialog(
-                I18n.t("student.dialog.history.title"), "student.status.", changes).open();
-    }
 
     public void deleteStudent(StudentMinDto dto) {
         new DeleteStudentDialog(this, service, dto, this::refresh).open();
@@ -317,23 +279,12 @@ public class StudentView extends AbstractPaginatedView<StudentMinDto> {
         new StudentDetailsViewDialog(fetchFull(dto), service).open();
     }
 
-    public void openParentsDialog(StudentMinDto dto) {
-        new StudentParentsDialog(fetchFull(dto), parentService).open();
-    }
 
-    public void openRecord(StudentMinDto dto) {
-        UI.getCurrent().navigate(StudentRecordView.class, dto.getId());
-    }
 
     public void openUpdateDialog(StudentMinDto dto) {
-        new UpdateStudentDialog(this, service, parentService, levelService, classService,
-                fetchFull(dto), this::refresh).open();
+        new UpdateStudentDialog(this, service, fetchFull(dto), this::refresh).open();
     }
 
-    public void openCreateIncident(StudentMinDto dto) {
-        new CreateIncidentDialog(incidentService, annexService, this::refresh,
-                IncidentOwnerType.Types.STUDENT, dto.getId()).open();
-    }
 
     private StudentDto fetchFull(StudentMinDto dto) {
         try {
