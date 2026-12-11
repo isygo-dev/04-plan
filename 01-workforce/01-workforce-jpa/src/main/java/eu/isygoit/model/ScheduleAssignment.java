@@ -25,7 +25,7 @@ import java.time.LocalDate;
                 @Index(name = SchemaIndexConstantName.IDX_SCHEDULE_ASSIGNMENT_TENANT,
                         columnList = "tenant,schedule_id,work_date"),
                 @Index(name = SchemaIndexConstantName.IDX_SCHEDULE_ASSIGNMENT_SOURCE,
-                        columnList = "tenant,schedule_id,source_job_id,source_task_id")
+                        columnList = "tenant,schedule_id,plan_job_id,source_task_id")
         },
         uniqueConstraints = @UniqueConstraint(name = SchemaUcConstantName.UC_SCHEDULE_ASSIGNMENT_TASK,
                 columnNames = {"tenant", "schedule_id", "source_task_id"}))
