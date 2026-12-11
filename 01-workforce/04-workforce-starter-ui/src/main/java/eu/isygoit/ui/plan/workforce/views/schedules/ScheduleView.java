@@ -2,6 +2,13 @@ package eu.isygoit.ui.plan.workforce.views.schedules;
 
 import com.vaadin.flow.component.Component;
 import com.vaadin.flow.component.AttachEvent;
+import com.vaadin.flow.component.datepicker.DatePicker;
+import com.vaadin.flow.component.dialog.Dialog;
+import com.vaadin.flow.component.checkbox.CheckboxGroup;
+import com.vaadin.flow.component.combobox.ComboBox;
+import com.vaadin.flow.component.textfield.TextArea;
+import com.vaadin.flow.component.textfield.TextField;
+import com.vaadin.flow.component.textfield.IntegerField;
 import com.vaadin.flow.component.button.Button;
 import com.vaadin.flow.component.confirmdialog.ConfirmDialog;
 import com.vaadin.flow.component.grid.Grid;
@@ -20,9 +27,11 @@ import eu.isygoit.dto.data.*;
 import eu.isygoit.enums.ScheduleAssignmentOrigin;
 import eu.isygoit.enums.ScheduleFindingSeverity;
 import eu.isygoit.enums.ScheduleStatus;
+import eu.isygoit.enums.WorkforceRuleType;
 import eu.isygoit.i18n.I18n;
 import eu.isygoit.plan.feign.workforce.*;
 import eu.isygoit.ui.plan.workforce.layout.WorkforceMainLayout;
+import eu.isygoit.dto.response.ScenarioComparison;
 import jakarta.annotation.security.PermitAll;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -131,7 +140,29 @@ public class ScheduleView extends VerticalLayout {
                             event -> perform(() -> service.generate(schedule.id()))));
         } else if (schedule.status() == ScheduleStatus.GENERATED) {
             actions.add(new Button(I18n.t("schedule.action.validate"), VaadinIcon.CHECK.create(),
-                    event -> perform(() -> service.validate(schedule.id()))));
+                    event -> perform(() -> service.validate(schedule.id()))),
+                    new Button(I18n.t("schedule.action.reoptimize"), VaadinIcon.REFRESH.create(),
+                            event -> reoptimizationDialog(schedule).open()),
+                    new Button(I18n.t("schedule.action.scenario"), VaadinIcon.COPY.create(),
+                            event -> scenarioDialog(schedule).open()));
+        } else if (schedule.status() == ScheduleStatus.VALIDATED) {
+            actions.add(new Button(I18n.t("schedule.action.publish"), VaadinIcon.PAPERPLANE.create(),
+                    event -> publicationDialog(schedule).open()),
+                    new Button(I18n.t("schedule.action.reoptimize"), VaadinIcon.REFRESH.create(),
+                            event -> reoptimizationDialog(schedule).open()),
+                    new Button(I18n.t("schedule.action.scenario"), VaadinIcon.COPY.create(),
+                            event -> scenarioDialog(schedule).open()));
+        } else if (schedule.status() == ScheduleStatus.PUBLISHED) {
+            actions.add(new Button(I18n.t("schedule.action.publicationHistory"), VaadinIcon.CLOCK.create(),
+                            event -> publicationHistoryDialog(schedule).open()),
+                    new Button(I18n.t("schedule.action.scenario"), VaadinIcon.COPY.create(),
+                            event -> scenarioDialog(schedule).open()),
+                    new Button(I18n.t("schedule.action.reopen"), VaadinIcon.EDIT.create(),
+                            event -> perform(() -> service.reopenForRevision(schedule.id()))));
+        }
+        if (!schedule.assignments().isEmpty()) {
+            actions.add(new Button(I18n.t("schedule.action.audit"), VaadinIcon.LIST.create(),
+                    event -> assignmentAuditDialog(schedule).open()));
         }
         if (schedule.status() == ScheduleStatus.GENERATING) {
             actions.add(new Button(I18n.t("schedule.action.refreshJob"), VaadinIcon.REFRESH.create(),
@@ -143,6 +174,18 @@ public class ScheduleView extends VerticalLayout {
                         event -> perform(() -> service.cancel(schedule.id()))));
             }
         }
+        if (schedule.planJobId() != null
+                && Set.of("INFEASIBLE", "FAILED", "UNKNOWN")
+                .contains(Objects.toString(schedule.planJobStatus(), "").toUpperCase(Locale.ROOT))) {
+            actions.add(new Button(I18n.t("schedule.action.explain"), VaadinIcon.QUESTION_CIRCLE.create(),
+                    event -> explanationDialog(schedule).open()));
+        }
+        if (schedule.planJobId() != null && !schedule.scenarioJobIds().isEmpty()) {
+            actions.add(new Button(I18n.t("schedule.action.compareScenario"), VaadinIcon.EXCHANGE.create(),
+                    event -> compareScenariosDialog(schedule).open()));
+        }
+        actions.add(new Button(I18n.t("schedule.action.report"), VaadinIcon.FILE_TEXT_O.create(),
+                event -> reportDialog(schedule).open()));
         if (schedule.planJobId() != null && "SUCCEEDED".equals(schedule.planJobStatus())) {
             actions.add(new Button(I18n.t("schedule.action.import"), VaadinIcon.DOWNLOAD.create(),
                     event -> perform(() -> service.importResult(schedule.id()))));
@@ -151,6 +194,10 @@ public class ScheduleView extends VerticalLayout {
             actions.add(exportCsvLink(schedule));
         }
         detail.add(actions);
+        if (schedule.status() == ScheduleStatus.GENERATED || schedule.status() == ScheduleStatus.VALIDATED
+                || schedule.status() == ScheduleStatus.PUBLISHED) {
+            addMetrics(schedule);
+        }
         if (!schedule.findings().isEmpty()) {
             detail.add(new H3(I18n.t("schedule.section.findings")));
             Grid<ScheduleFindingDto> findingGrid = new Grid<>(ScheduleFindingDto.class, false);
@@ -333,6 +380,365 @@ public class ScheduleView extends VerticalLayout {
         return new ScheduleOptionsDialog(service, schedule, this::refresh);
     }
 
+    private Dialog publicationDialog(ScheduleDto schedule) {
+        Dialog dialog = new Dialog();
+        dialog.setHeaderTitle(I18n.t("schedule.publication.title"));
+        TextArea comment = new TextArea(I18n.t("schedule.publication.comment"));
+        comment.setMaxLength(1000);
+        comment.setWidthFull();
+        Button publish = new Button(I18n.t("schedule.action.publish"), event -> {
+            try {
+                service.publish(schedule.id(), new SchedulePublishRequest(comment.getValue()));
+                dialog.close();
+                refresh();
+            } catch (RuntimeException exception) {
+                log.error("Failed to publish Workforce schedule {}", schedule.id(), exception);
+                Notification.show(I18n.t("schedule.publication.error", exception.getMessage()));
+            }
+        });
+        dialog.add(comment);
+        dialog.getFooter().add(new Button(I18n.t("schedule.assignment.delete.cancel"), event -> dialog.close()), publish);
+        return dialog;
+    }
+
+    private Dialog publicationHistoryDialog(ScheduleDto schedule) {
+        Dialog dialog = new Dialog();
+        dialog.setHeaderTitle(I18n.t("schedule.publication.history.title"));
+        Grid<SchedulePublicationDto> grid = new Grid<>(SchedulePublicationDto.class, false);
+        grid.addColumn(SchedulePublicationDto::version).setHeader(I18n.t("schedule.publication.version"));
+        grid.addColumn(SchedulePublicationDto::publishedAt).setHeader(I18n.t("schedule.publication.date"));
+        grid.addColumn(SchedulePublicationDto::comment).setHeader(I18n.t("schedule.publication.comment"));
+        grid.addColumn(value -> I18n.t("schedule.publication.diff",
+                String.valueOf(value.addedCount()), String.valueOf(value.removedCount()),
+                String.valueOf(value.changedCount())))
+                .setHeader(I18n.t("schedule.publication.changes"));
+        try {
+            ResponseEntity<List<SchedulePublicationDto>> response = service.publicationHistory(schedule.id());
+            grid.setItems(response == null || response.getBody() == null ? List.of() : response.getBody());
+        } catch (RuntimeException exception) {
+            log.error("Failed to load publication history for schedule {}", schedule.id(), exception);
+            Notification.show(I18n.t("schedule.publication.history.error"));
+        }
+        grid.setWidth("70vw");
+        grid.setHeight("24rem");
+        dialog.add(grid);
+        dialog.getFooter().add(new Button(I18n.t("schedule.assignment.delete.cancel"), event -> dialog.close()));
+        return dialog;
+    }
+
+    private Dialog assignmentAuditDialog(ScheduleDto schedule) {
+        Dialog dialog = new Dialog();
+        dialog.setHeaderTitle(I18n.t("schedule.audit.title"));
+        Grid<ScheduleAssignmentAuditDto> grid = new Grid<>(ScheduleAssignmentAuditDto.class, false);
+        grid.addColumn(ScheduleAssignmentAuditDto::changedAt).setHeader(I18n.t("schedule.audit.date"));
+        grid.addColumn(ScheduleAssignmentAuditDto::action).setHeader(I18n.t("schedule.audit.action"));
+        grid.addColumn(ScheduleAssignmentAuditDto::assignmentId).setHeader(I18n.t("schedule.audit.assignment"));
+        grid.addColumn(ScheduleAssignmentAuditDto::beforeState).setHeader(I18n.t("schedule.audit.before"));
+        grid.addColumn(ScheduleAssignmentAuditDto::afterState).setHeader(I18n.t("schedule.audit.after"));
+        try {
+            ResponseEntity<List<ScheduleAssignmentAuditDto>> response = service.assignmentAudit(schedule.id());
+            grid.setItems(response == null || response.getBody() == null ? List.of() : response.getBody());
+        } catch (RuntimeException exception) {
+            log.error("Failed to load assignment audit for schedule {}", schedule.id(), exception);
+            Notification.show(I18n.t("schedule.audit.error"));
+        }
+        grid.setWidth("80vw");
+        grid.setHeight("24rem");
+        dialog.add(grid);
+        dialog.getFooter().add(new Button(I18n.t("schedule.assignment.delete.cancel"), event -> dialog.close()));
+        return dialog;
+    }
+
+    private Dialog reoptimizationDialog(ScheduleDto schedule) {
+        Dialog dialog = new Dialog();
+        dialog.setHeaderTitle(I18n.t("schedule.reoptimization.title"));
+        DatePicker start = new DatePicker(I18n.t("schedule.reoptimization.start"));
+        DatePicker end = new DatePicker(I18n.t("schedule.reoptimization.end"));
+        start.setValue(schedule.startDate());
+        end.setValue(schedule.endDate());
+        Button submit = new Button(I18n.t("schedule.action.reoptimize"), event -> {
+            try {
+                service.reoptimize(schedule.id(), new ScheduleReoptimizationRequest(
+                        start.getValue(), end.getValue(), null));
+                dialog.close();
+                refresh();
+            } catch (RuntimeException exception) {
+                log.error("Failed to reoptimize Workforce schedule {}", schedule.id(), exception);
+                Notification.show(I18n.t("schedule.reoptimization.error", exception.getMessage()));
+            }
+        });
+        dialog.add(new HorizontalLayout(start, end));
+        dialog.getFooter().add(new Button(I18n.t("schedule.assignment.delete.cancel"), event -> dialog.close()), submit);
+        return dialog;
+    }
+
+    private Dialog scenarioDialog(ScheduleDto schedule) {
+        Dialog dialog = new Dialog();
+        dialog.setHeaderTitle(I18n.t("schedule.scenario.title"));
+        TextField name = new TextField(I18n.t("schedule.scenario.name"));
+        name.setMaxLength(100);
+        TextField seed = new TextField(I18n.t("schedule.scenario.seed"));
+        IntegerField preferenceWeight = scenarioWeightField("schedule.scenario.preferenceWeight");
+        IntegerField loadBalanceWeight = scenarioWeightField("schedule.scenario.loadBalanceWeight");
+        IntegerField planStabilityWeight = scenarioWeightField("schedule.scenario.stabilityWeight");
+        CheckboxGroup<WorkforceRuleType> relaxedRules = new CheckboxGroup<>();
+        relaxedRules.setLabel(I18n.t("schedule.scenario.relaxedRules"));
+        relaxedRules.setItems(WorkforceRuleType.H05_MIN_REST_HOURS,
+                WorkforceRuleType.H06_MAX_DAILY_HOURS, WorkforceRuleType.H06_MAX_WEEKLY_HOURS,
+                WorkforceRuleType.H07_MAX_CONSECUTIVE_DAYS, WorkforceRuleType.H09_MIN_CONTRACT_HOURS,
+                WorkforceRuleType.H09_MAX_CONTRACT_HOURS);
+        relaxedRules.setItemLabelGenerator(value -> I18n.t(
+                "schedule.scenario.rule." + value.name().toLowerCase(Locale.ROOT)));
+        IntegerField relaxationPenalty = scenarioWeightField("schedule.scenario.relaxationPenalty");
+        relaxationPenalty.setValue(1000);
+        Button create = new Button(I18n.t("schedule.action.scenario"), event -> {
+            try {
+                Long seedValue = seed.getValue() == null || seed.getValue().isBlank()
+                        ? null : Long.valueOf(seed.getValue().trim());
+                ResponseEntity<ScheduleScenarioDto> response =
+                        service.createScenario(schedule.id(), new ScheduleScenarioRequest(name.getValue(),
+                                schedule.maxTimeSeconds(), seedValue, preferenceWeight.getValue(),
+                                loadBalanceWeight.getValue(), planStabilityWeight.getValue(),
+                                relaxedRules.getValue().stream().toList(), relaxationPenalty.getValue()));
+                if (response == null || response.getBody() == null) {
+                    throw new IllegalStateException("Plan Core returned no scenario job.");
+                }
+                dialog.close();
+                Notification.show(I18n.t("schedule.scenario.created", String.valueOf(response.getBody().jobId())));
+            } catch (RuntimeException exception) {
+                log.error("Failed to create a Workforce scenario for schedule {}", schedule.id(), exception);
+                Notification.show(I18n.t("schedule.scenario.error", exception.getMessage()));
+            }
+        });
+        dialog.setWidth("36rem");
+        dialog.add(name, seed, preferenceWeight, loadBalanceWeight, planStabilityWeight,
+                relaxedRules, relaxationPenalty);
+        dialog.getFooter().add(new Button(I18n.t("schedule.assignment.delete.cancel"), event -> dialog.close()), create);
+        return dialog;
+    }
+
+    private IntegerField scenarioWeightField(String labelKey) {
+        IntegerField field = new IntegerField(I18n.t(labelKey));
+        field.setMin(0);
+        field.setMax(100_000);
+        field.setStepButtonsVisible(true);
+        field.setHelperText(I18n.t("schedule.scenario.weight.optional"));
+        return field;
+    }
+
+    private Dialog explanationDialog(ScheduleDto schedule) {
+        Dialog dialog = new Dialog();
+        dialog.setHeaderTitle(I18n.t("schedule.explanation.title"));
+        try {
+            ResponseEntity<ScheduleExplanationDto> response = service.explainJob(schedule.id());
+            if (response == null || response.getBody() == null) {
+                throw new IllegalStateException("No planning explanation was returned.");
+            }
+            ScheduleExplanationDto explanation = response.getBody();
+            dialog.add(new Span(explanation.summary()));
+            Grid<ScheduleExplanationDto.Item> grid = new Grid<>(ScheduleExplanationDto.Item.class, false);
+            grid.addColumn(ScheduleExplanationDto.Item::kind).setHeader(I18n.t("schedule.explanation.kind"));
+            grid.addColumn(ScheduleExplanationDto.Item::code).setHeader(I18n.t("schedule.explanation.code"));
+            grid.addColumn(ScheduleExplanationDto.Item::message).setHeader(I18n.t("schedule.explanation.message"));
+            grid.addColumn(ScheduleExplanationDto.Item::suggestedAction)
+                    .setHeader(I18n.t("schedule.explanation.suggestion"));
+            grid.setItems(explanation.items());
+            grid.setWidth("80vw");
+            grid.setHeight("24rem");
+            dialog.add(grid);
+        } catch (RuntimeException exception) {
+            log.error("Failed to load infeasibility explanation for Workforce schedule {}", schedule.id(), exception);
+            dialog.add(new Span(I18n.t("schedule.explanation.error")));
+        }
+        dialog.getFooter().add(new Button(I18n.t("schedule.assignment.delete.cancel"), event -> dialog.close()));
+        return dialog;
+    }
+
+    private Dialog compareScenariosDialog(ScheduleDto schedule) {
+        Dialog dialog = new Dialog();
+        dialog.setHeaderTitle(I18n.t("schedule.compare.title"));
+        List<ScenarioJobOption> options = new ArrayList<>();
+        options.add(new ScenarioJobOption(schedule.planJobId(),
+                I18n.t("schedule.compare.baseline", String.valueOf(schedule.planJobId()))));
+        schedule.scenarioJobIds().stream().filter(value -> !Objects.equals(value, schedule.planJobId()))
+                .sorted().forEach(id -> options.add(new ScenarioJobOption(id,
+                        I18n.t("schedule.compare.scenario", String.valueOf(id)))));
+        ComboBox<ScenarioJobOption> left = new ComboBox<>(I18n.t("schedule.compare.left"));
+        ComboBox<ScenarioJobOption> right = new ComboBox<>(I18n.t("schedule.compare.right"));
+        left.setItems(options);
+        right.setItems(options);
+        left.setItemLabelGenerator(ScenarioJobOption::label);
+        right.setItemLabelGenerator(ScenarioJobOption::label);
+        left.setValue(options.get(0));
+        right.setValue(options.get(1));
+        VerticalLayout results = new VerticalLayout();
+        Button compare = new Button(I18n.t("schedule.compare.run"), event -> {
+            if (left.getValue() == null || right.getValue() == null
+                    || Objects.equals(left.getValue().jobId(), right.getValue().jobId())) {
+                Notification.show(I18n.t("schedule.compare.selectDifferent"));
+                return;
+            }
+            try {
+                ResponseEntity<ScenarioComparison> response = service.compareScenarios(schedule.id(),
+                        left.getValue().jobId(), right.getValue().jobId());
+                if (response == null || response.getBody() == null) {
+                    throw new IllegalStateException("No scenario comparison was returned.");
+                }
+                ScenarioComparison comparison = response.getBody();
+                results.removeAll();
+                results.add(new Span(I18n.t("schedule.compare.added",
+                                String.valueOf(comparison.added().size()))),
+                        new Span(I18n.t("schedule.compare.removed",
+                                String.valueOf(comparison.removed().size()))),
+                        new Span(I18n.t("schedule.compare.moved",
+                                String.valueOf(comparison.moved().size()))),
+                        new Span(I18n.t("schedule.compare.unplanned",
+                                String.valueOf(comparison.unplannedTaskDelta()))),
+                        new Span(I18n.t("schedule.compare.violations",
+                                String.valueOf(comparison.constraintViolationDelta()))));
+                Grid<ScenarioComparison.TierDelta> tiers = new Grid<>(ScenarioComparison.TierDelta.class, false);
+                tiers.addColumn(ScenarioComparison.TierDelta::tier).setHeader(I18n.t("schedule.compare.tier"));
+                tiers.addColumn(ScenarioComparison.TierDelta::leftValue)
+                        .setHeader(I18n.t("schedule.compare.leftValue"));
+                tiers.addColumn(ScenarioComparison.TierDelta::rightValue)
+                        .setHeader(I18n.t("schedule.compare.rightValue"));
+                tiers.addColumn(ScenarioComparison.TierDelta::delta)
+                        .setHeader(I18n.t("schedule.compare.delta"));
+                tiers.setItems(comparison.tierDeltas());
+                results.add(tiers);
+            } catch (RuntimeException exception) {
+                log.error("Failed to compare Workforce scenarios for schedule {}", schedule.id(), exception);
+                Notification.show(I18n.t("schedule.compare.error"));
+            }
+        });
+        dialog.add(new HorizontalLayout(left, right), results);
+        dialog.getFooter().add(new Button(I18n.t("schedule.assignment.delete.cancel"), event -> dialog.close()), compare);
+        return dialog;
+    }
+
+    private Dialog reportDialog(ScheduleDto schedule) {
+        Dialog dialog = new Dialog();
+        dialog.setHeaderTitle(I18n.t("schedule.report.title"));
+        try {
+            ResponseEntity<ScheduleMetricsDto> metricsResponse = service.metrics(schedule.id());
+            ResponseEntity<List<ScheduleQualificationAlertDto>> alertsResponse =
+                    service.qualificationAlerts(schedule.id());
+            if (metricsResponse == null || metricsResponse.getBody() == null
+                    || alertsResponse == null || alertsResponse.getBody() == null) {
+                throw new IllegalStateException("The schedule report is incomplete.");
+            }
+            ScheduleMetricsDto metrics = metricsResponse.getBody();
+            List<ScheduleQualificationAlertDto> alerts = alertsResponse.getBody();
+            Grid<ReportMetric> metricGrid = new Grid<>(ReportMetric.class, false);
+            metricGrid.addColumn(ReportMetric::name).setHeader(I18n.t("schedule.export.metric"));
+            metricGrid.addColumn(ReportMetric::value).setHeader(I18n.t("schedule.export.value"));
+            metricGrid.setItems(reportMetrics(metrics));
+            Grid<ScheduleQualificationAlertDto> alertGrid =
+                    new Grid<>(ScheduleQualificationAlertDto.class, false);
+            alertGrid.addColumn(ScheduleQualificationAlertDto::employeeName)
+                    .setHeader(I18n.t("schedule.report.employee"));
+            alertGrid.addColumn(ScheduleQualificationAlertDto::qualificationName)
+                    .setHeader(I18n.t("schedule.report.qualification"));
+            alertGrid.addColumn(ScheduleQualificationAlertDto::expiresOn)
+                    .setHeader(I18n.t("schedule.report.expires"));
+            alertGrid.addColumn(value -> I18n.t("schedule.report.status."
+                            + value.status().toLowerCase(Locale.ROOT)))
+                    .setHeader(I18n.t("schedule.report.status"));
+            alertGrid.addColumn(ScheduleQualificationAlertDto::daysUntilExpiry)
+                    .setHeader(I18n.t("schedule.report.daysRemaining"));
+            alertGrid.setItems(alerts);
+            alertGrid.setHeight("18rem");
+            String filename = "workforce-report-" + schedule.code().replaceAll("[^A-Za-z0-9._-]", "_") + ".csv";
+            StreamResource resource = new StreamResource(filename, () -> new ByteArrayInputStream(
+                    buildReportCsv(schedule, metrics, alerts).getBytes(StandardCharsets.UTF_8)));
+            Anchor export = new Anchor(resource, I18n.t("schedule.report.export"));
+            export.getElement().setAttribute("download", true);
+            dialog.add(new H3(I18n.t("schedule.report.metrics")), metricGrid,
+                    new H3(I18n.t("schedule.report.qualificationAlerts")), alertGrid, export);
+            if (alerts.isEmpty()) {
+                dialog.add(new Span(I18n.t("schedule.report.noQualificationAlerts")));
+            }
+        } catch (RuntimeException exception) {
+            log.error("Failed to build Workforce report for schedule {}", schedule.id(), exception);
+            dialog.add(new Span(I18n.t("schedule.report.error")));
+        }
+        dialog.setWidth("80vw");
+        dialog.getFooter().add(new Button(I18n.t("schedule.assignment.delete.cancel"), event -> dialog.close()));
+        return dialog;
+    }
+
+    private List<ReportMetric> reportMetrics(ScheduleMetricsDto metrics) {
+        return List.of(
+                new ReportMetric(I18n.t("schedule.metrics.coverage",
+                        String.format(Locale.ROOT, "%.1f", metrics.coveragePercent())),
+                        metrics.filledCoverageSlots() + " / " + metrics.requiredCoverageSlots()),
+                new ReportMetric(I18n.t("schedule.metrics.plannedHours",
+                        String.format(Locale.ROOT, "%.2f", metrics.plannedHours())),
+                        String.format(Locale.ROOT, "%.2f", metrics.plannedHours())),
+                new ReportMetric(I18n.t("schedule.metrics.employeeCount",
+                        String.valueOf(metrics.employeeCount())), String.valueOf(metrics.employeeCount())),
+                new ReportMetric(I18n.t("schedule.metrics.overtime",
+                        String.format(Locale.ROOT, "%.2f", metrics.contractOvertimeHours())),
+                        String.format(Locale.ROOT, "%.2f", metrics.contractOvertimeHours())),
+                new ReportMetric(I18n.t("schedule.metrics.cost",
+                        String.format(Locale.ROOT, "%.2f", metrics.estimatedCost())),
+                        String.format(Locale.ROOT, "%.2f", metrics.estimatedCost())),
+                new ReportMetric(I18n.t("schedule.metrics.nightShifts",
+                        String.valueOf(metrics.nightShifts())), String.valueOf(metrics.nightShifts())),
+                new ReportMetric(I18n.t("schedule.metrics.weekendShifts",
+                        String.valueOf(metrics.weekendShifts())), String.valueOf(metrics.weekendShifts())),
+                new ReportMetric(I18n.t("schedule.report.weeklyHoursDeviation"),
+                        String.format(Locale.ROOT, "%.2f", metrics.weeklyHoursStandardDeviation())),
+                new ReportMetric(I18n.t("schedule.report.blockingFindings"),
+                        String.valueOf(metrics.blockingFindings())));
+    }
+
+    private String buildReportCsv(ScheduleDto schedule, ScheduleMetricsDto metrics,
+                                  List<ScheduleQualificationAlertDto> alerts) {
+        StringBuilder csv = new StringBuilder(buildCsv(schedule));
+        appendCsvRow(csv);
+        appendCsvRow(csv, I18n.t("schedule.report.metrics"));
+        for (ReportMetric metric : reportMetrics(metrics)) {
+            appendCsvRow(csv, metric.name(), metric.value());
+        }
+        appendCsvRow(csv);
+        appendCsvRow(csv, I18n.t("schedule.report.employee"),
+                I18n.t("schedule.report.qualification"), I18n.t("schedule.report.expires"),
+                I18n.t("schedule.report.status"), I18n.t("schedule.report.daysRemaining"));
+        for (ScheduleQualificationAlertDto alert : alerts) {
+            appendCsvRow(csv, alert.employeeName(), alert.qualificationName(), alert.expiresOn(),
+                    I18n.t("schedule.report.status." + alert.status().toLowerCase(Locale.ROOT)),
+                    alert.daysUntilExpiry());
+        }
+        return csv.toString();
+    }
+
+    private void addMetrics(ScheduleDto schedule) {
+        try {
+            ResponseEntity<ScheduleMetricsDto> response = service.metrics(schedule.id());
+            if (response == null || response.getBody() == null) {
+                throw new IllegalStateException("No schedule metrics were returned.");
+            }
+            ScheduleMetricsDto metrics = response.getBody();
+            HorizontalLayout row = new HorizontalLayout(
+                    new Span(I18n.t("schedule.metrics.coverage", String.format(Locale.ROOT,
+                            "%.1f", metrics.coveragePercent()))),
+                    new Span(I18n.t("schedule.metrics.plannedHours", String.format(Locale.ROOT,
+                            "%.2f", metrics.plannedHours()))),
+                    new Span(I18n.t("schedule.metrics.overtime", String.format(Locale.ROOT,
+                            "%.2f", metrics.contractOvertimeHours()))),
+                    new Span(I18n.t("schedule.metrics.employeeCount", String.valueOf(metrics.employeeCount()))),
+                    new Span(I18n.t("schedule.metrics.nightShifts", String.valueOf(metrics.nightShifts()))),
+                    new Span(I18n.t("schedule.metrics.weekendShifts", String.valueOf(metrics.weekendShifts()))),
+                    new Span(I18n.t("schedule.metrics.cost", String.format(Locale.ROOT,
+                            "%.2f", metrics.estimatedCost()))));
+            detail.add(row);
+        } catch (RuntimeException exception) {
+            log.error("Failed to calculate metrics for Workforce schedule {}", schedule.id(), exception);
+            Notification.show(I18n.t("schedule.metrics.error"));
+        }
+    }
+
     private void perform(java.util.function.Supplier<ResponseEntity<ScheduleDto>> action) {
         try {
             action.get();
@@ -345,6 +751,12 @@ public class ScheduleView extends VerticalLayout {
 
     public String getPageTitle() {
         return I18n.t("schedule.view.title");
+    }
+
+    private record ReportMetric(String name, String value) {
+    }
+
+    private record ScenarioJobOption(Long jobId, String label) {
     }
 
     private static final class EmployeeScheduleRow {

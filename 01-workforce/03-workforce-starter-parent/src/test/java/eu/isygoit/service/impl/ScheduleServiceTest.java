@@ -19,9 +19,15 @@ import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.*;
 
 class ScheduleServiceTest {
+    private void stubLockedScheduleLookup(ScheduleRepository schedules) {
+        when(schedules.findForUpdate(anyString(), anyLong())).thenAnswer(invocation ->
+                schedules.findByTenantIgnoreCaseAndId(invocation.getArgument(0), invocation.getArgument(1)));
+    }
+
     @Test
     void preflightBlocksWhenCoverageInputsAreMissing() {
         ScheduleRepository schedules = mock(ScheduleRepository.class);
+        stubLockedScheduleLookup(schedules);
         ScheduleAssignmentRepository assignments = mock(ScheduleAssignmentRepository.class);
         ScheduleFindingRepository findings = mock(ScheduleFindingRepository.class);
         SiteRepository sites = mock(SiteRepository.class);
@@ -70,6 +76,7 @@ class ScheduleServiceTest {
     @Test
     void importedJobIdMakesResultImportIdempotent() {
         ScheduleRepository schedules = mock(ScheduleRepository.class);
+        stubLockedScheduleLookup(schedules);
         ScheduleAssignmentRepository assignments = mock(ScheduleAssignmentRepository.class);
         ScheduleFindingRepository findings = mock(ScheduleFindingRepository.class);
         SiteRepository sites = mock(SiteRepository.class);
@@ -123,6 +130,7 @@ class ScheduleServiceTest {
     @Test
     void doesNotValidateScheduleWithoutAssignments() {
         ScheduleRepository schedules = mock(ScheduleRepository.class);
+        stubLockedScheduleLookup(schedules);
         ScheduleAssignmentRepository assignments = mock(ScheduleAssignmentRepository.class);
         ScheduleFindingRepository findings = mock(ScheduleFindingRepository.class);
         LocalDate day = LocalDate.of(2026, 9, 7);
@@ -151,6 +159,7 @@ class ScheduleServiceTest {
     @Test
     void locksScheduleAssignmentAndKeepsGeneratedOrigin() {
         ScheduleRepository schedules = mock(ScheduleRepository.class);
+        stubLockedScheduleLookup(schedules);
         ScheduleAssignmentRepository assignments = mock(ScheduleAssignmentRepository.class);
         ScheduleFindingRepository findings = mock(ScheduleFindingRepository.class);
         LocalDate day = LocalDate.of(2026, 9, 7);
@@ -188,6 +197,7 @@ class ScheduleServiceTest {
     @Test
     void manuallyReassignsAnUnlockedAssignmentAfterIndependentValidation() {
         ScheduleRepository schedules = mock(ScheduleRepository.class);
+        stubLockedScheduleLookup(schedules);
         ScheduleAssignmentRepository assignments = mock(ScheduleAssignmentRepository.class);
         ScheduleFindingRepository findings = mock(ScheduleFindingRepository.class);
         EmployeeRepository employees = mock(EmployeeRepository.class);
@@ -259,6 +269,7 @@ class ScheduleServiceTest {
     @Test
     void swapsUnlockedAssignmentsAfterIndependentValidation() {
         ScheduleRepository schedules = mock(ScheduleRepository.class);
+        stubLockedScheduleLookup(schedules);
         ScheduleAssignmentRepository assignments = mock(ScheduleAssignmentRepository.class);
         ScheduleFindingRepository findings = mock(ScheduleFindingRepository.class);
         EmployeeRepository employees = mock(EmployeeRepository.class);
@@ -326,6 +337,7 @@ class ScheduleServiceTest {
     @Test
     void preventsDeletingAnAssignmentThatWouldBreakMinimumCoverage() {
         ScheduleRepository schedules = mock(ScheduleRepository.class);
+        stubLockedScheduleLookup(schedules);
         ScheduleAssignmentRepository assignments = mock(ScheduleAssignmentRepository.class);
         ScheduleFindingRepository findings = mock(ScheduleFindingRepository.class);
         EmployeeRepository employees = mock(EmployeeRepository.class);

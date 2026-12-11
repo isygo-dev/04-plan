@@ -5,6 +5,18 @@ import eu.isygoit.dto.data.ScheduleAssignmentLockRequest;
 import eu.isygoit.dto.data.ScheduleAssignmentUpdateRequest;
 import eu.isygoit.dto.data.ScheduleDto;
 import eu.isygoit.dto.data.ScheduleOptionsDto;
+import eu.isygoit.dto.data.ScheduleReoptimizationRequest;
+import eu.isygoit.dto.data.ScheduleAssignmentAuditDto;
+import eu.isygoit.dto.data.SchedulePublicationDto;
+import eu.isygoit.dto.data.SchedulePublishRequest;
+import eu.isygoit.dto.data.ScheduleMetricsDto;
+import eu.isygoit.dto.data.ScheduleScenarioDto;
+import eu.isygoit.dto.data.ScheduleScenarioRequest;
+import eu.isygoit.dto.response.ScenarioComparison;
+import eu.isygoit.dto.data.MyScheduleDto;
+import eu.isygoit.dto.data.ScheduleExplanationDto;
+import eu.isygoit.dto.data.SchedulePublicationNotificationDto;
+import eu.isygoit.dto.data.ScheduleQualificationAlertDto;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 import java.util.List;
@@ -37,6 +49,53 @@ public interface ScheduleServiceApi {
 
     @PostMapping("/{id}/cancel")
     ResponseEntity<ScheduleDto> cancel(@PathVariable("id") Long id);
+
+    @PostMapping("/{id}/reoptimize")
+    ResponseEntity<ScheduleDto> reoptimize(@PathVariable("id") Long id,
+                                           @RequestBody ScheduleReoptimizationRequest request);
+
+    @GetMapping("/{id}/assignment-audit")
+    ResponseEntity<List<ScheduleAssignmentAuditDto>> assignmentAudit(@PathVariable("id") Long id);
+
+    @PostMapping("/{id}/publish")
+    ResponseEntity<SchedulePublicationDto> publish(@PathVariable("id") Long id,
+                                                    @RequestBody(required = false) SchedulePublishRequest request);
+
+    @GetMapping("/{id}/publications")
+    ResponseEntity<List<SchedulePublicationDto>> publicationHistory(@PathVariable("id") Long id);
+
+    @PostMapping("/{id}/reopen")
+    ResponseEntity<ScheduleDto> reopenForRevision(@PathVariable("id") Long id);
+
+    @GetMapping("/{id}/metrics")
+    ResponseEntity<ScheduleMetricsDto> metrics(@PathVariable("id") Long id);
+
+    @GetMapping("/{id}/qualification-alerts")
+    ResponseEntity<List<ScheduleQualificationAlertDto>> qualificationAlerts(@PathVariable("id") Long id);
+
+    @PostMapping("/{id}/scenarios")
+    ResponseEntity<ScheduleScenarioDto> createScenario(@PathVariable("id") Long id,
+                                                       @RequestBody ScheduleScenarioRequest request);
+
+    @GetMapping("/{id}/scenarios/compare")
+    ResponseEntity<ScenarioComparison> compareScenarios(@PathVariable("id") Long id,
+                                                         @RequestParam("left") Long leftJobId,
+                                                         @RequestParam("right") Long rightJobId);
+
+    @GetMapping("/{id}/explanation")
+    ResponseEntity<ScheduleExplanationDto> explainJob(@PathVariable("id") Long id);
+
+    @GetMapping("/mine")
+    ResponseEntity<List<MyScheduleDto>> mySchedules();
+
+    @GetMapping(value = "/mine/ical", produces = "text/calendar")
+    ResponseEntity<byte[]> exportMyCalendar();
+
+    @GetMapping("/mine/notifications")
+    ResponseEntity<List<SchedulePublicationNotificationDto>> myNotifications();
+
+    @PutMapping("/mine/notifications/{notificationId}/read")
+    ResponseEntity<Void> markMyNotificationRead(@PathVariable("notificationId") Long notificationId);
 
     @PostMapping("/{id}/import")
     ResponseEntity<ScheduleDto> importResult(@PathVariable("id") Long id);

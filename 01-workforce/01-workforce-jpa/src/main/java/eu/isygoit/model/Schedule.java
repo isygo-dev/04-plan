@@ -91,12 +91,28 @@ public class Schedule extends AuditableEntity<Long> implements ITenantAssignable
     @Column(name = SchemaColumnConstantName.C_PLAN_JOB_STATUS, length = 24)
     private String planJobStatus;
 
+    @Column(name = "reoptimization_start_date")
+    private LocalDate reoptimizationStartDate;
+
+    @Column(name = "reoptimization_end_date")
+    private LocalDate reoptimizationEndDate;
+
+    @Column(name = "reoptimization_employee_id")
+    private Long reoptimizationEmployeeId;
+
     @ElementCollection
     @CollectionTable(name = SchemaTableConstantName.T_SCHEDULE_IMPORTED_JOB,
             joinColumns = @JoinColumn(name = SchemaColumnConstantName.C_SCHEDULE_ID))
     @Column(name = SchemaColumnConstantName.C_PLAN_JOB_ID, nullable = false)
     @Builder.Default
     private Set<Long> importedJobIds = new LinkedHashSet<>();
+
+    @ElementCollection
+    @CollectionTable(name = "T_WORKFORCE_SCHEDULE_SCENARIO_JOB",
+            joinColumns = @JoinColumn(name = SchemaColumnConstantName.C_SCHEDULE_ID))
+    @Column(name = SchemaColumnConstantName.C_PLAN_JOB_ID, nullable = false)
+    @Builder.Default
+    private Set<Long> scenarioJobIds = new LinkedHashSet<>();
 
     @ElementCollection
     @CollectionTable(name = "T_WORKFORCE_SCHEDULE_ASSIGNMENT_AUDIT",

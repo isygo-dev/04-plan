@@ -6,10 +6,14 @@ import eu.isygoit.com.rest.service.tenancy.CodeAssignableTenantService;
 import eu.isygoit.constants.TenantConstants;
 import eu.isygoit.dto.data.*;
 import eu.isygoit.dto.request.PlanningRequest;
+import eu.isygoit.dto.request.Constraint;
+import eu.isygoit.dto.request.Objective;
 import eu.isygoit.dto.request.SolverOptions;
 import eu.isygoit.dto.request.Task;
 import eu.isygoit.dto.data.PlanJobStatusDto;
+import eu.isygoit.dto.data.PlanScenarioCreateRequest;
 import eu.isygoit.dto.response.SolveResult;
+import eu.isygoit.dto.response.ScenarioComparison;
 import eu.isygoit.dto.response.ValidationReportDto;
 import eu.isygoit.enums.*;
 import eu.isygoit.exception.BadRequestException;
@@ -32,6 +36,7 @@ import java.time.temporal.ChronoUnit;
 import java.util.*;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import java.util.stream.Collectors;
 
 @Slf4j
 @Service
@@ -127,7 +132,7 @@ public class ScheduleService extends CodeAssignableTenantService<Long, Schedule,
     }
 
     public ScheduleDto updateOptions(String tenant, Long id, ScheduleOptionsDto options) {
-        Schedule schedule = requireSchedule(tenant, id);
+        Schedule schedule = requireScheduleForUpdate(tenant, id);
         ensureDraft(schedule);
         if (options == null) {
             throw new BadRequestException("Generation options are required.");
@@ -150,14 +155,14 @@ public class ScheduleService extends CodeAssignableTenantService<Long, Schedule,
     }
 
     public ScheduleDto preflight(String tenant, Long id) {
-        Schedule schedule = requireSchedule(tenant, id);
+        Schedule schedule = requireScheduleForUpdate(tenant, id);
         ensureDraft(schedule);
         List<ScheduleFinding> currentFindings = evaluatePreflight(tenant, schedule, true);
         return toDto(schedule, tenant, currentFindings);
     }
 
     public ScheduleDto generate(String tenant, Long id) {
-        Schedule schedule = requireSchedule(tenant, id);
+        Schedule schedule = requireScheduleForUpdate(tenant, id);
         ensureDraft(schedule);
         List<ScheduleFinding> currentFindings = evaluatePreflight(tenant, schedule, true);
         if (currentFindings.stream().anyMatch(finding ->
@@ -171,6 +176,10 @@ public class ScheduleService extends CodeAssignableTenantService<Long, Schedule,
             throw new IllegalStateException("Plan Core accepted no job identifier.");
         }
         schedule.setPlanJobId(response.getBody().getId());
+        if (schedule.getScenarioJobIds() == null) {
+            schedule.setScenarioJobIds(new LinkedHashSet<>());
+        }
+        schedule.getScenarioJobIds().add(schedule.getPlanJobId());
         schedule.setPlanJobStatus(response.getBody().getStatus() == null
                 ? "CREATED" : response.getBody().getStatus().name());
         schedule.setStatus(ScheduleStatus.GENERATING);
@@ -178,7 +187,7 @@ public class ScheduleService extends CodeAssignableTenantService<Long, Schedule,
     }
 
     public ScheduleDto refreshJob(String tenant, Long id) {
-        Schedule schedule = requireSchedule(tenant, id);
+        Schedule schedule = requireScheduleForUpdate(tenant, id);
         if (schedule.getPlanJobId() == null) {
             throw new BadRequestException("This schedule has no Plan Core job.");
         }
@@ -189,14 +198,17 @@ public class ScheduleService extends CodeAssignableTenantService<Long, Schedule,
         schedule.setPlanJobStatus(status.status().name());
         switch (status.status()) {
             case SUCCEEDED -> schedule.setStatus(ScheduleStatus.GENERATED);
-            case FAILED, INFEASIBLE, CANCELLED -> schedule.setStatus(ScheduleStatus.DRAFT);
+            case FAILED, INFEASIBLE, CANCELLED -> {
+                schedule.setStatus(ScheduleStatus.DRAFT);
+                clearReoptimizationWindow(schedule);
+            }
             default -> schedule.setStatus(ScheduleStatus.GENERATING);
         }
         return toDto(schedules.save(schedule), tenant);
     }
 
     public ScheduleDto stop(String tenant, Long id) {
-        Schedule schedule = requireSchedule(tenant, id);
+        Schedule schedule = requireScheduleForUpdate(tenant, id);
         if (schedule.getPlanJobId() == null || schedule.getStatus() != ScheduleStatus.GENERATING) {
             throw new BadRequestException("There is no running generation to stop.");
         }
@@ -208,21 +220,22 @@ public class ScheduleService extends CodeAssignableTenantService<Long, Schedule,
                 || status.status() == IEnumJobStatusCode.Types.ACCEPTED) {
             planJobs.cancel(schedule.getPlanJobId());
             schedule.setPlanJobStatus(IEnumJobStatusCode.Types.CANCELLED.name());
+            schedule.setStatus(ScheduleStatus.DRAFT);
         } else if (status.status() == IEnumJobStatusCode.Types.VALIDATING
                 || status.status() == IEnumJobStatusCode.Types.NORMALIZING
                 || status.status() == IEnumJobStatusCode.Types.SOLVING
                 || status.status() == IEnumJobStatusCode.Types.STOPPING) {
             planJobs.stop(schedule.getPlanJobId());
             schedule.setPlanJobStatus(IEnumJobStatusCode.Types.STOPPING.name());
+            schedule.setStatus(ScheduleStatus.GENERATING);
         } else {
             throw new BadRequestException("The Plan Core job is no longer running.");
         }
-        schedule.setStatus(ScheduleStatus.DRAFT);
         return toDto(schedules.save(schedule), tenant);
     }
 
     public ScheduleDto cancel(String tenant, Long id) {
-        Schedule schedule = requireSchedule(tenant, id);
+        Schedule schedule = requireScheduleForUpdate(tenant, id);
         if (schedule.getPlanJobId() == null || schedule.getStatus() != ScheduleStatus.GENERATING) {
             throw new BadRequestException("There is no pending generation to cancel.");
         }
@@ -238,7 +251,8 @@ public class ScheduleService extends CodeAssignableTenantService<Long, Schedule,
     }
 
     public ScheduleDto importResult(String tenant, Long id) {
-        Schedule schedule = requireSchedule(tenant, id);
+        Schedule schedule = schedules.findForUpdate(tenant, id)
+                .orElseThrow(() -> new ObjectNotFoundException("Schedule not found."));
         if (schedule.getPlanJobId() == null) {
             throw new BadRequestException("This schedule has no Plan Core job to import.");
         }
@@ -274,10 +288,10 @@ public class ScheduleService extends CodeAssignableTenantService<Long, Schedule,
         List<CoverageRequirement> requirements = coverageRequirements.findByTenantIgnoreCase(tenant);
         Map<Long, CoverageRequirement> requirementsById = new HashMap<>();
         requirements.forEach(requirement -> requirementsById.put(requirement.getId(), requirement));
-        Map<String, ScheduleAssignment> lockedByTask = new HashMap<>();
+        Map<String, ScheduleAssignment> fixedByTask = new HashMap<>();
         assignments.findByTenantIgnoreCaseAndScheduleId(tenant, schedule.getId()).stream()
-                .filter(value -> Boolean.TRUE.equals(value.getLocked()))
-                .forEach(value -> lockedByTask.put(value.getSourceTaskId(), value));
+                .filter(value -> Boolean.TRUE.equals(value.getLocked()) || fixedOutsideReoptimization(schedule, value))
+                .forEach(value -> fixedByTask.put(value.getSourceTaskId(), value));
         List<ScheduleAssignment> toImport = new ArrayList<>();
         Set<String> importedTaskIds = new HashSet<>();
         for (var assignment : result.solution().assignments()) {
@@ -296,7 +310,7 @@ public class ScheduleService extends CodeAssignableTenantService<Long, Schedule,
                 throw importDivergence(schedule, jobId,
                         "Plan Core result does not match the stored eligible-candidate request.");
             }
-            ScheduleAssignment locked = lockedByTask.get(assignment.taskId());
+            ScheduleAssignment locked = fixedByTask.get(assignment.taskId());
             Employee employee = submittedResources.get(resourceId);
             if (employee == null) {
                 throw importDivergence(schedule, jobId, "Plan Core result contains an unknown Workforce resource.");
@@ -334,10 +348,10 @@ public class ScheduleService extends CodeAssignableTenantService<Long, Schedule,
                     .workDate(workDate).startAt(assignment.start()).endAt(assignment.end())
                     .sourceJobId(jobId).sourceTaskId(assignment.taskId()).locked(false).build());
         }
-        if (lockedByTask.keySet().stream().anyMatch(taskId -> !importedTaskIds.contains(taskId))) {
-            throw importDivergence(schedule, jobId, "Plan Core omitted a locked Workforce assignment.");
+        if (fixedByTask.keySet().stream().anyMatch(taskId -> !importedTaskIds.contains(taskId))) {
+            throw importDivergence(schedule, jobId, "Plan Core omitted a locked or out-of-window assignment.");
         }
-        List<ScheduleAssignment> assignmentsToVerify = new ArrayList<>(lockedByTask.values());
+        List<ScheduleAssignment> assignmentsToVerify = new ArrayList<>(fixedByTask.values());
         assignmentsToVerify.addAll(toImport);
         List<ScheduleVerifier.Violation> violations = verifier.verify(schedule, assignmentsToVerify, requirements,
                 availabilities.findByTenantIgnoreCase(tenant),
@@ -352,9 +366,19 @@ public class ScheduleService extends CodeAssignableTenantService<Long, Schedule,
                     "Independent Workforce verification rejected the Plan Core result: "
                             + violations.get(0).code() + ".");
         }
-        assignments.deleteByTenantIgnoreCaseAndScheduleIdAndLockedFalse(tenant, schedule.getId());
+        if (schedule.getReoptimizationStartDate() == null) {
+            assignments.deleteByTenantIgnoreCaseAndScheduleIdAndLockedFalse(tenant, schedule.getId());
+        } else {
+            List<ScheduleAssignment> replaceable = assignments.findByTenantIgnoreCaseAndScheduleId(
+                    tenant, schedule.getId()).stream()
+                    .filter(value -> !Boolean.TRUE.equals(value.getLocked()))
+                    .filter(value -> !fixedOutsideReoptimization(schedule, value))
+                    .toList();
+            assignments.deleteAll(replaceable);
+        }
         assignments.saveAll(toImport);
         schedule.getImportedJobIds().add(jobId);
+        clearReoptimizationWindow(schedule);
         schedule.setStatus(ScheduleStatus.GENERATED);
         schedule.setPlanJobStatus(status.status().name());
         schedules.save(schedule);
@@ -362,7 +386,7 @@ public class ScheduleService extends CodeAssignableTenantService<Long, Schedule,
     }
 
     public ScheduleDto validate(String tenant, Long id) {
-        Schedule schedule = requireSchedule(tenant, id);
+        Schedule schedule = requireScheduleForUpdate(tenant, id);
         if (schedule.getStatus() != ScheduleStatus.GENERATED
                 && schedule.getStatus() != ScheduleStatus.VALIDATED) {
             throw new BadRequestException("Only a generated schedule can be validated.");
@@ -394,9 +418,469 @@ public class ScheduleService extends CodeAssignableTenantService<Long, Schedule,
         return toDto(schedule, tenant, saved);
     }
 
+    public ScheduleDto reoptimize(String tenant, Long id, ScheduleReoptimizationRequest request) {
+        Schedule schedule = requireScheduleForUpdate(tenant, id);
+        if (schedule.getStatus() != ScheduleStatus.GENERATED
+                && schedule.getStatus() != ScheduleStatus.VALIDATED) {
+            throw new BadRequestException("Only a generated schedule can be reoptimized.");
+        }
+        if (request == null || request.startDate() == null || request.endDate() == null
+                || request.endDate().isBefore(request.startDate())
+                || request.startDate().isBefore(schedule.getStartDate())
+                || request.endDate().isAfter(schedule.getEndDate())) {
+            throw new BadRequestException("A valid reoptimization window inside the schedule period is required.");
+        }
+        List<ScheduleAssignment> currentAssignments =
+                assignments.findByTenantIgnoreCaseAndScheduleId(tenant, schedule.getId());
+        Map<ScheduleAssignment, Boolean> originalLocks = new IdentityHashMap<>();
+        try {
+            currentAssignments.forEach(assignment -> {
+                boolean originallyLocked = Boolean.TRUE.equals(assignment.getLocked());
+                originalLocks.put(assignment, originallyLocked);
+                boolean insideWindow = !assignment.getWorkDate().isBefore(request.startDate())
+                        && !assignment.getWorkDate().isAfter(request.endDate());
+                boolean selectedEmployee = request.employeeId() == null
+                        || Objects.equals(request.employeeId(), assignment.getEmployee().getId());
+                if (!originallyLocked && (!insideWindow || !selectedEmployee)) {
+                    assignment.setLocked(true);
+                }
+            });
+            PlanningRequestBuilder.BuildResult built = buildRequest(tenant, schedule);
+            List<String> blockingWarnings = built.warnings().stream()
+                    .filter(value -> planningFindingSeverity(value.split(":", 2)[0])
+                            == ScheduleFindingSeverity.BLOCKING)
+                    .toList();
+            if (!blockingWarnings.isEmpty()) {
+                throw new BadRequestException("Reoptimization is blocked by unsupported planning inputs: "
+                        + blockingWarnings);
+            }
+            ResponseEntity<ValidationReportDto> validation = planJobs.validate(
+                    built.request(), built.request().solverOptions().engine());
+            ValidationReportDto report = validation == null ? null : validation.getBody();
+            if (report == null || !report.isValid()) {
+                throw new BadRequestException("Plan Core rejected the reoptimization request.");
+            }
+            schedule.setGenerationAttempt(schedule.getGenerationAttempt() + 1);
+            var response = planJobs.submit(built.request());
+            if (response == null || response.getBody() == null || response.getBody().getId() == null) {
+                throw new IllegalStateException("Plan Core accepted no job identifier.");
+            }
+            schedule.setPlanJobId(response.getBody().getId());
+            if (schedule.getScenarioJobIds() == null) {
+                schedule.setScenarioJobIds(new LinkedHashSet<>());
+            }
+            schedule.getScenarioJobIds().add(schedule.getPlanJobId());
+            schedule.setPlanJobStatus(response.getBody().getStatus() == null
+                    ? "CREATED" : response.getBody().getStatus().name());
+            schedule.setStatus(ScheduleStatus.GENERATING);
+            schedule.setReoptimizationStartDate(request.startDate());
+            schedule.setReoptimizationEndDate(request.endDate());
+            schedule.setReoptimizationEmployeeId(request.employeeId());
+        } finally {
+            originalLocks.forEach(ScheduleAssignment::setLocked);
+        }
+        return toDto(schedules.save(schedule), tenant);
+    }
+
+    public List<ScheduleAssignmentAuditDto> assignmentAudit(String tenant, Long scheduleId) {
+        Schedule schedule = requireSchedule(tenant, scheduleId);
+        if (schedule.getAssignmentAudit() == null) {
+            return List.of();
+        }
+        return schedule.getAssignmentAudit().stream()
+                .map(entry -> new ScheduleAssignmentAuditDto(entry.getAssignmentId(), entry.getAction(),
+                        entry.getBeforeState(), entry.getAfterState(), entry.getChangedAt()))
+                .toList();
+    }
+
+    public ScheduleMetricsDto metrics(String tenant, Long scheduleId) {
+        Schedule schedule = requireSchedule(tenant, scheduleId);
+        List<ScheduleAssignment> currentAssignments =
+                assignments.findByTenantIgnoreCaseAndScheduleId(tenant, scheduleId);
+        List<CoverageRequirement> requirements = coverageRequirements.findByTenantIgnoreCase(tenant).stream()
+                .filter(value -> Boolean.TRUE.equals(value.getActive()))
+                .filter(value -> value.getSite() != null
+                        && Objects.equals(value.getSite().getId(), schedule.getSite().getId()))
+                .toList();
+        List<WorkforceCalendarEntry> calendar = calendarEntries.findByTenantIgnoreCase(tenant);
+        int requiredSlots = 0;
+        int filledSlots = 0;
+        for (CoverageRequirement requirement : requirements) {
+            LocalDate first = later(schedule.getStartDate(),
+                    requirement.getStartDate() == null ? schedule.getStartDate() : requirement.getStartDate());
+            LocalDate last = earlier(schedule.getEndDate(),
+                    requirement.getEndDate() == null ? schedule.getEndDate() : requirement.getEndDate());
+            for (LocalDate day = first; !day.isAfter(last); day = day.plusDays(1)) {
+                if (!matchesDay(requirement.getDayType(), day.getDayOfWeek()) || isClosed(day, schedule, calendar)) {
+                    continue;
+                }
+                requiredSlots += requirement.getMinimum();
+                LocalDate coverageDate = day;
+                long assigned = currentAssignments.stream().filter(value ->
+                        value.getWorkDate().equals(coverageDate)
+                                && value.getPosition() != null
+                                && Objects.equals(value.getPosition().getId(), requirement.getPosition().getId())
+                                && value.getShiftTemplate() != null
+                                && Objects.equals(value.getShiftTemplate().getId(),
+                                requirement.getShiftTemplate().getId())).count();
+                filledSlots += (int) Math.min(assigned, requirement.getMinimum());
+            }
+        }
+        Map<Long, Double> employeeHours = new HashMap<>();
+        Map<String, Double> weeklyEmployeeHours = new HashMap<>();
+        int paidMinutes = 0;
+        int nightShifts = 0;
+        int weekendShifts = 0;
+        double estimatedCost = 0;
+        List<EmployeeContract> tenantContracts = contracts.findByTenantIgnoreCase(tenant);
+        for (ScheduleAssignment assignment : currentAssignments) {
+            int minutes = Math.max(0, Math.toIntExact(ChronoUnit.MINUTES.between(
+                    assignment.getStartAt(), assignment.getEndAt()))
+                    - Objects.requireNonNullElse(assignment.getShiftTemplate().getPauseMinutes(), 0));
+            paidMinutes += minutes;
+            employeeHours.merge(assignment.getEmployee().getId(), minutes / 60.0, Double::sum);
+            String weekKey = assignment.getEmployee().getId() + ":"
+                    + assignment.getWorkDate().with(java.time.temporal.TemporalAdjusters
+                    .previousOrSame(DayOfWeek.MONDAY));
+            weeklyEmployeeHours.merge(weekKey, minutes / 60.0, Double::sum);
+            if (assignment.getShiftTemplate().getCategory() == ShiftCategory.NIGHT) {
+                nightShifts++;
+            }
+            if (assignment.getWorkDate().getDayOfWeek() == DayOfWeek.SATURDAY
+                    || assignment.getWorkDate().getDayOfWeek() == DayOfWeek.SUNDAY) {
+                weekendShifts++;
+            }
+            EmployeeContract contract = tenantContracts.stream().filter(value ->
+                    value.getEmployee() != null
+                            && Objects.equals(value.getEmployee().getId(), assignment.getEmployee().getId())
+                            && Boolean.TRUE.equals(value.getActive())
+                            && (value.getStartDate() == null || !assignment.getWorkDate().isBefore(value.getStartDate()))
+                            && (value.getEndDate() == null || !assignment.getWorkDate().isAfter(value.getEndDate())))
+                    .findFirst().orElse(null);
+            if (contract != null && contract.getHourlyRate() != null) {
+                estimatedCost += contract.getHourlyRate().doubleValue() * minutes / 60.0;
+            }
+        }
+        double overtimeHours = 0;
+        for (Map.Entry<String, Double> week : weeklyEmployeeHours.entrySet()) {
+            String[] key = week.getKey().split(":", 2);
+            Long employeeId = Long.valueOf(key[0]);
+            LocalDate monday = LocalDate.parse(key[1]);
+            EmployeeContract contract = tenantContracts.stream().filter(value ->
+                    value.getEmployee() != null && Objects.equals(value.getEmployee().getId(), employeeId)
+                            && Boolean.TRUE.equals(value.getActive())
+                            && (value.getStartDate() == null || !value.getStartDate().isAfter(monday))
+                            && (value.getEndDate() == null || !value.getEndDate().isBefore(monday.plusDays(6))))
+                    .findFirst().orElse(null);
+            if (contract != null && contract.getMaximumHoursPerWeek() != null) {
+                overtimeHours += Math.max(0, week.getValue() - contract.getMaximumHoursPerWeek().doubleValue());
+            }
+        }
+        double mean = employeeHours.values().stream().mapToDouble(Double::doubleValue).average().orElse(0);
+        double variance = employeeHours.values().stream().mapToDouble(value -> Math.pow(value - mean, 2))
+                .average().orElse(0);
+        long blockingFindings = findings.findByTenantIgnoreCaseAndScheduleId(tenant, scheduleId).stream()
+                .filter(value -> value.getSeverity() == ScheduleFindingSeverity.BLOCKING).count();
+        double coverage = requiredSlots == 0 ? 0 : Math.min(100, filledSlots * 100.0 / requiredSlots);
+        return new ScheduleMetricsDto(requiredSlots, filledSlots, coverage, currentAssignments.size(),
+                employeeHours.size(), paidMinutes / 60.0, overtimeHours, estimatedCost, nightShifts,
+                weekendShifts, Math.sqrt(variance), blockingFindings);
+    }
+
+    @Transactional(readOnly = true)
+    public List<ScheduleQualificationAlertDto> qualificationAlerts(String tenant, Long scheduleId) {
+        Schedule schedule = requireSchedule(tenant, scheduleId);
+        Set<Long> employeeIds = assignments.findByTenantIgnoreCaseAndScheduleId(tenant, scheduleId).stream()
+                .map(value -> value.getEmployee().getId()).filter(Objects::nonNull).collect(Collectors.toSet());
+        if (employeeIds.isEmpty()) {
+            return List.of();
+        }
+        LocalDate today = LocalDate.now();
+        LocalDate expiringSoon = today.plusDays(30);
+        return employees.findByTenantIgnoreCaseAndIdIn(tenant, employeeIds).stream()
+                .flatMap(employee -> employee.getQualifications().stream()
+                        .filter(value -> value.getQualification() != null && value.getExpiresOn() != null)
+                        .filter(value -> value.getExpiresOn().isBefore(today)
+                                || !value.getExpiresOn().isAfter(schedule.getEndDate())
+                                || !value.getExpiresOn().isAfter(expiringSoon))
+                        .map(value -> {
+                            LocalDate expiry = value.getExpiresOn();
+                            String status = expiry.isBefore(today) ? "EXPIRED"
+                                    : expiry.isBefore(schedule.getStartDate()) ? "EXPIRES_BEFORE_SCHEDULE"
+                                    : !expiry.isAfter(schedule.getEndDate()) ? "EXPIRES_DURING_SCHEDULE"
+                                    : "EXPIRING_SOON";
+                            return new ScheduleQualificationAlertDto(employee.getId(), employee.getCode(),
+                                    employee.getFirstName() + " " + employee.getLastName(),
+                                    value.getQualification().getName(), expiry, status,
+                                    ChronoUnit.DAYS.between(today, expiry));
+                        }))
+                .sorted(Comparator.comparing(ScheduleQualificationAlertDto::expiresOn)
+                        .thenComparing(ScheduleQualificationAlertDto::employeeName))
+                .toList();
+    }
+
+    public ScheduleScenarioDto createScenario(String tenant, Long scheduleId, ScheduleScenarioRequest request) {
+        if (request == null || request.name() == null || request.name().isBlank()) {
+            throw new BadRequestException("A scenario name is required.");
+        }
+        Schedule schedule = requireScheduleForUpdate(tenant, scheduleId);
+        if (schedule.getStatus() != ScheduleStatus.GENERATED
+                && schedule.getStatus() != ScheduleStatus.VALIDATED
+                && schedule.getStatus() != ScheduleStatus.PUBLISHED) {
+            throw new BadRequestException("A generated schedule is required to create a scenario.");
+        }
+        Integer timeLimit = request.maxTimeSeconds() == null
+                ? schedule.getMaxTimeSeconds() : request.maxTimeSeconds();
+        if (timeLimit < 1 || timeLimit > 3600
+                || (request.seed() != null && request.seed() != (int) request.seed().longValue())) {
+            throw new BadRequestException("Scenario time limit must be between 1 and 3600 seconds.");
+        }
+        Integer previousTimeLimit = schedule.getMaxTimeSeconds();
+        Long previousSeed = schedule.getSeed();
+        try {
+            schedule.setMaxTimeSeconds(timeLimit);
+            if (request.seed() != null) {
+                schedule.setSeed(request.seed());
+            }
+            schedule.setGenerationAttempt(schedule.getGenerationAttempt() + 1);
+            PlanningRequestBuilder.BuildResult built = buildRequest(tenant, schedule);
+            List<String> blockers = built.warnings().stream()
+                    .filter(value -> planningFindingSeverity(value.split(":", 2)[0])
+                            == ScheduleFindingSeverity.BLOCKING)
+                    .toList();
+            if (!blockers.isEmpty()) {
+                throw new BadRequestException("Scenario is blocked by unsupported planning inputs: " + blockers);
+            }
+            PlanningRequest scenarioRequest = scenarioRequest(built.request(), request);
+            var scenarioResponse = planJobs.createScenario(new PlanScenarioCreateRequest(
+                    request.name().trim(), null, scenarioRequest));
+            if (scenarioResponse == null || scenarioResponse.getBody() == null
+                    || scenarioResponse.getBody().id() == null) {
+                throw new IllegalStateException("Plan Core created no scenario identifier.");
+            }
+            var jobResponse = planJobs.submitScenario(scenarioResponse.getBody().id(), scenarioRequest);
+            if (jobResponse == null || jobResponse.getBody() == null || jobResponse.getBody().getId() == null) {
+                throw new IllegalStateException("Plan Core accepted no scenario job identifier.");
+            }
+            if (schedule.getScenarioJobIds() == null) {
+                schedule.setScenarioJobIds(new LinkedHashSet<>());
+            }
+            schedule.getScenarioJobIds().add(jobResponse.getBody().getId());
+            schedules.save(schedule);
+            return new ScheduleScenarioDto(scenarioResponse.getBody().id(), request.name().trim(),
+                    jobResponse.getBody().getId(), Objects.toString(jobResponse.getBody().getStatus(), "CREATED"));
+        } finally {
+            schedule.setMaxTimeSeconds(previousTimeLimit);
+            schedule.setSeed(previousSeed);
+        }
+    }
+
+    private PlanningRequest scenarioRequest(PlanningRequest base, ScheduleScenarioRequest request) {
+        validateScenarioWeight(request.preferencePenaltyWeight(), "preference penalty");
+        validateScenarioWeight(request.loadBalanceWeight(), "load-balance");
+        validateScenarioWeight(request.planStabilityWeight(), "plan-stability");
+        int relaxationWeight = request.relaxationPenaltyWeight() == null
+                ? 1000 : request.relaxationPenaltyWeight();
+        if (relaxationWeight < 1 || relaxationWeight > 100_000) {
+            throw new BadRequestException("Scenario relaxation penalty must be between 1 and 100000.");
+        }
+        Set<String> selectedRuleIds = request.relaxedRuleTypes().stream()
+                .map(type -> "workforce-" + type.name().toLowerCase(Locale.ROOT))
+                .collect(Collectors.toSet());
+        Set<String> matchedRuleIds = new HashSet<>();
+        List<Constraint> constraints = base.constraints().stream().map(constraint -> {
+            if (!selectedRuleIds.contains(constraint.id())) {
+                return constraint;
+            }
+            matchedRuleIds.add(constraint.id());
+            return new Constraint(constraint.id(), constraint.type(), IEnumEnforcement.Types.SOFT,
+                    constraint.scope(), constraint.params(), null, relaxationWeight, constraint.tier());
+        }).toList();
+        if (!matchedRuleIds.containsAll(selectedRuleIds)) {
+            Set<String> unsupported = new HashSet<>(selectedRuleIds);
+            unsupported.removeAll(matchedRuleIds);
+            throw new BadRequestException("These rules cannot be relaxed in this scenario: " + unsupported);
+        }
+
+        List<Objective> objectives = new ArrayList<>();
+        boolean hasPlanStability = base.objectives().stream()
+                .anyMatch(value -> "workforce-plan-stability".equals(value.id()));
+        for (Objective objective : base.objectives()) {
+            if ("workforce-plan-stability".equals(objective.id())
+                    && request.planStabilityWeight() != null) {
+                objectives.add(new Objective(objective.id(), objective.type(), request.planStabilityWeight(),
+                        objective.tier(), objective.scale(), objective.scope(), objective.params()));
+            } else {
+                objectives.add(objective);
+            }
+        }
+        if (request.planStabilityWeight() != null && !hasPlanStability
+                && request.planStabilityWeight() > 0) {
+            throw new BadRequestException("Plan stability can only be weighted when a baseline assignment exists.");
+        }
+        if (request.preferencePenaltyWeight() != null && request.preferencePenaltyWeight() > 0) {
+            objectives.add(new Objective("workforce-preference-penalty", "minimize_preference_penalty",
+                    request.preferencePenaltyWeight(), 1, null, null, Map.of()));
+        }
+        if (request.loadBalanceWeight() != null && request.loadBalanceWeight() > 0) {
+            objectives.add(new Objective("workforce-load-balance", "minimize_max_load",
+                    request.loadBalanceWeight(), 1, null, null, Map.of("metric", "TICKS")));
+        }
+        return new PlanningRequest(base.meta(), base.domain(), base.horizon(), base.slots(), base.calendars(),
+                base.setupMatrices(), base.resources(), base.tasks(), constraints, objectives,
+                base.solverOptions(), base.initialSolution());
+    }
+
+    private void validateScenarioWeight(Integer weight, String label) {
+        if (weight != null && (weight < 0 || weight > 100_000)) {
+            throw new BadRequestException("Scenario " + label + " weight must be between 0 and 100000.");
+        }
+    }
+
+    public ScenarioComparison compareScenarios(String tenant, Long scheduleId, Long leftJobId, Long rightJobId) {
+        Schedule schedule = requireSchedule(tenant, scheduleId);
+        Set<Long> ownedJobs = new HashSet<>();
+        if (schedule.getPlanJobId() != null) {
+            ownedJobs.add(schedule.getPlanJobId());
+        }
+        if (schedule.getScenarioJobIds() != null) {
+            ownedJobs.addAll(schedule.getScenarioJobIds());
+        }
+        if (leftJobId == null || rightJobId == null || Objects.equals(leftJobId, rightJobId)
+                || !ownedJobs.contains(leftJobId) || !ownedJobs.contains(rightJobId)) {
+            throw new BadRequestException("Select two different jobs belonging to this schedule.");
+        }
+        ResponseEntity<ScenarioComparison> response = planJobs.compare(leftJobId, rightJobId);
+        if (response == null || response.getBody() == null) {
+            throw new IllegalStateException("Plan Core returned no scenario comparison.");
+        }
+        return response.getBody();
+    }
+
+    public ScheduleExplanationDto explainJob(String tenant, Long scheduleId) {
+        Schedule schedule = requireSchedule(tenant, scheduleId);
+        if (schedule.getPlanJobId() == null) {
+            throw new BadRequestException("This schedule has no Plan Core job to explain.");
+        }
+        var response = planJobs.getWithIncludes(schedule.getPlanJobId(), "diagnostics");
+        var job = response == null ? null : response.getBody();
+        if (job == null) {
+            throw new IllegalStateException("Plan Core returned no job diagnostics.");
+        }
+        List<ScheduleExplanationDto.Item> items = new ArrayList<>();
+        if (job.getDiagnostics() != null && job.getDiagnostics().core() != null) {
+            job.getDiagnostics().core().items().forEach(item -> items.add(new ScheduleExplanationDto.Item(
+                    item.kind(), item.reasonCode(), nonBlank(item.message(),
+                    "The planning engine identified a conflicting " + item.kind().toLowerCase(Locale.ROOT) + "."),
+                    suggestionFor(item.reasonCode()))));
+        }
+        if (items.isEmpty()) {
+            String summary = job.getDiagnostics() == null ? job.getMessage() : job.getDiagnostics().message();
+            items.add(new ScheduleExplanationDto.Item("UNKNOWN", "GENERIC",
+                    nonBlank(summary, "The planning engine could not produce a feasible schedule."),
+                    "Review the blocking preflight findings, staffing capacity, and hard rule parameters."));
+        }
+        String summary = job.getDiagnostics() == null ? job.getMessage() : job.getDiagnostics().message();
+        return new ScheduleExplanationDto(schedule.getPlanJobId(),
+                nonBlank(summary, "The planning engine could not produce a feasible schedule."), items);
+    }
+
+    public List<MyScheduleDto> myPublishedSchedules(String tenant, String username) {
+        if (username == null || username.isBlank() || "anonymousUser".equalsIgnoreCase(username)) {
+            throw new BadRequestException("A signed-in employee identity is required.");
+        }
+        Employee employee = employees.findByTenantIgnoreCase(tenant).stream()
+                .filter(value -> value.getEmail() != null
+                        && value.getEmail().equalsIgnoreCase(username.trim()))
+                .findFirst().orElse(null);
+        if (employee == null) {
+            return List.of();
+        }
+        List<MyScheduleDto> result = new ArrayList<>();
+        for (Schedule schedule : schedules.findByTenantIgnoreCase(tenant).stream()
+                .filter(value -> value.getStatus() == ScheduleStatus.PUBLISHED)
+                .sorted(Comparator.comparing(Schedule::getStartDate).reversed()).toList()) {
+            List<ScheduleAssignmentDto> ownAssignments = assignments
+                    .findByTenantIgnoreCaseAndScheduleId(tenant, schedule.getId()).stream()
+                    .filter(value -> Objects.equals(value.getEmployee().getId(), employee.getId()))
+                    .sorted(Comparator.comparing(ScheduleAssignment::getWorkDate)
+                            .thenComparing(ScheduleAssignment::getStartAt))
+                    .map(value -> new ScheduleAssignmentDto(value.getId(), value.getEmployee().getId(),
+                            value.getEmployee().getCode(), value.getEmployee().getFirstName(),
+                            value.getEmployee().getLastName(), value.getPosition().getId(),
+                            value.getPosition().getName(), value.getShiftTemplate().getId(),
+                            value.getShiftTemplate().getName(), value.getWorkDate(), value.getStartAt(),
+                            value.getEndAt(), Math.max(0, Math.toIntExact(ChronoUnit.MINUTES.between(
+                                    value.getStartAt(), value.getEndAt()))
+                                    - Objects.requireNonNullElse(value.getShiftTemplate().getPauseMinutes(), 0)),
+                            Boolean.TRUE.equals(value.getLocked()),
+                            value.getOrigin() == null ? ScheduleAssignmentOrigin.SOLVER : value.getOrigin()))
+                    .toList();
+            if (!ownAssignments.isEmpty()) {
+                result.add(new MyScheduleDto(schedule.getId(), schedule.getCode(), schedule.getSite().getName(),
+                        schedule.getStartDate(), schedule.getEndDate(),
+                        ownAssignments.stream().mapToInt(ScheduleAssignmentDto::paidMinutes).sum(),
+                        ownAssignments));
+            }
+        }
+        return List.copyOf(result);
+    }
+
+    public String myCalendar(String tenant, String username) {
+        StringBuilder calendar = new StringBuilder("BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Workforce//Schedule//EN\r\n");
+        for (MyScheduleDto schedule : myPublishedSchedules(tenant, username)) {
+            for (ScheduleAssignmentDto assignment : schedule.assignments()) {
+                calendar.append("BEGIN:VEVENT\r\n")
+                        .append("UID:workforce-").append(assignment.id()).append("@isygo\r\n")
+                        .append("DTSTAMP:").append(icalInstant(Instant.now())).append("\r\n")
+                        .append("DTSTART:").append(icalInstant(assignment.startAt())).append("\r\n")
+                        .append("DTEND:").append(icalInstant(assignment.endAt())).append("\r\n")
+                        .append("SUMMARY:").append(icalEscape(assignment.shiftName())).append("\r\n")
+                        .append("LOCATION:").append(icalEscape(schedule.siteName())).append("\r\n")
+                        .append("DESCRIPTION:").append(icalEscape(assignment.positionName())).append("\r\n")
+                        .append("END:VEVENT\r\n");
+            }
+        }
+        return calendar.append("END:VCALENDAR\r\n").toString();
+    }
+
+    private String suggestionFor(String reasonCode) {
+        if (reasonCode == null) {
+            return "Review the affected planning inputs and hard rules.";
+        }
+        return switch (reasonCode) {
+            case "NO_ELIGIBLE_RESOURCE", "CAPACITY_EXCEEDED", "GROUP_CAPACITY_EXCEEDED" ->
+                    "Add eligible employees, review qualifications, or reduce required simultaneous coverage.";
+            case "WINDOW_EMPTY", "HORIZON" ->
+                    "Review the shift time window and schedule period, including time-zone boundaries.";
+            case "CRITICAL_PATH_TOO_LONG" ->
+                    "Review the schedule horizon and hard timing constraints.";
+            case "PIN_CONFLICT", "LOCKED_CONFLICT" ->
+                    "Review locked assignments and resolve conflicting fixed assignments.";
+            case "CONSTRAINT" ->
+                    "Review the corresponding hard rule and confirm its parameters with the HR planner.";
+            default -> "Review the affected planning inputs and hard rules.";
+        };
+    }
+
+    private String nonBlank(String value, String fallback) {
+        return value == null || value.isBlank() ? fallback : value;
+    }
+
+    private String icalInstant(Instant value) {
+        return java.time.format.DateTimeFormatter.ofPattern("yyyyMMdd'T'HHmmss'Z'", Locale.ROOT)
+                .withZone(java.time.ZoneOffset.UTC).format(value);
+    }
+
+    private String icalEscape(String value) {
+        return Objects.toString(value, "").replace("\\", "\\\\")
+                .replace(";", "\\;").replace(",", "\\,")
+                .replace("\r\n", "\\n").replace("\n", "\\n");
+    }
+
     public ScheduleDto updateAssignmentLock(String tenant, Long scheduleId, Long assignmentId,
                                             ScheduleAssignmentLockRequest request) {
-        Schedule schedule = requireSchedule(tenant, scheduleId);
+        Schedule schedule = requireScheduleForUpdate(tenant, scheduleId);
         if (schedule.getStatus() != ScheduleStatus.GENERATED
                 && schedule.getStatus() != ScheduleStatus.VALIDATED) {
             throw new BadRequestException("Assignments can only be locked on a generated schedule.");
@@ -421,7 +905,7 @@ public class ScheduleService extends CodeAssignableTenantService<Long, Schedule,
     }
 
     public ScheduleDto swapAssignments(String tenant, Long scheduleId, Long assignmentId, Long otherAssignmentId) {
-        Schedule schedule = requireSchedule(tenant, scheduleId);
+        Schedule schedule = requireScheduleForUpdate(tenant, scheduleId);
         if (schedule.getStatus() != ScheduleStatus.GENERATED
                 && schedule.getStatus() != ScheduleStatus.VALIDATED) {
             throw new BadRequestException("Assignments can only be swapped on a generated schedule.");
@@ -444,6 +928,8 @@ public class ScheduleService extends CodeAssignableTenantService<Long, Schedule,
             return toDto(schedule, tenant);
         }
 
+        String assignmentBefore = assignmentSnapshot(assignment);
+        String otherBefore = assignmentSnapshot(other);
         List<ScheduleVerifier.Violation> existingViolations =
                 verifyAssignments(tenant, schedule, currentAssignments);
         Employee employee = assignment.getEmployee();
@@ -460,6 +946,8 @@ public class ScheduleService extends CodeAssignableTenantService<Long, Schedule,
 
         assignment.setOrigin(ScheduleAssignmentOrigin.MANUAL);
         other.setOrigin(ScheduleAssignmentOrigin.MANUAL);
+        recordAudit(schedule, assignment, "SWAP", assignmentBefore, assignmentSnapshot(assignment));
+        recordAudit(schedule, other, "SWAP", otherBefore, assignmentSnapshot(other));
         assignments.saveAll(List.of(assignment, other));
         schedule.setStatus(ScheduleStatus.GENERATED);
         findings.deleteByTenantIgnoreCaseAndScheduleId(tenant, scheduleId);
@@ -470,7 +958,7 @@ public class ScheduleService extends CodeAssignableTenantService<Long, Schedule,
     }
 
     public ScheduleDto deleteAssignment(String tenant, Long scheduleId, Long assignmentId) {
-        Schedule schedule = requireSchedule(tenant, scheduleId);
+        Schedule schedule = requireScheduleForUpdate(tenant, scheduleId);
         if (schedule.getStatus() != ScheduleStatus.GENERATED
                 && schedule.getStatus() != ScheduleStatus.VALIDATED) {
             throw new BadRequestException("Assignments can only be deleted from a generated schedule.");
@@ -483,6 +971,7 @@ public class ScheduleService extends CodeAssignableTenantService<Long, Schedule,
         if (Boolean.TRUE.equals(assignment.getLocked())) {
             throw new BadRequestException("A locked assignment cannot be deleted.");
         }
+        String before = assignmentSnapshot(assignment);
         List<ScheduleVerifier.Violation> existingViolations =
                 verifyAssignments(tenant, schedule, currentAssignments);
         List<ScheduleAssignment> remainingAssignments = currentAssignments.stream()
@@ -493,6 +982,7 @@ public class ScheduleService extends CodeAssignableTenantService<Long, Schedule,
             throw assignmentViolation(introduced);
         }
 
+        recordAudit(schedule, assignment, "DELETE", before, null);
         assignments.delete(assignment);
         schedule.setStatus(ScheduleStatus.GENERATED);
         findings.deleteByTenantIgnoreCaseAndScheduleId(tenant, scheduleId);
@@ -503,7 +993,7 @@ public class ScheduleService extends CodeAssignableTenantService<Long, Schedule,
 
     public ScheduleDto updateAssignment(String tenant, Long scheduleId, Long assignmentId,
                                         ScheduleAssignmentUpdateRequest request) {
-        Schedule schedule = requireSchedule(tenant, scheduleId);
+        Schedule schedule = requireScheduleForUpdate(tenant, scheduleId);
         if (schedule.getStatus() != ScheduleStatus.GENERATED
                 && schedule.getStatus() != ScheduleStatus.VALIDATED) {
             throw new BadRequestException("Assignments can only be edited on a generated schedule.");
@@ -566,6 +1056,7 @@ public class ScheduleService extends CodeAssignableTenantService<Long, Schedule,
         Instant previousStart = assignment.getStartAt();
         Instant previousEnd = assignment.getEndAt();
         String previousTaskId = assignment.getSourceTaskId();
+        String before = assignmentSnapshot(assignment);
         assignment.setEmployee(replacement);
         assignment.setWorkDate(replacementDate);
         if (movedRequirement != null) {
@@ -595,6 +1086,7 @@ public class ScheduleService extends CodeAssignableTenantService<Long, Schedule,
         }
 
         assignment.setOrigin(ScheduleAssignmentOrigin.MANUAL);
+        recordAudit(schedule, assignment, "UPDATE", before, assignmentSnapshot(assignment));
         assignments.save(assignment);
         schedule.setStatus(ScheduleStatus.GENERATED);
         findings.deleteByTenantIgnoreCaseAndScheduleId(tenant, scheduleId);
@@ -615,6 +1107,25 @@ public class ScheduleService extends CodeAssignableTenantService<Long, Schedule,
                 .collect(java.util.stream.Collectors.joining(", ")));
     }
 
+    private void recordAudit(Schedule schedule, ScheduleAssignment assignment, String action,
+                             String before, String after) {
+        if (schedule.getAssignmentAudit() == null) {
+            schedule.setAssignmentAudit(new ArrayList<>());
+        }
+        schedule.getAssignmentAudit().add(new ScheduleAssignmentAuditEntry(assignment.getId(),
+                action, before, after, Instant.now()));
+    }
+
+    private String assignmentSnapshot(ScheduleAssignment assignment) {
+        return String.join("|", Objects.toString(assignment.getEmployee() == null
+                        ? null : assignment.getEmployee().getId(), ""),
+                Objects.toString(assignment.getSourceTaskId(), ""),
+                Objects.toString(assignment.getWorkDate(), ""),
+                Objects.toString(assignment.getStartAt(), ""),
+                Objects.toString(assignment.getEndAt(), ""),
+                Objects.toString(assignment.getOrigin(), ""));
+    }
+
     private List<ScheduleVerifier.Violation> verifyAssignments(String tenant, Schedule schedule,
                                                                 List<ScheduleAssignment> currentAssignments) {
         return verifier.verify(schedule, currentAssignments,
@@ -630,6 +1141,23 @@ public class ScheduleService extends CodeAssignableTenantService<Long, Schedule,
         return type == null || type == CoverageDayType.EVERY_DAY
                 || (type == CoverageDayType.WEEKDAY && day != DayOfWeek.SATURDAY && day != DayOfWeek.SUNDAY)
                 || (type == CoverageDayType.WEEKEND && (day == DayOfWeek.SATURDAY || day == DayOfWeek.SUNDAY));
+    }
+
+    private boolean fixedOutsideReoptimization(Schedule schedule, ScheduleAssignment assignment) {
+        if (schedule.getReoptimizationStartDate() == null || schedule.getReoptimizationEndDate() == null) {
+            return false;
+        }
+        boolean outsideDateWindow = assignment.getWorkDate().isBefore(schedule.getReoptimizationStartDate())
+                || assignment.getWorkDate().isAfter(schedule.getReoptimizationEndDate());
+        boolean outsideEmployeeScope = schedule.getReoptimizationEmployeeId() != null
+                && !Objects.equals(schedule.getReoptimizationEmployeeId(), assignment.getEmployee().getId());
+        return outsideDateWindow || outsideEmployeeScope;
+    }
+
+    private void clearReoptimizationWindow(Schedule schedule) {
+        schedule.setReoptimizationStartDate(null);
+        schedule.setReoptimizationEndDate(null);
+        schedule.setReoptimizationEmployeeId(null);
     }
 
     private IllegalStateException importDivergence(Schedule schedule, Long jobId, String reason) {
@@ -844,6 +1372,27 @@ public class ScheduleService extends CodeAssignableTenantService<Long, Schedule,
                 .orElseThrow(() -> new ObjectNotFoundException("Schedule not found."));
     }
 
+    private Schedule requireScheduleForUpdate(String tenant, Long id) {
+        return schedules.findForUpdate(tenant, id)
+                .orElseThrow(() -> new ObjectNotFoundException("Schedule not found."));
+    }
+
+    private LocalDate later(LocalDate left, LocalDate right) {
+        return left.isAfter(right) ? left : right;
+    }
+
+    private LocalDate earlier(LocalDate left, LocalDate right) {
+        return left.isBefore(right) ? left : right;
+    }
+
+    private boolean isClosed(LocalDate date, Schedule schedule, List<WorkforceCalendarEntry> entries) {
+        return entries.stream().anyMatch(value -> Boolean.TRUE.equals(value.getExcludeFromPlanning())
+                && (value.getSite() == null || Objects.equals(value.getSite().getId(), schedule.getSite().getId()))
+                && value.getType() == CalendarEntryType.CLOSURE
+                && value.getStartDate() != null && value.getEndDate() != null
+                && !date.isBefore(value.getStartDate()) && !date.isAfter(value.getEndDate()));
+    }
+
     private void ensureDraft(Schedule schedule) {
         if (schedule.getStatus() != ScheduleStatus.DRAFT) {
             throw new BadRequestException("Only a DRAFT schedule can be changed or generated.");
@@ -878,7 +1427,9 @@ public class ScheduleService extends CodeAssignableTenantService<Long, Schedule,
                 schedule.getSite().getName(), schedule.getRuleSet().getId(), schedule.getRuleSet().getName(),
                 schedule.getStartDate(), schedule.getEndDate(), schedule.getStatus(), schedule.getEngine(),
                 schedule.getMaxTimeSeconds(), schedule.getSeed(), schedule.getPlanJobId(),
-                schedule.getPlanJobStatus(), findingDtos, assignmentDtos);
+                schedule.getPlanJobStatus(), findingDtos, assignmentDtos,
+                schedule.getScenarioJobIds() == null ? List.of()
+                        : schedule.getScenarioJobIds().stream().sorted().toList());
     }
 
     private String trim(String value, int maxLength) {

@@ -9,6 +9,7 @@ public final class WorkforceNavRegistry implements INavRegistry {
 
     public static final List<NavTarget> ALL = List.of(
             new NavTarget("plan.workforce.nav.dashboard", "workforce/dashboard", VaadinIcon.HOME, "workforce"),
+            new NavTarget("plan.workforce.nav.mySchedule", "workforce/my-schedule", VaadinIcon.USER, "workforce"),
 
             new NavTarget("plan.workforce.nav.schedules", "workforce/schedules",
                     VaadinIcon.CALENDAR_CLOCK, "workforce", WorkforceSection.PLANNING.labelKey, null),

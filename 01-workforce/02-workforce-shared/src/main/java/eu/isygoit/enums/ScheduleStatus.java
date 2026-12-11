@@ -4,5 +4,6 @@ public enum ScheduleStatus {
     DRAFT,
     GENERATING,
     GENERATED,
-    VALIDATED
+    VALIDATED,
+    PUBLISHED
 }
