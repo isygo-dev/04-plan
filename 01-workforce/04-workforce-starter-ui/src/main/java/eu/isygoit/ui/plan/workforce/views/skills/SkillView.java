@@ -1,7 +1,6 @@
 package eu.isygoit.ui.plan.workforce.views.skills;
 
 import com.vaadin.flow.component.Component;
-import com.vaadin.flow.component.button.Button;
 import com.vaadin.flow.component.grid.Grid;
 import com.vaadin.flow.component.icon.VaadinIcon;
 import com.vaadin.flow.router.Route;
@@ -14,7 +13,6 @@ import eu.isygoit.plan.feign.workforce.SkillFeignService;
 import eu.isygoit.ui.common.view.AbstractPaginatedView;
 import eu.isygoit.ui.plan.workforce.layout.WorkforceMainLayout;
 import eu.isygoit.ui.plan.workforce.views.common.WorkforceCriteriaSupport;
-import eu.isygoit.ui.plan.workforce.views.common.WorkforceEntityCard;
 import eu.isygoit.ui.plan.workforce.views.common.WorkforceGridColumns;
 import jakarta.annotation.security.PermitAll;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -56,10 +54,7 @@ public class SkillView extends AbstractPaginatedView<SkillDto> {
 
     @Override
     protected Component renderItem(SkillDto skill) {
-        return new WorkforceEntityCard<>(this, skill, SkillDto::getCode, SkillDto::getName,
-                item -> List.of(WorkforceEntityCard.detail(item.getCategory())),
-                item -> List.of(new Button(I18n.t("skill.card.edit"), VaadinIcon.EDIT.create(),
-                        event -> openUpdateDialog(item))));
+        return new SkillCard(this, skill);
     }
 
     @Override

@@ -52,19 +52,26 @@ final class ShiftTemplateFormDialog extends AbstractEditionDialog {
 
     private FormLayout buildForm() {
         name.setLabel(I18n.t("shiftTemplate.field.name"));
+        name.setTooltipText(I18n.t("workforce.dialog.tooltip.name"));
         name.setRequired(true);
         site.setLabel(I18n.t("shiftTemplate.field.site"));
+        site.setTooltipText(I18n.t("workforce.dialog.tooltip.site"));
         site.setRequired(true);
         site.setItemLabelGenerator(value -> value.getCode() + " — " + value.getName());
         category.setLabel(I18n.t("shiftTemplate.field.category"));
+        category.setTooltipText(I18n.t("shiftTemplate.dialog.tooltip.category"));
         category.setItems(ShiftCategory.values());
         category.setItemLabelGenerator(value -> I18n.t("shiftTemplate.category." + value.name().toLowerCase()));
         start.setLabel(I18n.t("shiftTemplate.field.start"));
+        start.setTooltipText(I18n.t("shiftTemplate.dialog.tooltip.start"));
         end.setLabel(I18n.t("shiftTemplate.field.end"));
+        end.setTooltipText(I18n.t("shiftTemplate.dialog.tooltip.end"));
         pause.setLabel(I18n.t("shiftTemplate.field.pause"));
+        pause.setTooltipText(I18n.t("shiftTemplate.dialog.tooltip.pause"));
         pause.setMin(0);
         pause.setStepButtonsVisible(true);
         active.setLabel(I18n.t("shiftTemplate.field.active"));
+        active.setTooltipText(I18n.t("workforce.dialog.tooltip.active"));
         FormLayout form = WorkforceDialogLayout.responsiveForm();
         form.add(name, site, category, start, end, pause, active);
         return form;

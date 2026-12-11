@@ -4,7 +4,6 @@ import com.vaadin.flow.component.Component;
 import com.vaadin.flow.component.button.Button;
 import com.vaadin.flow.component.button.ButtonVariant;
 import com.vaadin.flow.component.grid.Grid;
-import com.vaadin.flow.component.html.Span;
 import com.vaadin.flow.component.icon.VaadinIcon;
 import com.vaadin.flow.component.orderedlayout.HorizontalLayout;
 import com.vaadin.flow.router.Route;
@@ -20,7 +19,6 @@ import eu.isygoit.ui.common.notification.AppNotifications;
 import eu.isygoit.ui.common.view.AbstractPaginatedView;
 import eu.isygoit.ui.plan.workforce.layout.WorkforceMainLayout;
 import eu.isygoit.ui.plan.workforce.views.common.WorkforceCriteriaSupport;
-import eu.isygoit.ui.plan.workforce.views.common.WorkforceEntityCard;
 import eu.isygoit.ui.plan.workforce.views.common.WorkforceGridColumns;
 import jakarta.annotation.security.PermitAll;
 import lombok.extern.slf4j.Slf4j;
@@ -70,20 +68,7 @@ public class EmployeeContractView extends AbstractPaginatedView<EmployeeContract
 
     @Override
     protected Component renderItem(EmployeeContractDto contract) {
-        return new WorkforceEntityCard<>(this, contract, EmployeeContractDto::getCode,
-                value -> value.getEmployee() == null ? value.getContractType() : value.getEmployee().getFullName(),
-                value -> java.util.List.of(
-                        WorkforceEntityCard.detail(I18n.t("contract.card.period",
-                                value.getStartDate(), value.getEndDate() == null ? "—" : value.getEndDate())),
-                        WorkforceEntityCard.detail(I18n.t("contract.card.fte", value.getFte())),
-                        WorkforceEntityCard.detail(value.getRuleSet() == null ? null : value.getRuleSet().getName()),
-                        status(value)),
-                value -> java.util.List.of(
-                        action(VaadinIcon.EDIT, "contract.card.edit", () -> openUpdateDialog(value)),
-                        action(Boolean.TRUE.equals(value.getActive()) ? VaadinIcon.POWER_OFF : VaadinIcon.CHECK,
-                                Boolean.TRUE.equals(value.getActive())
-                                        ? "contract.card.deactivate" : "contract.card.activate",
-                                () -> toggleActive(value))));
+        return new EmployeeContractCard(this, contract, this::toggleActive);
     }
 
     @Override
@@ -108,15 +93,6 @@ public class EmployeeContractView extends AbstractPaginatedView<EmployeeContract
                         () -> toggleActive(contract))))
                 .setHeader("").setAutoWidth(true).setFlexGrow(0);
         return true;
-    }
-
-    private Span status(EmployeeContractDto contract) {
-        Span value = WorkforceEntityCard.detail(I18n.t(Boolean.TRUE.equals(contract.getActive())
-                ? "contract.status.active" : "contract.status.inactive"));
-        value.addClassName("status-chip");
-        value.addClassName(Boolean.TRUE.equals(contract.getActive())
-                ? "status-chip--success" : "status-chip--neutral");
-        return value;
     }
 
     private Button action(VaadinIcon icon, String labelKey, Runnable handler) {

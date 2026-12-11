@@ -60,29 +60,39 @@ final class EmployeeContractFormDialog extends AbstractEditionDialog {
 
     private FormLayout buildForm() {
         employee.setLabel(I18n.t("contract.field.employee"));
+        employee.setTooltipText(I18n.t("workforce.dialog.tooltip.employee"));
         employee.setRequired(true);
         employee.setItemLabelGenerator(value -> value.getCode() + " — " + value.getFullName());
         ruleSet.setLabel(I18n.t("contract.field.ruleSet"));
+        ruleSet.setTooltipText(I18n.t("workforce.dialog.tooltip.ruleSet"));
         ruleSet.setRequired(true);
         ruleSet.setItemLabelGenerator(value -> value.getName() + " v" + value.getVersion());
         contractType.setLabel(I18n.t("contract.field.type"));
+        contractType.setTooltipText(I18n.t("contract.dialog.tooltip.type"));
         contractType.setRequired(true);
         fte.setLabel(I18n.t("contract.field.fte"));
+        fte.setTooltipText(I18n.t("contract.dialog.tooltip.fte"));
         fte.setMin(0.001);
         fte.setMax(1.0);
         fte.setStep(0.001);
         fte.setRequiredIndicatorVisible(true);
         minimumHours.setLabel(I18n.t("contract.field.minimumHours"));
+        minimumHours.setTooltipText(I18n.t("contract.dialog.tooltip.minimumHours"));
         configureHours(minimumHours);
         maximumHours.setLabel(I18n.t("contract.field.maximumHours"));
+        maximumHours.setTooltipText(I18n.t("contract.dialog.tooltip.maximumHours"));
         configureHours(maximumHours);
         hourlyRate.setLabel(I18n.t("contract.field.hourlyRate"));
+        hourlyRate.setTooltipText(I18n.t("contract.dialog.tooltip.hourlyRate"));
         hourlyRate.setMin(0.0);
         hourlyRate.setStep(0.01);
         startDate.setLabel(I18n.t("contract.field.startDate"));
+        startDate.setTooltipText(I18n.t("workforce.dialog.tooltip.startDate"));
         startDate.setRequired(true);
         endDate.setLabel(I18n.t("contract.field.endDate"));
+        endDate.setTooltipText(I18n.t("workforce.dialog.tooltip.endDate"));
         active.setLabel(I18n.t("contract.field.active"));
+        active.setTooltipText(I18n.t("workforce.dialog.tooltip.active"));
 
         FormLayout form = WorkforceDialogLayout.responsiveForm();
         form.add(employee, ruleSet, contractType, fte, minimumHours, maximumHours,

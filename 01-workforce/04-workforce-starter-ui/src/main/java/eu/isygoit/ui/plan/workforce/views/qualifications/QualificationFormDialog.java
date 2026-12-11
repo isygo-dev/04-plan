@@ -39,12 +39,16 @@ final class QualificationFormDialog extends AbstractEditionDialog {
 
     private FormLayout buildForm() {
         nameField.setLabel(I18n.t("qualification.field.name"));
+        nameField.setTooltipText(I18n.t("workforce.dialog.tooltip.name"));
         nameField.setRequired(true);
         regulatedField.setLabel(I18n.t("qualification.field.regulated"));
+        regulatedField.setTooltipText(I18n.t("qualification.dialog.tooltip.regulated"));
         validityDaysField.setLabel(I18n.t("qualification.field.validity.days"));
+        validityDaysField.setTooltipText(I18n.t("qualification.dialog.tooltip.validityDays"));
         validityDaysField.setMin(1);
         validityDaysField.setStepButtonsVisible(true);
         activeField.setLabel(I18n.t("qualification.field.active"));
+        activeField.setTooltipText(I18n.t("workforce.dialog.tooltip.active"));
         regulatedField.addValueChangeListener(event -> validityDaysField.setEnabled(event.getValue()));
 
         FormLayout form = WorkforceDialogLayout.responsiveForm();

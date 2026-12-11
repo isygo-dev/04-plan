@@ -20,5 +20,7 @@ public class DeleteEmployeeDialog extends DeleteActionDialog {
                 onSuccess,
                 parentView::showLoading,
                 null);
+        pinField.setLabel(I18n.t("employee.dialog.delete.pin.label"));
+        pinField.setTooltipText(I18n.t("employee.dialog.delete.pin.tooltip"));
     }
 }

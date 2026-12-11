@@ -53,16 +53,21 @@ final class PositionFormDialog extends AbstractEditionDialog {
 
     private FormLayout buildForm() {
         nameField.setLabel(I18n.t("position.field.name"));
+        nameField.setTooltipText(I18n.t("workforce.dialog.tooltip.name"));
         nameField.setRequired(true);
         colorField.setLabel(I18n.t("position.field.color"));
         colorField.setPlaceholder("#336699");
+        colorField.setTooltipText(I18n.t("position.dialog.tooltip.color"));
         siteField.setLabel(I18n.t("position.field.site"));
         siteField.setPlaceholder(I18n.t("workforce.site.select.placeholder"));
+        siteField.setTooltipText(I18n.t("workforce.dialog.tooltip.site"));
         siteField.setRequired(true);
         siteField.setItemLabelGenerator(site -> site.getCode() + " — " + site.getName());
         skillsField.setLabel(I18n.t("position.field.skills"));
+        skillsField.setTooltipText(I18n.t("position.dialog.tooltip.skills"));
         skillsField.setItemLabelGenerator(skill -> skill.getCode() + " — " + skill.getName());
         activeField.setLabel(I18n.t("position.field.active"));
+        activeField.setTooltipText(I18n.t("workforce.dialog.tooltip.active"));
 
         FormLayout form = WorkforceDialogLayout.responsiveForm();
         form.add(nameField, siteField);

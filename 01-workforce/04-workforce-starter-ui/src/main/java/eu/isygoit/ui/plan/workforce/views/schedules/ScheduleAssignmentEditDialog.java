@@ -41,9 +41,11 @@ final class ScheduleAssignmentEditDialog extends AbstractEditionDialog {
         setOkButtonText(I18n.t("schedule.assignment.edit.save"));
         WorkforceDialogLayout.size(this, WorkforceDialogLayout.WIDTH_M);
         employee.setLabel(I18n.t("schedule.assignment.edit.employee"));
+        employee.setTooltipText(I18n.t("workforce.dialog.tooltip.employee"));
         employee.setRequired(true);
         employee.setItemLabelGenerator(value -> value.getCode() + " — " + value.getFullName());
         workDate.setLabel(I18n.t("schedule.assignment.edit.date"));
+        workDate.setTooltipText(I18n.t("schedule.assignment.edit.tooltip.date"));
         workDate.setRequired(true);
         workDate.setValue(assignment.workDate());
         workDate.setMin(schedule.startDate());

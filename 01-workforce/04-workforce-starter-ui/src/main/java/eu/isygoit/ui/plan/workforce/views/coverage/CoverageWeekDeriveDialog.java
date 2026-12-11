@@ -22,8 +22,11 @@ final class CoverageWeekDeriveDialog extends AbstractEditionDialog {
         setOkButtonText(I18n.t("coverage.derive.button"));
         WorkforceDialogLayout.size(this, WorkforceDialogLayout.WIDTH_M);
         sourceWeekStart.setLabel(I18n.t("coverage.derive.sourceWeek"));
+        sourceWeekStart.setTooltipText(I18n.t("coverage.derive.tooltip.sourceWeek"));
         targetStart.setLabel(I18n.t("coverage.derive.targetStart"));
+        targetStart.setTooltipText(I18n.t("coverage.derive.tooltip.targetStart"));
         targetEnd.setLabel(I18n.t("coverage.derive.targetEnd"));
+        targetEnd.setTooltipText(I18n.t("coverage.derive.tooltip.targetEnd"));
         FormLayout form = WorkforceDialogLayout.responsiveForm();
         form.add(sourceWeekStart, targetStart, targetEnd);
         addContent(form);

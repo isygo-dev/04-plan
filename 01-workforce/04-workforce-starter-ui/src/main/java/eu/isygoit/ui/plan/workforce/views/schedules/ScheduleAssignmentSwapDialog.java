@@ -31,6 +31,7 @@ final class ScheduleAssignmentSwapDialog extends AbstractEditionDialog {
         setOkButtonText(I18n.t("schedule.assignment.swap.save"));
         WorkforceDialogLayout.size(this, WorkforceDialogLayout.WIDTH_M);
         otherAssignment.setLabel(I18n.t("schedule.assignment.swap.target"));
+        otherAssignment.setTooltipText(I18n.t("schedule.assignment.swap.tooltip.target"));
         otherAssignment.setRequired(true);
         otherAssignment.setItemLabelGenerator(value -> value.firstName() + " " + value.lastName()
                 + " — " + value.workDate() + " — " + value.shiftName());

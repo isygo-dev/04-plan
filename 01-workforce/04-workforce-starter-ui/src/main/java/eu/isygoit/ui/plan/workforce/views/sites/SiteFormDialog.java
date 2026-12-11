@@ -44,14 +44,17 @@ final class SiteFormDialog extends AbstractEditionDialog {
     private FormLayout buildForm() {
         nameField.setLabel(I18n.t("site.field.name"));
         nameField.setPlaceholder(I18n.t("site.field.name.placeholder"));
+        nameField.setTooltipText(I18n.t("workforce.dialog.tooltip.name"));
         nameField.setRequired(true);
         nameField.setClearButtonVisible(true);
 
         addressField.setLabel(I18n.t("site.field.address"));
         addressField.setPlaceholder(I18n.t("site.field.address.placeholder"));
+        addressField.setTooltipText(I18n.t("site.dialog.tooltip.address"));
         addressField.setClearButtonVisible(true);
 
         timezoneField.setLabel(I18n.t("site.field.timezone"));
+        timezoneField.setTooltipText(I18n.t("site.dialog.tooltip.timezone"));
         timezoneField.setRequired(true);
         timezoneField.setAllowCustomValue(false);
         List<String> zones = new ArrayList<>(new TreeSet<>(ZoneId.getAvailableZoneIds()));
@@ -59,6 +62,7 @@ final class SiteFormDialog extends AbstractEditionDialog {
         timezoneField.setItemLabelGenerator(zone -> zone);
 
         activeField.setLabel(I18n.t("site.field.active"));
+        activeField.setTooltipText(I18n.t("workforce.dialog.tooltip.active"));
 
         FormLayout form = WorkforceDialogLayout.responsiveForm();
         form.add(nameField, addressField);

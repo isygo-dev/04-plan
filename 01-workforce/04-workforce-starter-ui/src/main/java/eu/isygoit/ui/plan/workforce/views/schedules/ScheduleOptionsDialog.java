@@ -25,11 +25,14 @@ public class ScheduleOptionsDialog extends AbstractEditionDialog {
         setCancelButtonText(I18n.t("schedule.action.close"));
         DialogLayout.size(this, DialogLayout.WIDTH_M);
         engine.setItems("cp_sat", "timefold", "auto");
+        engine.setTooltipText(I18n.t("schedule.dialog.tooltip.engine"));
         engine.setValue(schedule.engine());
+        seconds.setTooltipText(I18n.t("schedule.dialog.tooltip.maxTime"));
         seconds.setMin(1);
         seconds.setMax(3600);
         seconds.setStep(1);
         seconds.setValue(schedule.maxTimeSeconds().doubleValue());
+        seed.setTooltipText(I18n.t("schedule.dialog.tooltip.seed"));
         seed.setValue(String.valueOf(schedule.seed()));
         var form = DialogLayout.responsiveForm();
         form.add(engine, seconds, seed);

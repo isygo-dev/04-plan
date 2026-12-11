@@ -159,9 +159,12 @@ abstract class AbstractEmployeeFormDialog extends AbstractEditionDialog {
         FormLayout form = WorkforceDialogLayout.responsiveForm();
 
         titleField = new TextField(I18n.t("employee.field.title"));
+        titleField.setTooltipText(I18n.t("employee.dialog.tooltip.title"));
         titleField.setPlaceholder(I18n.t("employee.field.title.placeholder"));
         firstNameField = requiredText("employee.field.first.name", "employee.field.first.name.placeholder");
+        firstNameField.setTooltipText(I18n.t("employee.dialog.tooltip.firstName"));
         lastNameField = requiredText("employee.field.last.name", "employee.field.last.name.placeholder");
+        lastNameField.setTooltipText(I18n.t("employee.dialog.tooltip.lastName"));
 
         form.add(titleField, 2);
         form.add(firstNameField, lastNameField);
@@ -175,10 +178,12 @@ abstract class AbstractEmployeeFormDialog extends AbstractEditionDialog {
         FormLayout form = WorkforceDialogLayout.responsiveForm();
 
         emailField = new EmailField(I18n.t("employee.field.email"));
+        emailField.setTooltipText(I18n.t("employee.dialog.tooltip.email"));
         emailField.setPlaceholder(I18n.t("employee.field.email.placeholder"));
         emailField.setClearButtonVisible(true);
 
         phoneField = new PhoneField(I18n.t("employee.field.phone"));
+        phoneField.setTooltipText(I18n.t("employee.dialog.tooltip.phone"));
         phoneField.setPlaceholder(I18n.t("employee.field.phone.placeholder"));
 
         form.add(emailField, phoneField);
@@ -192,17 +197,21 @@ abstract class AbstractEmployeeFormDialog extends AbstractEditionDialog {
         FormLayout form = WorkforceDialogLayout.responsiveForm();
 
         statusCombo = new ComboBox<>(I18n.t("employee.field.status"));
+        statusCombo.setTooltipText(I18n.t("employee.dialog.tooltip.status"));
         statusCombo.setItems(IEnumEmployeeStatus.Types.values());
         statusCombo.setItemLabelGenerator(status -> I18n.t("employee.status." + status.name()));
         statusCombo.setRequired(true);
 
         entryDatePicker = new DatePicker(I18n.t("employee.field.entry.date"));
+        entryDatePicker.setTooltipText(I18n.t("employee.dialog.tooltip.entryDate"));
         MaskedDatePicker.applyMask(entryDatePicker);
 
         exitDatePicker = new DatePicker(I18n.t("employee.field.exit.date"));
+        exitDatePicker.setTooltipText(I18n.t("employee.dialog.tooltip.exitDate"));
         MaskedDatePicker.applyMask(exitDatePicker);
 
         siteCombo = new ComboBox<>(I18n.t("employee.field.site"));
+        siteCombo.setTooltipText(I18n.t("workforce.dialog.tooltip.site"));
         siteCombo.setItems(loadSites());
         siteCombo.setItemLabelGenerator(site -> site.getName() + " (" + site.getCode() + ")");
         siteCombo.setClearButtonVisible(true);
@@ -215,17 +224,21 @@ abstract class AbstractEmployeeFormDialog extends AbstractEditionDialog {
 
     private Component buildSkillsTab() {
         skillCombo = new ComboBox<>(I18n.t("employee.skill.add.catalog"));
+        skillCombo.setTooltipText(I18n.t("employee.dialog.tooltip.skill"));
         skills = loadSkills();
         skillCombo.setItems(skills);
         skillCombo.setItemLabelGenerator(skill -> skill.getName() + " (" + skill.getCode() + ")");
 
         skillLevelCombo = new ComboBox<>(I18n.t("employee.skill.level"));
+        skillLevelCombo.setTooltipText(I18n.t("employee.dialog.tooltip.skillLevel"));
         skillLevelCombo.setItems(1, 2, 3, 4, 5);
         skillLevelCombo.setValue(3);
         skillValidFromPicker = new DatePicker(I18n.t("employee.assignment.valid.from"));
+        skillValidFromPicker.setTooltipText(I18n.t("employee.dialog.tooltip.skillValidFrom"));
         skillValidFromPicker.setValue(LocalDate.now());
         MaskedDatePicker.applyMask(skillValidFromPicker);
         skillValidToPicker = new DatePicker(I18n.t("employee.assignment.valid.to"));
+        skillValidToPicker.setTooltipText(I18n.t("employee.dialog.tooltip.skillValidTo"));
         MaskedDatePicker.applyMask(skillValidToPicker);
         Button add = new Button(I18n.t("employee.skill.add"), event -> addSkillAssignment());
 
@@ -253,15 +266,19 @@ abstract class AbstractEmployeeFormDialog extends AbstractEditionDialog {
 
     private Component buildQualificationsTab() {
         qualificationCombo = new ComboBox<>(I18n.t("employee.qualification.add.catalog"));
+        qualificationCombo.setTooltipText(I18n.t("employee.dialog.tooltip.qualification"));
         qualifications = loadQualifications();
         qualificationCombo.setItems(qualifications);
         qualificationCombo.setItemLabelGenerator(value -> value.getName() + " (" + value.getCode() + ")");
         qualificationObtainedPicker = new DatePicker(I18n.t("employee.qualification.obtained"));
+        qualificationObtainedPicker.setTooltipText(I18n.t("employee.dialog.tooltip.qualificationObtained"));
         qualificationObtainedPicker.setValue(LocalDate.now());
         MaskedDatePicker.applyMask(qualificationObtainedPicker);
         qualificationExpiresPicker = new DatePicker(I18n.t("employee.qualification.expires"));
+        qualificationExpiresPicker.setTooltipText(I18n.t("employee.dialog.tooltip.qualificationExpires"));
         MaskedDatePicker.applyMask(qualificationExpiresPicker);
         qualificationJustificationField = new TextField(I18n.t("employee.qualification.justification"));
+        qualificationJustificationField.setTooltipText(I18n.t("employee.dialog.tooltip.qualificationJustification"));
         Button add = new Button(I18n.t("employee.qualification.add"), event -> addQualificationAssignment());
 
         qualificationGrid = new Grid<>();
@@ -290,13 +307,16 @@ abstract class AbstractEmployeeFormDialog extends AbstractEditionDialog {
 
     private Component buildTeamsTab() {
         teamCombo = new ComboBox<>(I18n.t("employee.team.add"));
+        teamCombo.setTooltipText(I18n.t("employee.dialog.tooltip.team"));
         teams = loadTeams();
         teamCombo.setItems(teams);
         teamCombo.setItemLabelGenerator(team -> team.getName() + " (" + team.getCode() + ")");
         teamStartPicker = new DatePicker(I18n.t("employee.team.start"));
+        teamStartPicker.setTooltipText(I18n.t("employee.dialog.tooltip.teamStart"));
         teamStartPicker.setValue(LocalDate.now());
         MaskedDatePicker.applyMask(teamStartPicker);
         teamEndPicker = new DatePicker(I18n.t("employee.team.end"));
+        teamEndPicker.setTooltipText(I18n.t("employee.dialog.tooltip.teamEnd"));
         MaskedDatePicker.applyMask(teamEndPicker);
         teamMembershipSaveButton = new Button(I18n.t("employee.team.add.button"),
                 event -> addTeamMembership());

@@ -4,7 +4,6 @@ import com.vaadin.flow.component.Component;
 import com.vaadin.flow.component.button.Button;
 import com.vaadin.flow.component.button.ButtonVariant;
 import com.vaadin.flow.component.grid.Grid;
-import com.vaadin.flow.component.html.Span;
 import com.vaadin.flow.component.icon.VaadinIcon;
 import com.vaadin.flow.component.orderedlayout.HorizontalLayout;
 import com.vaadin.flow.router.Route;
@@ -18,7 +17,6 @@ import eu.isygoit.ui.common.notification.AppNotifications;
 import eu.isygoit.ui.common.view.AbstractPaginatedView;
 import eu.isygoit.ui.plan.workforce.layout.WorkforceMainLayout;
 import eu.isygoit.ui.plan.workforce.views.common.WorkforceCriteriaSupport;
-import eu.isygoit.ui.plan.workforce.views.common.WorkforceEntityCard;
 import eu.isygoit.ui.plan.workforce.views.common.WorkforceGridColumns;
 import jakarta.annotation.security.PermitAll;
 import lombok.extern.slf4j.Slf4j;
@@ -62,15 +60,7 @@ public class RuleSetView extends AbstractPaginatedView<RuleSetDto> {
 
     @Override
     protected Component renderItem(RuleSetDto ruleSet) {
-        return new WorkforceEntityCard<>(this, ruleSet, RuleSetDto::getCode, RuleSetDto::getName,
-                item -> java.util.List.of(
-                        WorkforceEntityCard.detail(I18n.t("ruleSet.card.version", item.getVersion())),
-                        WorkforceEntityCard.detail(I18n.t("ruleSet.card.rules",
-                                item.getRules() == null ? 0 : item.getRules().size())),
-                        status(item)),
-                item -> java.util.List.of(
-                        action(VaadinIcon.EDIT, "ruleSet.card.edit", () -> openUpdateDialog(item)),
-                        toggleAction(item)));
+        return new RuleSetCard(this, ruleSet, this::toggleActive);
     }
 
     @Override
@@ -89,15 +79,6 @@ public class RuleSetView extends AbstractPaginatedView<RuleSetDto> {
                 toggleAction(ruleSet)))
                 .setHeader("").setAutoWidth(true).setFlexGrow(0);
         return true;
-    }
-
-    private Span status(RuleSetDto ruleSet) {
-        Span value = WorkforceEntityCard.detail(I18n.t(Boolean.TRUE.equals(ruleSet.getActive())
-                ? "ruleSet.status.active" : "ruleSet.status.inactive"));
-        value.addClassName("status-chip");
-        value.addClassName(Boolean.TRUE.equals(ruleSet.getActive())
-                ? "status-chip--success" : "status-chip--neutral");
-        return value;
     }
 
     private Button action(VaadinIcon icon, String labelKey, Runnable handler) {

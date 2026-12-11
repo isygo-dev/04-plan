@@ -1,7 +1,6 @@
 package eu.isygoit.ui.plan.workforce.views.teams;
 
 import com.vaadin.flow.component.Component;
-import com.vaadin.flow.component.button.Button;
 import com.vaadin.flow.component.grid.Grid;
 import com.vaadin.flow.component.icon.VaadinIcon;
 import com.vaadin.flow.router.Route;
@@ -16,7 +15,6 @@ import eu.isygoit.plan.feign.workforce.TeamFeignService;
 import eu.isygoit.ui.common.view.AbstractPaginatedView;
 import eu.isygoit.ui.plan.workforce.layout.WorkforceMainLayout;
 import eu.isygoit.ui.plan.workforce.views.common.WorkforceCriteriaSupport;
-import eu.isygoit.ui.plan.workforce.views.common.WorkforceEntityCard;
 import eu.isygoit.ui.plan.workforce.views.common.WorkforceGridColumns;
 import jakarta.annotation.security.PermitAll;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -62,14 +60,7 @@ public class TeamView extends AbstractPaginatedView<TeamDto> {
 
     @Override
     protected Component renderItem(TeamDto team) {
-        return new WorkforceEntityCard<>(this, team, TeamDto::getCode, TeamDto::getName,
-                item -> List.of(
-                        WorkforceEntityCard.detail(item.getSite() == null ? null : item.getSite().getName()),
-                        WorkforceEntityCard.detail(item.getManager() == null ? null : item.getManager().getFullName()),
-                        WorkforceEntityCard.detail(I18n.t("team.card.member.count",
-                                Integer.toString(item.getMembers() == null ? 0 : item.getMembers().size())))),
-                item -> List.of(new Button(I18n.t("team.card.edit"), VaadinIcon.EDIT.create(),
-                        event -> openUpdateDialog(item))));
+        return new TeamCard(this, team);
     }
 
     @Override

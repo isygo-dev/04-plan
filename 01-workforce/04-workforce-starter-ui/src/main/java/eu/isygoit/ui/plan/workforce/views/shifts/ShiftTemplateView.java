@@ -1,7 +1,6 @@
 package eu.isygoit.ui.plan.workforce.views.shifts;
 
 import com.vaadin.flow.component.Component;
-import com.vaadin.flow.component.button.Button;
 import com.vaadin.flow.component.grid.Grid;
 import com.vaadin.flow.component.icon.VaadinIcon;
 import com.vaadin.flow.router.Route;
@@ -16,7 +15,6 @@ import eu.isygoit.plan.feign.workforce.SiteFeignService;
 import eu.isygoit.ui.common.view.AbstractPaginatedView;
 import eu.isygoit.ui.plan.workforce.layout.WorkforceMainLayout;
 import eu.isygoit.ui.plan.workforce.views.common.WorkforceCriteriaSupport;
-import eu.isygoit.ui.plan.workforce.views.common.WorkforceEntityCard;
 import eu.isygoit.ui.plan.workforce.views.common.WorkforceGridColumns;
 import jakarta.annotation.security.PermitAll;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -60,15 +58,7 @@ public class ShiftTemplateView extends AbstractPaginatedView<ShiftTemplateDto> {
 
     @Override
     protected Component renderItem(ShiftTemplateDto shift) {
-        return new WorkforceEntityCard<>(this, shift, item -> null, ShiftTemplateDto::getName,
-                item -> List.of(
-                        WorkforceEntityCard.detail(item.getSite() == null ? null : item.getSite().getName()),
-                        WorkforceEntityCard.detail(I18n.t("shiftTemplate.card.hours",
-                                String.valueOf(item.getStartTime()), String.valueOf(item.getEndTime()))),
-                        WorkforceEntityCard.detail(I18n.t("shiftTemplate.card.netDuration",
-                                String.valueOf(item.getNetDurationMinutes())))),
-                item -> List.of(new Button(I18n.t("shiftTemplate.action.edit"), VaadinIcon.EDIT.create(),
-                        event -> openUpdateDialog(item))));
+        return new ShiftTemplateCard(this, shift);
     }
 
     @Override

@@ -1,7 +1,6 @@
 package eu.isygoit.ui.plan.workforce.views.qualifications;
 
 import com.vaadin.flow.component.Component;
-import com.vaadin.flow.component.button.Button;
 import com.vaadin.flow.component.grid.Grid;
 import com.vaadin.flow.component.icon.VaadinIcon;
 import com.vaadin.flow.router.Route;
@@ -14,7 +13,6 @@ import eu.isygoit.plan.feign.workforce.QualificationFeignService;
 import eu.isygoit.ui.common.view.AbstractPaginatedView;
 import eu.isygoit.ui.plan.workforce.layout.WorkforceMainLayout;
 import eu.isygoit.ui.plan.workforce.views.common.WorkforceCriteriaSupport;
-import eu.isygoit.ui.plan.workforce.views.common.WorkforceEntityCard;
 import eu.isygoit.ui.plan.workforce.views.common.WorkforceGridColumns;
 import jakarta.annotation.security.PermitAll;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -57,14 +55,7 @@ public class QualificationView extends AbstractPaginatedView<QualificationDto> {
 
     @Override
     protected Component renderItem(QualificationDto qualification) {
-        return new WorkforceEntityCard<>(this, qualification, QualificationDto::getCode, QualificationDto::getName,
-                item -> List.of(
-                        WorkforceEntityCard.detail(I18n.t(Boolean.TRUE.equals(item.getRegulated())
-                                ? "qualification.status.regulated" : "qualification.status.unregulated")),
-                        WorkforceEntityCard.detail(item.getValidityDays() == null ? null
-                                : I18n.t("qualification.card.validity", item.getValidityDays().toString()))),
-                item -> List.of(new Button(I18n.t("qualification.card.edit"), VaadinIcon.EDIT.create(),
-                        event -> openUpdateDialog(item))));
+        return new QualificationCard(this, qualification);
     }
 
     @Override

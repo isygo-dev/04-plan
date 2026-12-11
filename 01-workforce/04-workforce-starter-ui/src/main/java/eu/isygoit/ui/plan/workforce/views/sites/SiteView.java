@@ -4,7 +4,6 @@ import com.vaadin.flow.component.Component;
 import com.vaadin.flow.component.button.Button;
 import com.vaadin.flow.component.button.ButtonVariant;
 import com.vaadin.flow.component.grid.Grid;
-import com.vaadin.flow.component.html.Span;
 import com.vaadin.flow.component.icon.VaadinIcon;
 import com.vaadin.flow.component.orderedlayout.HorizontalLayout;
 import com.vaadin.flow.router.Route;
@@ -18,7 +17,6 @@ import eu.isygoit.ui.common.notification.AppNotifications;
 import eu.isygoit.ui.common.view.AbstractPaginatedView;
 import eu.isygoit.ui.plan.workforce.layout.WorkforceMainLayout;
 import eu.isygoit.ui.plan.workforce.views.common.WorkforceCriteriaSupport;
-import eu.isygoit.ui.plan.workforce.views.common.WorkforceEntityCard;
 import eu.isygoit.ui.plan.workforce.views.common.WorkforceGridColumns;
 import jakarta.annotation.security.PermitAll;
 import lombok.extern.slf4j.Slf4j;
@@ -63,29 +61,7 @@ public class SiteView extends AbstractPaginatedView<SiteDto> {
 
     @Override
     protected Component renderItem(SiteDto site) {
-        return new WorkforceEntityCard<>(this, site, SiteDto::getCode, SiteDto::getName,
-                item -> {
-                    Span status = WorkforceEntityCard.detail(I18n.t(Boolean.TRUE.equals(item.getActive())
-                            ? "site.status.active" : "site.status.inactive"));
-                    status.addClassName("status-chip");
-                    status.addClassName(Boolean.TRUE.equals(item.getActive())
-                            ? "status-chip--success" : "status-chip--neutral");
-                    return java.util.List.of(WorkforceEntityCard.detail(item.getTimezone()),
-                            WorkforceEntityCard.detail(StringUtils.hasText(item.getAddress()) ? item.getAddress() : null),
-                            status);
-                },
-                item -> {
-                    Button edit = new Button(I18n.t("site.card.edit"), VaadinIcon.EDIT.create(),
-                            event -> openUpdateDialog(item));
-                    edit.addThemeVariants(ButtonVariant.LUMO_TERTIARY);
-                    Button toggle = new Button(
-                            I18n.t(Boolean.TRUE.equals(item.getActive())
-                                    ? "site.card.deactivate" : "site.card.activate"),
-                            Boolean.TRUE.equals(item.getActive()) ? VaadinIcon.POWER_OFF.create() : VaadinIcon.CHECK.create(),
-                            event -> toggleActive(item));
-                    toggle.addThemeVariants(ButtonVariant.LUMO_TERTIARY);
-                    return java.util.List.of(edit, toggle);
-                });
+        return new SiteCard(this, site, this::toggleActive);
     }
 
     @Override

@@ -37,8 +37,11 @@ final class SkillFormDialog extends AbstractEditionDialog {
 
     private FormLayout buildForm() {
         nameField.setLabel(I18n.t("skill.field.name"));
+        nameField.setTooltipText(I18n.t("workforce.dialog.tooltip.name"));
         nameField.setRequired(true);
+        categoryField.setTooltipText(I18n.t("skill.dialog.tooltip.category"));
         activeField.setLabel(I18n.t("skill.field.active"));
+        activeField.setTooltipText(I18n.t("workforce.dialog.tooltip.active"));
         FormLayout form = WorkforceDialogLayout.responsiveForm();
         form.add(nameField, categoryField);
         form.add(activeField);

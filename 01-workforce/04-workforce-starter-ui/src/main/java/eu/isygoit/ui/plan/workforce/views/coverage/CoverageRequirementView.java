@@ -1,9 +1,7 @@
 package eu.isygoit.ui.plan.workforce.views.coverage;
 
 import com.vaadin.flow.component.Component;
-import com.vaadin.flow.component.button.Button;
 import com.vaadin.flow.component.grid.Grid;
-import com.vaadin.flow.component.html.Span;
 import com.vaadin.flow.component.icon.VaadinIcon;
 import com.vaadin.flow.router.Route;
 import com.vaadin.flow.spring.annotation.RouteScope;
@@ -19,7 +17,6 @@ import eu.isygoit.plan.feign.workforce.SkillFeignService;
 import eu.isygoit.ui.common.view.AbstractPaginatedView;
 import eu.isygoit.ui.plan.workforce.layout.WorkforceMainLayout;
 import eu.isygoit.ui.plan.workforce.views.common.WorkforceCriteriaSupport;
-import eu.isygoit.ui.plan.workforce.views.common.WorkforceEntityCard;
 import eu.isygoit.ui.plan.workforce.views.common.WorkforceGridColumns;
 import jakarta.annotation.security.PermitAll;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -71,28 +68,8 @@ public class CoverageRequirementView extends AbstractPaginatedView<CoverageRequi
 
     @Override
     protected Component renderItem(CoverageRequirementDto need) {
-        return new WorkforceEntityCard<>(this, need, item -> null,
-                item -> item.getPosition() == null ? null : item.getPosition().getName(),
-                item -> {
-                    java.util.ArrayList<Component> rows = new java.util.ArrayList<>(List.of(
-                            WorkforceEntityCard.detail(item.getSite() == null ? null : item.getSite().getName()),
-                            WorkforceEntityCard.detail(I18n.t("coverage.card.counts",
-                                    String.valueOf(item.getMinimum()), String.valueOf(item.getTarget()),
-                                    String.valueOf(item.getMaximum()))),
-                            WorkforceEntityCard.detail(I18n.t("coverage.card.shift",
-                                    item.getShiftTemplate() == null ? "" : item.getShiftTemplate().getName()))));
-                    if (Boolean.TRUE.equals(item.getQualifiedEmployeeWarning())) {
-                        Span warning = WorkforceEntityCard.detail(I18n.t("coverage.warning.noQualifiedEmployee"));
-                        warning.getElement().getThemeList().add("badge error");
-                        rows.add(warning);
-                    }
-                    return rows;
-                },
-                item -> List.of(
-                        new Button(I18n.t("coverage.action.edit"), VaadinIcon.EDIT.create(),
-                                event -> openUpdateDialog(item)),
-                        new Button(I18n.t("coverage.action.derive"), VaadinIcon.COPY.create(),
-                                event -> new CoverageWeekDeriveDialog(service, this::refresh).open())));
+        return new CoverageRequirementCard(this, need,
+                () -> new CoverageWeekDeriveDialog(service, this::refresh).open());
     }
 
     @Override

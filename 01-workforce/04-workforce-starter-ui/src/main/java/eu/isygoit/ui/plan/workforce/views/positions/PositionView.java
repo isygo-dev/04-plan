@@ -1,7 +1,6 @@
 package eu.isygoit.ui.plan.workforce.views.positions;
 
 import com.vaadin.flow.component.Component;
-import com.vaadin.flow.component.button.Button;
 import com.vaadin.flow.component.grid.Grid;
 import com.vaadin.flow.component.icon.VaadinIcon;
 import com.vaadin.flow.router.Route;
@@ -16,7 +15,6 @@ import eu.isygoit.plan.feign.workforce.SkillFeignService;
 import eu.isygoit.ui.common.view.AbstractPaginatedView;
 import eu.isygoit.ui.plan.workforce.layout.WorkforceMainLayout;
 import eu.isygoit.ui.plan.workforce.views.common.WorkforceCriteriaSupport;
-import eu.isygoit.ui.plan.workforce.views.common.WorkforceEntityCard;
 import eu.isygoit.ui.plan.workforce.views.common.WorkforceGridColumns;
 import jakarta.annotation.security.PermitAll;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -62,15 +60,7 @@ public class PositionView extends AbstractPaginatedView<PositionDto> {
 
     @Override
     protected Component renderItem(PositionDto position) {
-        return new WorkforceEntityCard<>(this, position, PositionDto::getCode, PositionDto::getName,
-                item -> List.of(
-                        WorkforceEntityCard.detail(item.getSite() == null ? null : item.getSite().getName()),
-                        WorkforceEntityCard.detail(I18n.t("position.card.details",
-                                Integer.toString(item.getRequiredSkills() == null ? 0 : item.getRequiredSkills().size()),
-                                Boolean.TRUE.equals(item.getActive())
-                                        ? I18n.t("common.status.active") : I18n.t("common.status.inactive")))),
-                item -> List.of(new Button(I18n.t("position.card.edit"), VaadinIcon.EDIT.create(),
-                        event -> openUpdateDialog(item))));
+        return new PositionCard(this, position);
     }
 
     @Override

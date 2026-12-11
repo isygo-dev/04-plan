@@ -32,9 +32,13 @@ public class ScheduleCreateDialog extends AbstractEditionDialog {
         setCancelButtonText(I18n.t("schedule.action.close"));
         DialogLayout.size(this, DialogLayout.WIDTH_M);
         site.setItemLabelGenerator(SiteDto::getName);
+        site.setTooltipText(I18n.t("workforce.dialog.tooltip.site"));
         site.setItems(fetchSites(sites));
         ruleSet.setItemLabelGenerator(RuleSetDto::getName);
+        ruleSet.setTooltipText(I18n.t("workforce.dialog.tooltip.ruleSet"));
         ruleSet.setItems(fetchRuleSets(ruleSets));
+        start.setTooltipText(I18n.t("schedule.dialog.tooltip.startDate"));
+        end.setTooltipText(I18n.t("schedule.dialog.tooltip.endDate"));
         start.setValue(LocalDate.now());
         end.setValue(LocalDate.now().plusDays(6));
         var form = DialogLayout.responsiveForm();

@@ -72,9 +72,12 @@ final class RuleSetFormDialog extends AbstractEditionDialog {
 
     private VerticalLayout buildForm() {
         name.setLabel(I18n.t("ruleSet.field.name"));
+        name.setTooltipText(I18n.t("workforce.dialog.tooltip.name"));
         name.setRequired(true);
         indicative.setLabel(I18n.t("ruleSet.field.indicative"));
+        indicative.setTooltipText(I18n.t("ruleSet.dialog.tooltip.indicative"));
         active.setLabel(I18n.t("ruleSet.field.active"));
+        active.setTooltipText(I18n.t("workforce.dialog.tooltip.active"));
         FormLayout form = WorkforceDialogLayout.responsiveForm();
         form.add(name, indicative, active);
 
@@ -99,10 +102,12 @@ final class RuleSetFormDialog extends AbstractEditionDialog {
 
     private void addRuleRow(WorkforceRuleDto existing) {
         ComboBox<WorkforceRuleType> type = new ComboBox<>(I18n.t("ruleSet.rule.type"));
+        type.setTooltipText(I18n.t("ruleSet.dialog.tooltip.ruleType"));
         type.setItems(WorkforceRuleType.values());
         type.setItemLabelGenerator(value -> I18n.t("ruleSet.rule.type." + value.name().toLowerCase()));
         type.setRequired(true);
         IntegerField value = new IntegerField(I18n.t("ruleSet.rule.value"));
+        value.setTooltipText(I18n.t("ruleSet.dialog.tooltip.ruleValue"));
         value.setMin(0);
         value.setMax(168);
         value.setStepButtonsVisible(true);

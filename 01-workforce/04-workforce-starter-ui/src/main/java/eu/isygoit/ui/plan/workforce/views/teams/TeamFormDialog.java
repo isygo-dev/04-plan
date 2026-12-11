@@ -58,13 +58,17 @@ final class TeamFormDialog extends AbstractEditionDialog {
 
     private VerticalLayout buildForm() {
         nameField.setLabel(I18n.t("team.field.name"));
+        nameField.setTooltipText(I18n.t("workforce.dialog.tooltip.name"));
         nameField.setRequired(true);
         siteField.setLabel(I18n.t("team.field.site"));
+        siteField.setTooltipText(I18n.t("workforce.dialog.tooltip.site"));
         siteField.setRequired(true);
         siteField.setItemLabelGenerator(site -> site.getCode() + " — " + site.getName());
         managerField.setLabel(I18n.t("team.field.manager"));
+        managerField.setTooltipText(I18n.t("workforce.dialog.tooltip.manager"));
         managerField.setItemLabelGenerator(EmployeeMinDto::getFullName);
         activeField.setLabel(I18n.t("team.field.active"));
+        activeField.setTooltipText(I18n.t("workforce.dialog.tooltip.active"));
 
         memberRows.setPadding(false);
         memberRows.setSpacing(false);
@@ -110,12 +114,15 @@ final class TeamFormDialog extends AbstractEditionDialog {
 
     private void addMemberRow(TeamMembershipDto existing) {
         ComboBox<EmployeeMinDto> employee = new ComboBox<>(I18n.t("team.member.employee"));
+        employee.setTooltipText(I18n.t("team.dialog.tooltip.memberEmployee"));
         employee.setItems(employees);
         employee.setItemLabelGenerator(EmployeeMinDto::getFullName);
         employee.setRequired(true);
         DatePicker startDate = new DatePicker(I18n.t("team.member.start.date"));
+        startDate.setTooltipText(I18n.t("workforce.dialog.tooltip.startDate"));
         startDate.setRequired(true);
         DatePicker endDate = new DatePicker(I18n.t("team.member.end.date"));
+        endDate.setTooltipText(I18n.t("workforce.dialog.tooltip.endDate"));
         Button remove = new Button(VaadinIcon.TRASH.create());
         remove.addThemeVariants(ButtonVariant.LUMO_TERTIARY_INLINE, ButtonVariant.LUMO_ERROR);
         remove.setTooltipText(I18n.t("team.member.remove"));
