@@ -3,6 +3,7 @@ package eu.isygoit.ui.plan.workforce.views.schedules;
 import com.vaadin.flow.component.Component;
 import com.vaadin.flow.component.AttachEvent;
 import com.vaadin.flow.component.button.Button;
+import com.vaadin.flow.component.confirmdialog.ConfirmDialog;
 import com.vaadin.flow.component.grid.Grid;
 import com.vaadin.flow.component.html.Anchor;
 import com.vaadin.flow.component.html.H3;
@@ -286,16 +287,46 @@ public class ScheduleView extends VerticalLayout {
                     event -> new ScheduleAssignmentEditDialog(service, employees,
                             schedule, assignment, this::refresh).open());
             edit.setEnabled(canLock && !locked);
+            Button swap = new Button(I18n.t("schedule.assignment.swap"), VaadinIcon.EXCHANGE.create(),
+                    event -> new ScheduleAssignmentSwapDialog(service, schedule, assignment, this::refresh).open());
+            swap.setEnabled(canLock && !locked && schedule.assignments().stream()
+                    .anyMatch(value -> !Objects.equals(value.id(), assignment.id())
+                            && !value.locked()));
+            Button delete = new Button(I18n.t("schedule.assignment.delete"), VaadinIcon.TRASH.create(),
+                    event -> confirmDeleteAssignment(schedule, assignment));
+            delete.setEnabled(canLock && !locked);
             Button toggle = new Button(I18n.t(locked
                     ? "schedule.assignment.unlock" : "schedule.assignment.lock"),
                     locked ? VaadinIcon.UNLOCK.create() : VaadinIcon.LOCK.create(),
                     event -> perform(() -> service.updateAssignmentLock(schedule.id(), assignment.id(),
                             new ScheduleAssignmentLockRequest(!locked))));
             toggle.setEnabled(canLock);
-            return new HorizontalLayout(edit, toggle);
+            return new HorizontalLayout(edit, swap, delete, toggle);
         }).setHeader("").setAutoWidth(true);
         grid.setItems(schedule.assignments());
         return grid;
+    }
+
+    private void confirmDeleteAssignment(ScheduleDto schedule, ScheduleAssignmentDto assignment) {
+        ConfirmDialog dialog = new ConfirmDialog();
+        dialog.setHeader(I18n.t("schedule.assignment.delete.title"));
+        dialog.setText(I18n.t("schedule.assignment.delete.confirm"));
+        dialog.setCancelable(true);
+        dialog.setCancelText(I18n.t("schedule.assignment.delete.cancel"));
+        dialog.setConfirmText(I18n.t("schedule.assignment.delete.confirm.action"));
+        dialog.setConfirmButtonTheme("error primary");
+        dialog.addConfirmListener(event -> {
+            try {
+                service.deleteAssignment(schedule.id(), assignment.id());
+                refresh();
+                Notification.show(I18n.t("schedule.assignment.delete.success"));
+            } catch (RuntimeException exception) {
+                log.error("Failed to delete Workforce schedule {} assignment {}",
+                        schedule.id(), assignment.id(), exception);
+                Notification.show(I18n.t("schedule.assignment.delete.error", exception.getMessage()));
+            }
+        });
+        dialog.open();
     }
 
     private ScheduleOptionsDialog optionsDialog(ScheduleDto schedule) {

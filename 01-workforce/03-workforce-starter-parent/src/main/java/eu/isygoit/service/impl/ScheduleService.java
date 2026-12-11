@@ -420,6 +420,87 @@ public class ScheduleService extends CodeAssignableTenantService<Long, Schedule,
         return toDto(schedule, tenant);
     }
 
+    public ScheduleDto swapAssignments(String tenant, Long scheduleId, Long assignmentId, Long otherAssignmentId) {
+        Schedule schedule = requireSchedule(tenant, scheduleId);
+        if (schedule.getStatus() != ScheduleStatus.GENERATED
+                && schedule.getStatus() != ScheduleStatus.VALIDATED) {
+            throw new BadRequestException("Assignments can only be swapped on a generated schedule.");
+        }
+        if (assignmentId == null || otherAssignmentId == null || Objects.equals(assignmentId, otherAssignmentId)) {
+            throw new BadRequestException("Two different assignments are required for a swap.");
+        }
+        List<ScheduleAssignment> currentAssignments =
+                assignments.findByTenantIgnoreCaseAndScheduleId(tenant, scheduleId);
+        ScheduleAssignment assignment = currentAssignments.stream()
+                .filter(value -> Objects.equals(value.getId(), assignmentId))
+                .findFirst().orElseThrow(() -> new ObjectNotFoundException("Schedule assignment not found."));
+        ScheduleAssignment other = currentAssignments.stream()
+                .filter(value -> Objects.equals(value.getId(), otherAssignmentId))
+                .findFirst().orElseThrow(() -> new ObjectNotFoundException("Schedule assignment not found."));
+        if (Boolean.TRUE.equals(assignment.getLocked()) || Boolean.TRUE.equals(other.getLocked())) {
+            throw new BadRequestException("Locked assignments cannot be swapped.");
+        }
+        if (Objects.equals(assignment.getEmployee().getId(), other.getEmployee().getId())) {
+            return toDto(schedule, tenant);
+        }
+
+        List<ScheduleVerifier.Violation> existingViolations =
+                verifyAssignments(tenant, schedule, currentAssignments);
+        Employee employee = assignment.getEmployee();
+        Employee otherEmployee = other.getEmployee();
+        assignment.setEmployee(otherEmployee);
+        other.setEmployee(employee);
+        List<ScheduleVerifier.Violation> introduced =
+                introducedViolations(existingViolations, verifyAssignments(tenant, schedule, currentAssignments));
+        if (!introduced.isEmpty()) {
+            assignment.setEmployee(employee);
+            other.setEmployee(otherEmployee);
+            throw assignmentViolation(introduced);
+        }
+
+        assignment.setOrigin(ScheduleAssignmentOrigin.MANUAL);
+        other.setOrigin(ScheduleAssignmentOrigin.MANUAL);
+        assignments.saveAll(List.of(assignment, other));
+        schedule.setStatus(ScheduleStatus.GENERATED);
+        findings.deleteByTenantIgnoreCaseAndScheduleId(tenant, scheduleId);
+        schedules.save(schedule);
+        log.info("Manually swapped Workforce schedule {} assignments {} and {}", scheduleId,
+                assignmentId, otherAssignmentId);
+        return toDto(schedule, tenant);
+    }
+
+    public ScheduleDto deleteAssignment(String tenant, Long scheduleId, Long assignmentId) {
+        Schedule schedule = requireSchedule(tenant, scheduleId);
+        if (schedule.getStatus() != ScheduleStatus.GENERATED
+                && schedule.getStatus() != ScheduleStatus.VALIDATED) {
+            throw new BadRequestException("Assignments can only be deleted from a generated schedule.");
+        }
+        List<ScheduleAssignment> currentAssignments =
+                assignments.findByTenantIgnoreCaseAndScheduleId(tenant, scheduleId);
+        ScheduleAssignment assignment = currentAssignments.stream()
+                .filter(value -> Objects.equals(value.getId(), assignmentId))
+                .findFirst().orElseThrow(() -> new ObjectNotFoundException("Schedule assignment not found."));
+        if (Boolean.TRUE.equals(assignment.getLocked())) {
+            throw new BadRequestException("A locked assignment cannot be deleted.");
+        }
+        List<ScheduleVerifier.Violation> existingViolations =
+                verifyAssignments(tenant, schedule, currentAssignments);
+        List<ScheduleAssignment> remainingAssignments = currentAssignments.stream()
+                .filter(value -> !Objects.equals(value.getId(), assignmentId)).toList();
+        List<ScheduleVerifier.Violation> introduced =
+                introducedViolations(existingViolations, verifyAssignments(tenant, schedule, remainingAssignments));
+        if (!introduced.isEmpty()) {
+            throw assignmentViolation(introduced);
+        }
+
+        assignments.delete(assignment);
+        schedule.setStatus(ScheduleStatus.GENERATED);
+        findings.deleteByTenantIgnoreCaseAndScheduleId(tenant, scheduleId);
+        schedules.save(schedule);
+        log.info("Manually deleted Workforce schedule {} assignment {}", scheduleId, assignmentId);
+        return toDto(schedule, tenant);
+    }
+
     public ScheduleDto updateAssignment(String tenant, Long scheduleId, Long assignmentId,
                                         ScheduleAssignmentUpdateRequest request) {
         Schedule schedule = requireSchedule(tenant, scheduleId);
@@ -503,18 +584,14 @@ public class ScheduleService extends CodeAssignableTenantService<Long, Schedule,
         assignment.setStartAt(replacementDate.atTime(shift.getStartTime()).atZone(zone).toInstant());
         assignment.setEndAt(endDate.atTime(shift.getEndTime()).atZone(zone).toInstant());
         List<ScheduleVerifier.Violation> updatedViolations = verifyAssignments(tenant, schedule, currentAssignments);
-        Set<ScheduleVerifier.Violation> existing = new HashSet<>(existingViolations);
-        List<ScheduleVerifier.Violation> introduced = updatedViolations.stream()
-                .filter(value -> !existing.contains(value)).toList();
+        List<ScheduleVerifier.Violation> introduced = introducedViolations(existingViolations, updatedViolations);
         if (!introduced.isEmpty()) {
             assignment.setEmployee(previous);
             assignment.setWorkDate(previousDate);
             assignment.setStartAt(previousStart);
             assignment.setEndAt(previousEnd);
             assignment.setSourceTaskId(previousTaskId);
-            throw new BadRequestException("Assignment change violates Workforce rules: "
-                    + introduced.stream().map(ScheduleVerifier.Violation::code).distinct().sorted()
-                    .collect(java.util.stream.Collectors.joining(", ")));
+            throw assignmentViolation(introduced);
         }
 
         assignment.setOrigin(ScheduleAssignmentOrigin.MANUAL);
@@ -524,6 +601,18 @@ public class ScheduleService extends CodeAssignableTenantService<Long, Schedule,
         schedules.save(schedule);
         log.info("Manually reassigned Workforce schedule {} assignment {}", scheduleId, assignmentId);
         return toDto(schedule, tenant);
+    }
+
+    private List<ScheduleVerifier.Violation> introducedViolations(List<ScheduleVerifier.Violation> existing,
+                                                                   List<ScheduleVerifier.Violation> updated) {
+        Set<ScheduleVerifier.Violation> baseline = new HashSet<>(existing);
+        return updated.stream().filter(value -> !baseline.contains(value)).toList();
+    }
+
+    private BadRequestException assignmentViolation(List<ScheduleVerifier.Violation> violations) {
+        return new BadRequestException("Assignment change violates Workforce rules: "
+                + violations.stream().map(ScheduleVerifier.Violation::code).distinct().sorted()
+                .collect(java.util.stream.Collectors.joining(", ")));
     }
 
     private List<ScheduleVerifier.Violation> verifyAssignments(String tenant, Schedule schedule,

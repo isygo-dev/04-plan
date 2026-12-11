@@ -4,9 +4,11 @@ import eu.isygoit.annotation.Criteria;
 import eu.isygoit.constants.TenantConstants;
 import eu.isygoit.enums.LeaveRequestStatus;
 import eu.isygoit.model.jakarta.AuditableEntity;
+import eu.isygoit.model.schema.SchemaColumnConstantName;
 import eu.isygoit.model.schema.SchemaTableConstantName;
 import eu.isygoit.model.schema.SchemaFkConstantName;
 import eu.isygoit.model.schema.SchemaIndexConstantName;
+import eu.isygoit.model.schema.SchemaUcConstantName;
 import jakarta.persistence.*;
 import lombok.*;
 import lombok.experimental.SuperBuilder;
@@ -23,6 +25,8 @@ import java.util.List;
 @AllArgsConstructor
 @Entity
 @Table(name = SchemaTableConstantName.T_LEAVE_REQUEST,
+        uniqueConstraints = @UniqueConstraint(name = SchemaUcConstantName.UC_LEAVE_REQUEST_TENANT_CODE,
+                columnNames = {SchemaColumnConstantName.C_TENANT, SchemaColumnConstantName.C_CODE}),
         indexes = @Index(name = SchemaIndexConstantName.IDX_LEAVE_REQ_TENANT_EMPLOYEE, columnList = "tenant,employee_id,status"))
 public class LeaveRequest extends AuditableEntity<Long> implements ITenantAssignable, ICodeAssignable {
     @Id

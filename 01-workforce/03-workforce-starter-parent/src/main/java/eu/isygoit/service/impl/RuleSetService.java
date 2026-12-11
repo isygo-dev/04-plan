@@ -50,13 +50,36 @@ public class RuleSetService extends CodeAssignableTenantService<Long, RuleSet, R
         }
         RuleSet current = ruleSetRepository.findByTenantIgnoreCaseAndId(tenant, ruleSet.getId())
                 .orElseThrow(() -> new ObjectNotFoundException("Rule set not found with id: " + ruleSet.getId()));
-        if (Boolean.TRUE.equals(current.getLocked())) {
-            throw new BadRequestException("This rule-set version is in use and cannot be changed.");
-        }
         validateRules(ruleSet);
-        ruleSet.setVersion(current.getVersion());
-        ruleSet.setLocked(false);
-        return super.update(tenant, ruleSet);
+        Boolean active = ruleSet.getActive() == null ? current.getActive() : ruleSet.getActive();
+        current.setLocked(true);
+        current.setActive(false);
+        ruleSetRepository.save(current);
+
+        RuleSet nextVersion = RuleSet.builder()
+                .tenant(tenant)
+                .name(ruleSet.getName() == null ? current.getName() : ruleSet.getName())
+                .version(nextVersion(current.getVersion()))
+                .indicative(ruleSet.getIndicative() == null ? current.getIndicative() : ruleSet.getIndicative())
+                .locked(false)
+                .active(active)
+                .rules(ruleSet.getRules().stream().map(rule -> WorkforceRule.builder()
+                        .type(rule.getType())
+                        .value(rule.getValue())
+                        .build()).toList())
+                .build();
+        return super.create(tenant, nextVersion);
+    }
+
+    static int nextVersion(Integer currentVersion) {
+        if (currentVersion == null || currentVersion < 1) {
+            throw new BadRequestException("The current rule-set version is invalid.");
+        }
+        try {
+            return Math.incrementExact(currentVersion);
+        } catch (ArithmeticException exception) {
+            throw new BadRequestException("The rule-set version cannot be incremented further.");
+        }
     }
 
     private void validateRules(RuleSet ruleSet) {

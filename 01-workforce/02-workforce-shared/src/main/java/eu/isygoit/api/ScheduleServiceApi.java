@@ -49,6 +49,15 @@ public interface ScheduleServiceApi {
                                                       @PathVariable("assignmentId") Long assignmentId,
                                                       @RequestBody ScheduleAssignmentLockRequest request);
 
+    @PostMapping("/{id}/assignments/{assignmentId}/swap/{otherAssignmentId}")
+    ResponseEntity<ScheduleDto> swapAssignments(@PathVariable("id") Long id,
+                                                 @PathVariable("assignmentId") Long assignmentId,
+                                                 @PathVariable("otherAssignmentId") Long otherAssignmentId);
+
+    @DeleteMapping("/{id}/assignments/{assignmentId}")
+    ResponseEntity<ScheduleDto> deleteAssignment(@PathVariable("id") Long id,
+                                                  @PathVariable("assignmentId") Long assignmentId);
+
     @PutMapping("/{id}/assignments/{assignmentId}")
     ResponseEntity<ScheduleDto> updateAssignment(@PathVariable("id") Long id,
                                                   @PathVariable("assignmentId") Long assignmentId,

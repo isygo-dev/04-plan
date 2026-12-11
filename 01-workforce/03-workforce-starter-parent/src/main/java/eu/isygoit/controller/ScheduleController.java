@@ -87,6 +87,17 @@ public class ScheduleController implements ScheduleServiceApi {
     }
 
     @Override
+    public ResponseEntity<ScheduleDto> swapAssignments(Long id, Long assignmentId, Long otherAssignmentId) {
+        return ResponseEntity.ok(schedules.swapAssignments(
+                TenantContext.getTenantId(), id, assignmentId, otherAssignmentId));
+    }
+
+    @Override
+    public ResponseEntity<ScheduleDto> deleteAssignment(Long id, Long assignmentId) {
+        return ResponseEntity.ok(schedules.deleteAssignment(TenantContext.getTenantId(), id, assignmentId));
+    }
+
+    @Override
     public ResponseEntity<ScheduleDto> updateAssignment(Long id, Long assignmentId,
                                                         ScheduleAssignmentUpdateRequest request) {
         return ResponseEntity.ok(schedules.updateAssignment(

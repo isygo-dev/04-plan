@@ -14,7 +14,9 @@ import lombok.experimental.SuperBuilder;
 import org.hibernate.annotations.ColumnDefault;
 
 import java.time.LocalDate;
+import java.util.ArrayList;
 import java.util.LinkedHashSet;
+import java.util.List;
 import java.util.Set;
 
 @Data
@@ -95,4 +97,11 @@ public class Schedule extends AuditableEntity<Long> implements ITenantAssignable
     @Column(name = SchemaColumnConstantName.C_PLAN_JOB_ID, nullable = false)
     @Builder.Default
     private Set<Long> importedJobIds = new LinkedHashSet<>();
+
+    @ElementCollection
+    @CollectionTable(name = "T_WORKFORCE_SCHEDULE_ASSIGNMENT_AUDIT",
+            joinColumns = @JoinColumn(name = SchemaColumnConstantName.C_SCHEDULE_ID))
+    @OrderColumn(name = SchemaColumnConstantName.C_ORDER_INDEX)
+    @Builder.Default
+    private List<ScheduleAssignmentAuditEntry> assignmentAudit = new ArrayList<>();
 }
