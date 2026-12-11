@@ -345,7 +345,7 @@ public class ScheduleService extends CodeAssignableTenantService<Long, Schedule,
                 throw importDivergence(schedule, jobId,
                         "Plan Core assigned an employee without an active contract.");
             }
-            toImport.add(ScheduleAssignment.builder().schedule(schedule).employee(employee)
+            toImport.add(ScheduleAssignment.builder().tenant(tenant).schedule(schedule).employee(employee)
                     .position(requirement.getPosition()).shiftTemplate(requirement.getShiftTemplate())
                     .workDate(workDate).startAt(assignment.start()).endAt(assignment.end())
                     .sourceJobId(jobId).sourceTaskId(assignment.taskId()).locked(false).build());

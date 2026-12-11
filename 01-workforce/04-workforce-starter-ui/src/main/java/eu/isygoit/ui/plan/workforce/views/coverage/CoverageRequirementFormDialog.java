@@ -85,6 +85,18 @@ final class CoverageRequirementFormDialog extends AbstractEditionDialog {
         skillLevel.setValue(1);
         skillLevel.addValueChangeListener(event -> updateAssessment());
         active.setLabel(I18n.t("coverage.field.active"));
+        site.setTooltipText(I18n.t("coverage.tooltip.site"));
+        position.setTooltipText(I18n.t("coverage.tooltip.position"));
+        shift.setTooltipText(I18n.t("coverage.tooltip.shift"));
+        dayType.setTooltipText(I18n.t("coverage.tooltip.dayType"));
+        startDate.setTooltipText(I18n.t("coverage.tooltip.startDate"));
+        endDate.setTooltipText(I18n.t("coverage.tooltip.endDate"));
+        minimum.setTooltipText(I18n.t("coverage.tooltip.minimum"));
+        target.setTooltipText(I18n.t("coverage.tooltip.target"));
+        maximum.setTooltipText(I18n.t("coverage.tooltip.maximum"));
+        skills.setTooltipText(I18n.t("coverage.tooltip.skills"));
+        skillLevel.setTooltipText(I18n.t("coverage.tooltip.skillLevel"));
+        active.setTooltipText(I18n.t("coverage.tooltip.active"));
         assessmentMessage.getElement().getThemeList().add("badge");
         site.addValueChangeListener(event -> filterReferences());
         position.addValueChangeListener(event -> updateAssessment());
