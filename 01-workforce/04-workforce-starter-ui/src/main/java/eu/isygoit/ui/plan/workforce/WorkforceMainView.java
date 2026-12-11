@@ -41,8 +41,8 @@ public class WorkforceMainView extends ManagementVerticalView implements HasDyna
                 I18n.t("plan.workforce.dashboard.quick.actions"),
                 List.of(new DashboardShortcutsBar.Shortcut(
                         VaadinIcon.USER,
-                        I18n.t("plan.workforce.nav.students"),
-                        () -> UI.getCurrent().navigate("workforce/students"))));
+                        I18n.t("plan.workforce.nav.employees"),
+                        () -> UI.getCurrent().navigate("workforce/employees"))));
     }
 
     @Override

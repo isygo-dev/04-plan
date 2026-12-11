@@ -36,7 +36,17 @@ public interface SchemaTableConstantName extends ComSchemaTableConstantName {
     String T_SCHOOL_YEAR = "T_SCHOOL_YEAR";
     String T_SCHOOL_LEVEL = "T_SCHOOL_LEVEL";
     String T_SCHOOL_CLASS = "T_SCHOOL_CLASS";
-    String T_STUDENT = "T_STUDENT";
+    String T_SITE = "T_SITE";
+    String T_POSITION = "T_POSITION";
+    String T_POSITION_SKILL = "T_POSITION_SKILL";
+    String T_SKILL = "T_SKILL";
+    String T_QUALIFICATION = "T_QUALIFICATION";
+    String T_TEAM = "T_TEAM";
+    String T_TEAM_MEMBER = "T_TEAM_MEMBER";
+    String T_EMPLOYEE = "T_EMPLOYEE";
+    String T_WORKFORCE_RULE_SET = "T_WORKFORCE_RULE_SET";
+    String T_WORKFORCE_RULE = "T_WORKFORCE_RULE";
+    String T_EMPLOYEE_CONTRACT = "T_EMPLOYEE_CONTRACT";
     String T_TEACHER = "T_TEACHER";
     String T_STAFF = "T_STAFF";
     String T_SUBJECT = "T_SUBJECT";
@@ -57,7 +67,7 @@ public interface SchemaTableConstantName extends ComSchemaTableConstantName {
     String T_SCHOOL_CALENDAR_EXCEPTION = "T_SCHOOL_CALENDAR_EXCEPTION";
     String T_TEACHING_GROUP = "T_TEACHING_GROUP";
     String T_TEACHING_GROUP_CLASSES = "T_TEACHING_GROUP_CLASSES";
-    String T_TEACHING_GROUP_STUDENTS = "T_TEACHING_GROUP_STUDENTS";
+    String T_TEACHING_GROUP_EMPLOYEES = "T_TEACHING_GROUP_EMPLOYEES";
     String T_TEACHING_REQUIREMENT = "T_TEACHING_REQUIREMENT";
     String T_TEACHING_REQUIREMENT_EQUIPMENT = "T_TEACHING_REQUIREMENT_EQUIPMENT";
     String T_TEACHING_REQUIREMENT_TEACHERS = "T_TEACHING_REQUIREMENT_TEACHERS";
@@ -88,12 +98,12 @@ public interface SchemaTableConstantName extends ComSchemaTableConstantName {
     String T_REGULATION = "T_REGULATION";
     String T_SETTINGS = "T_SETTINGS";
     String T_CALENDAR_EVENT = "T_CALENDAR_EVENT";
-    String T_STUDENT_ATTENDANCE = "T_STUDENT_ATTENDANCE";
-    String T_STUDENT_HEALTH_EVENT = "T_STUDENT_HEALTH_EVENT";
+    String T_EMPLOYEE_ATTENDANCE = "T_EMPLOYEE_ATTENDANCE";
+    String T_EMPLOYEE_HEALTH_EVENT = "T_EMPLOYEE_HEALTH_EVENT";
     String T_ATTENDANCE_FOLLOW_UP_POLICY = "T_ATTENDANCE_FOLLOW_UP_POLICY";
     String T_WELLBEING_FOLLOW_UP = "T_WELLBEING_FOLLOW_UP";
     String T_WELLBEING_FOLLOW_UP_ACTION = "T_WELLBEING_FOLLOW_UP_ACTION";
-    String T_STUDENT_TRANSPORT_ASSIGNMENT = "T_STUDENT_TRANSPORT_ASSIGNMENT";
+    String T_EMPLOYEE_TRANSPORT_ASSIGNMENT = "T_EMPLOYEE_TRANSPORT_ASSIGNMENT";
     String T_CANTEEN_MENU = "T_CANTEEN_MENU";
     String T_CANTEEN_RESERVATION = "T_CANTEEN_RESERVATION";
     String T_CANTEEN_BILLING_ENTRY = "T_CANTEEN_BILLING_ENTRY";
@@ -167,19 +177,22 @@ public interface SchemaTableConstantName extends ComSchemaTableConstantName {
     String T_TEACHER_TEACHING_LEVELS = "T_TEACHER_TEACHING_LEVELS";
 
     /* ================================================================
-     * Student family
+     * Employee family
      * ================================================================ */
-    String T_STUDENT_FILE = "T_STUDENT_FILE";
-    String T_STUDENT_FILE_TAGS = "T_STUDENT_FILE_TAGS";
-    String T_STUDENT_LINKED_FILE = "T_STUDENT_LINKED_FILE";
+    String T_EMPLOYEE_FILE = "T_EMPLOYEE_FILE";
+    String T_EMPLOYEE_FILE_TAGS = "T_EMPLOYEE_FILE_TAGS";
+    String T_EMPLOYEE_LINKED_FILE = "T_EMPLOYEE_LINKED_FILE";
+    String T_EMPLOYEE_SKILL = "T_EMPLOYEE_SKILL";
+    String T_EMPLOYEE_QUALIFICATION = "T_EMPLOYEE_QUALIFICATION";
+    String T_EMPLOYEE_PROFILE_HISTORY = "T_EMPLOYEE_PROFILE_HISTORY";
 
     /* ================================================================
-     * Student element collections & join tables
+     * Employee element collections & join tables
      * ================================================================ */
-    String T_STUDENT_LANGUAGES = "T_STUDENT_LANGUAGES";
-    String T_STUDENT_LEVELS = "T_STUDENT_LEVELS";
-    String T_STUDENT_CLASSES = "T_STUDENT_CLASSES";
-    String T_STUDENT_INCIDENTS = "T_STUDENT_INCIDENTS";
+    String T_EMPLOYEE_LANGUAGES = "T_EMPLOYEE_LANGUAGES";
+    String T_EMPLOYEE_LEVELS = "T_EMPLOYEE_LEVELS";
+    String T_EMPLOYEE_CLASSES = "T_EMPLOYEE_CLASSES";
+    String T_EMPLOYEE_INCIDENTS = "T_EMPLOYEE_INCIDENTS";
     String T_TEACHER_INCIDENTS = "T_TEACHER_INCIDENTS";
     String T_STAFF_INCIDENTS = "T_STAFF_INCIDENTS";
 
@@ -192,9 +205,9 @@ public interface SchemaTableConstantName extends ComSchemaTableConstantName {
     String T_PARENT_LINKED_FILE = "T_PARENT_LINKED_FILE";
 
     /* ================================================================
-     * Student ↔ Parent association
+     * Employee ↔ Parent association
      * ================================================================ */
-    String T_STUDENT_PARENT_LINK = "T_STUDENT_PARENT_LINK";
+    String T_EMPLOYEE_PARENT_LINK = "T_EMPLOYEE_PARENT_LINK";
     String T_CALENDAR_EVENT_LINKED_FILE = "T_CALENDAR_EVENT_LINKED_FILE";
 
     /* ================================================================
@@ -224,5 +237,16 @@ public interface SchemaTableConstantName extends ComSchemaTableConstantName {
     String T_ADMISSION_PROSPECT_STAGE_HISTORY = "T_ADMISSION_PROSPECT_STAGE_HISTORY";
     String T_ADMISSION_PROSPECT_ACTIVITY = "T_ADMISSION_PROSPECT_ACTIVITY";
     String T_ADMISSION_PROSPECT_CONSENT_EVENT = "T_ADMISSION_PROSPECT_CONSENT_EVENT";
-    String T_STUDENT_ALLERGIES = "T_STUDENT_ALLERGIES";
+    String T_EMPLOYEE_ALLERGIES = "T_EMPLOYEE_ALLERGIES";
+    String T_EMPLOYEE_AVAILABILITY = "T_EMPLOYEE_AVAILABILITY";
+    String T_EMPLOYEE_AVAILABILITY_BLOCK = "T_EMPLOYEE_AVAILABILITY_BLOCK";
+    String T_LEAVE_TYPE = "T_LEAVE_TYPE";
+    String T_LEAVE_REQUEST = "T_LEAVE_REQUEST";
+    String T_LEAVE_REQUEST_HISTORY = "T_LEAVE_REQUEST_HISTORY";
+    String T_EMPLOYEE_PREFERENCE = "T_EMPLOYEE_PREFERENCE";
+    String T_WORKFORCE_CALENDAR_ENTRY = "T_WORKFORCE_CALENDAR_ENTRY";
+    String T_WORKFORCE_SCHEDULE = "T_WORKFORCE_SCHEDULE";
+    String T_SCHEDULE_ASSIGNMENT = "T_SCHEDULE_ASSIGNMENT";
+    String T_SCHEDULE_FINDING = "T_SCHEDULE_FINDING";
+    String T_SCHEDULE_IMPORTED_JOB = "T_SCHEDULE_IMPORTED_JOB";
 }

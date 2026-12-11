@@ -1,4 +1,4 @@
-// Status-driven presentation shared by the student and enrollment screens:
+// Status-driven presentation shared by the employee and enrollment screens:
 // a coloured edge on cards (tone of the status) and the transition dialog blocks.
 
 .status-card--info {
@@ -167,8 +167,8 @@
   font-size: var(--lumo-font-size-s);
 }
 
-// Schooling of a student: one block per enrollment, payments underneath.
-.student-enrollments {
+// Schooling of a employee: one block per enrollment, payments underneath.
+.employee-enrollments {
   width: 100%;
   align-self: stretch;
   box-sizing: border-box;
@@ -177,7 +177,7 @@
   gap: var(--lumo-space-m);
 }
 
-.student-enrollments__block {
+.employee-enrollments__block {
   width: 100%;
   box-sizing: border-box;
   padding: var(--lumo-space-s);
@@ -190,7 +190,7 @@
 }
 
 // Payments of one enrollment, nested under it.
-.student-enrollments__payments {
+.employee-enrollments__payments {
   display: flex;
   flex-direction: column;
   gap: var(--lumo-space-xs);
@@ -199,7 +199,7 @@
   border-inline-start: 2px solid var(--lumo-contrast-20pct);
 }
 
-.student-enrollments__payments-title {
+.employee-enrollments__payments-title {
   font-size: var(--lumo-font-size-xs);
   font-weight: 600;
   color: var(--lumo-secondary-text-color);

@@ -25,8 +25,6 @@ import java.util.*;
 public class WorkforceMainLayout extends BaseMainLayout implements AfterNavigationObserver {
 
     private static final String DASHBOARD_ROUTE = "workforce/dashboard";
-    private static final String STUDENTS_ROUTE = "workforce/students";
-    private static final String STUDENT_RECORD_ROUTE = "workforce/student-record";
 
     /**
      * Enumerated (not String-keyed) so a locale change cannot invalidate the map.
@@ -48,10 +46,6 @@ public class WorkforceMainLayout extends BaseMainLayout implements AfterNavigati
         return WorkforceNavRegistry.ALL;
     }
 
-    private Optional<NavTarget> findByRoute(String route) {
-        return registry().stream().filter(t -> t.route().equals(route)).findFirst();
-    }
-
     /**
      * Longest registry route matching the given path (exact or prefix followed by "/").
      */
@@ -59,6 +53,12 @@ public class WorkforceMainLayout extends BaseMainLayout implements AfterNavigati
         return registry().stream()
                 .filter(t -> path.equals(t.route()) || path.startsWith(t.route() + "/"))
                 .max(java.util.Comparator.comparingInt(t -> t.route().length()));
+    }
+
+    private Optional<NavTarget> findByRoute(String route) {
+        return registry().stream()
+                .filter(target -> target.route().equals(route))
+                .findFirst();
     }
 
     // ──────────────────────────────────────────────────────────────────────
@@ -195,31 +195,10 @@ public class WorkforceMainLayout extends BaseMainLayout implements AfterNavigati
     /**
      * Builds a breadcrumb from the registry:
      * {@code Home > Section > (parents…) > current}.
-     * The student-record special case is preserved.
      */
     private List<Breadcrumbs.Item> trailFor(String path) {
         Breadcrumbs.Item home = Breadcrumbs.Item.link(
                 I18n.t("plan.workforce.nav.dashboard"), DASHBOARD_ROUTE, VaadinIcon.HOME.create());
-
-        // Special case: student-record is not in the registry (dynamic child of students)
-        boolean isStudentRecord = path.equals(STUDENT_RECORD_ROUTE)
-                || path.startsWith(STUDENT_RECORD_ROUTE + "/");
-        if (isStudentRecord) {
-            NavTarget students = findByRoute(STUDENTS_ROUTE).orElse(null);
-            if (students == null) {
-                return List.of();
-            }
-            List<Breadcrumbs.Item> trail = new ArrayList<>();
-            trail.add(home);
-            WorkforceSection.fromKey(students.sectionKey()).ifPresent(s ->
-                    s.firstRoute(registry())
-                            .ifPresentOrElse(
-                                    r -> trail.add(Breadcrumbs.Item.link(I18n.t(s.labelKey), r)),
-                                    () -> trail.add(Breadcrumbs.Item.current(I18n.t(s.labelKey)))));
-            trail.add(Breadcrumbs.Item.link(I18n.t(students.labelKey()), students.route()));
-            trail.add(Breadcrumbs.Item.current(I18n.t("record.title")));
-            return trail;
-        }
 
         if (path.equals(DASHBOARD_ROUTE)) {
             return List.of();

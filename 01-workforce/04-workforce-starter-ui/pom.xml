@@ -117,7 +117,7 @@
             <version>PLAN-1.0.261129-T0903</version>
         </dependency>
 
-        <!-- Student record PDF (AGPL, version managed by plan-root) -->
+        <!-- Employee record PDF (AGPL, version managed by plan-root) -->
         <dependency>
             <groupId>com.itextpdf</groupId>
             <artifactId>itextpdf</artifactId>

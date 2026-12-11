@@ -12,6 +12,7 @@ public interface SchemaConstantSize extends ComSchemaConstantSize {
     int DESCRIPTION = 500;
     int DESCRIPTION_LONG = 1000;
     int COLOR_CODE = 10;
+    int RULE_TYPE = 50;
     int ICON = 50;
     int GRADE = 20;
 
@@ -99,11 +100,11 @@ public interface SchemaConstantSize extends ComSchemaConstantSize {
     int LEVEL_NAME = 100;
 
     /* ================================================================
-     * Student-specific
+     * Employee-specific
      * ================================================================ */
     int BIRTH_PLACE = 100;
     int NATIONALITY = 100;
-    int STUDENT_CATEGORY = 50;
+    int EMPLOYEE_CATEGORY = 50;
     int ADMISSION_NUMBER = 50;
     int PREVIOUS_SCHOOL = 200;
     int PREVIOUS_CLASS = 50;

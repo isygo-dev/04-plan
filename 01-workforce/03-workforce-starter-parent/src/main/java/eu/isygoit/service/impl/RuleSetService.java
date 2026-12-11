@@ -1,0 +1,138 @@
+package eu.isygoit.service.impl;
+
+import eu.isygoit.annotation.InjectCodeGen;
+import eu.isygoit.com.rest.service.tenancy.CodeAssignableTenantService;
+import eu.isygoit.constants.TenantConstants;
+import eu.isygoit.enums.WorkforceRuleType;
+import eu.isygoit.exception.BadRequestException;
+import eu.isygoit.exception.ObjectNotFoundException;
+import eu.isygoit.model.AppNextCode;
+import eu.isygoit.model.RuleSet;
+import eu.isygoit.model.WorkforceRule;
+import eu.isygoit.model.schema.SchemaColumnConstantName;
+import eu.isygoit.repository.RuleSetRepository;
+import eu.isygoit.service.IRuleSetService;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.util.HashSet;
+import java.util.List;
+import java.util.Set;
+
+@Slf4j
+@Service
+@Transactional
+@InjectCodeGen(value = NextCodeService.class)
+public class RuleSetService extends CodeAssignableTenantService<Long, RuleSet, RuleSetRepository>
+        implements IRuleSetService {
+
+    private final RuleSetRepository ruleSetRepository;
+
+    public RuleSetService(RuleSetRepository ruleSetRepository) {
+        this.ruleSetRepository = ruleSetRepository;
+    }
+
+    @Override
+    public RuleSet create(String tenant, RuleSet ruleSet) {
+        validateRules(ruleSet);
+        ruleSet.setVersion(1);
+        ruleSet.setLocked(false);
+        return super.create(tenant, ruleSet);
+    }
+
+    @Override
+    public RuleSet update(String tenant, RuleSet ruleSet) {
+        if (ruleSet == null || ruleSet.getId() == null) {
+            throw new BadRequestException("A rule-set id is required for update.");
+        }
+        RuleSet current = ruleSetRepository.findByTenantIgnoreCaseAndId(tenant, ruleSet.getId())
+                .orElseThrow(() -> new ObjectNotFoundException("Rule set not found with id: " + ruleSet.getId()));
+        if (Boolean.TRUE.equals(current.getLocked())) {
+            throw new BadRequestException("This rule-set version is in use and cannot be changed.");
+        }
+        validateRules(ruleSet);
+        ruleSet.setVersion(current.getVersion());
+        ruleSet.setLocked(false);
+        return super.update(tenant, ruleSet);
+    }
+
+    private void validateRules(RuleSet ruleSet) {
+        if (ruleSet == null || ruleSet.getRules() == null || ruleSet.getRules().isEmpty()) {
+            throw new BadRequestException("A rule set must contain at least one configured rule.");
+        }
+        Set<WorkforceRuleType> seen = new HashSet<>();
+        for (WorkforceRule rule : ruleSet.getRules()) {
+            if (rule == null || rule.getType() == null || rule.getValue() == null) {
+                throw new BadRequestException("Every rule needs a supported type and a value.");
+            }
+            if (!seen.add(rule.getType())) {
+                throw new BadRequestException("A rule type may only appear once in a rule set.");
+            }
+            int value = rule.getValue();
+            int min = minimum(rule.getType());
+            int max = maximum(rule.getType());
+            if (value < min || value > max) {
+                throw new BadRequestException("Rule " + rule.getType() + " must be between " + min + " and " + max + ".");
+            }
+        }
+        Integer contractMinimum = valueFor(ruleSet, WorkforceRuleType.H09_MIN_CONTRACT_HOURS);
+        Integer contractMaximum = valueFor(ruleSet, WorkforceRuleType.H09_MAX_CONTRACT_HOURS);
+        if (contractMinimum != null && contractMaximum != null && contractMinimum > contractMaximum) {
+            throw new BadRequestException("Minimum contract hours cannot exceed maximum contract hours.");
+        }
+    }
+
+    private Integer valueFor(RuleSet ruleSet, WorkforceRuleType type) {
+        return ruleSet.getRules().stream().filter(rule -> rule.getType() == type)
+                .map(WorkforceRule::getValue).findFirst().orElse(null);
+    }
+
+    private int minimum(WorkforceRuleType type) {
+        return type == WorkforceRuleType.H09_MIN_CONTRACT_HOURS
+                || type == WorkforceRuleType.MAX_NIGHT_SHIFTS_PER_WEEK ? 0 : 1;
+    }
+
+    private int maximum(WorkforceRuleType type) {
+        return switch (type) {
+            case H05_MIN_REST_HOURS, H06_MAX_DAILY_HOURS -> 24;
+            case H08_MIN_WEEKLY_REST_HOURS -> 168;
+            case H06_MAX_WEEKLY_HOURS, H09_MIN_CONTRACT_HOURS, H09_MAX_CONTRACT_HOURS -> 168;
+            case H07_MAX_CONSECUTIVE_DAYS -> 14;
+            case MAX_NIGHT_SHIFTS_PER_WEEK -> 7;
+        };
+    }
+
+    @Override
+    public AppNextCode initCodeGenerator() {
+        return AppNextCode.builder()
+                .tenant(TenantConstants.SUPER_TENANT_NAME)
+                .entity(RuleSet.class.getSimpleName())
+                .attribute(SchemaColumnConstantName.C_CODE)
+                .prefix("RUL")
+                .valueLength(6L)
+                .codeValue(1L)
+                .increment(1)
+                .build();
+    }
+
+    @Override
+    public void delete(String tenant, Long id) {
+        RuleSet ruleSet = ruleSetRepository.findByTenantIgnoreCaseAndId(tenant, id)
+                .orElseThrow(() -> new ObjectNotFoundException("Rule set not found with id: " + id));
+        if (Boolean.TRUE.equals(ruleSet.getLocked())) {
+            throw new BadRequestException("A rule set used by a schedule cannot be deleted.");
+        }
+        if (Boolean.TRUE.equals(ruleSet.getActive())) {
+            ruleSet.setActive(false);
+            super.update(tenant, ruleSet);
+        }
+    }
+
+    @Override
+    public void deleteBatch(String tenant, List<RuleSet> ruleSets) {
+        for (RuleSet ruleSet : ruleSets) {
+            delete(tenant, ruleSet.getId());
+        }
+    }
+}

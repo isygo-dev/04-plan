@@ -33,7 +33,7 @@ public interface SchemaColumnConstantName extends ComSchemaColumnConstantName {
     String C_LIFE_DAYS = "LIFE_DAYS";
     String C_ENCRYPTOR_TYPE = "ENCRYPTOR_TYPE";
     String C_INCIDENT_ID = "INCIDENT_ID";
-    String C_STUDENT_ID = "STUDENT_ID";
+    String C_EMPLOYEE_ID = "EMPLOYEE_ID";
     String C_TEACHER_ID = "TEACHER_ID";
     String C_STAFF_ID = "STAFF_ID";
     String C_STRING_OUTPUT_TYPE = "STRING_OUTPUT_TYPE";
@@ -129,7 +129,7 @@ public interface SchemaColumnConstantName extends ComSchemaColumnConstantName {
      * Cross-domain reference columns
      * ================================================================ */
     String C_SCHOOL_LEVEL = "LEVEL ";
-    String C_STUDENT = "STUDENT ";
+    String C_EMPLOYEE = "EMPLOYEE ";
     String C_SCHOOL_CLASS = "SCHOOL_CLASS ";
     String C_TEACHING_GROUP = "TEACHING_GROUP";
     String C_TEACHING_REQUIREMENT = "TEACHING_REQUIREMENT";
@@ -183,7 +183,7 @@ public interface SchemaColumnConstantName extends ComSchemaColumnConstantName {
     String C_CYCLE = "CYCLE";
     String C_ORDER_INDEX = "ORDER_INDEX";
     String C_SECTION = "SECTION";
-    String C_MAX_STUDENTS = "MAX_STUDENTS";
+    String C_MAX_EMPLOYEES = "MAX_EMPLOYEES";
     String C_FIRST_NAME = "FIRST_NAME";
     String C_LAST_NAME = "LAST_NAME";
     String C_BIRTH_DATE = "BIRTH_DATE";
@@ -450,7 +450,7 @@ public interface SchemaColumnConstantName extends ComSchemaColumnConstantName {
     String C_ACADEMIC_DIRECTOR_NAME = "ACADEMIC_DIRECTOR_NAME";
     String C_TEACHER_COUNT = "TEACHER_COUNT";
     String C_STAFF_COUNT = "STAFF_COUNT";
-    String C_MAX_STUDENT_CAPACITY = "MAX_STUDENT_CAPACITY";
+    String C_MAX_EMPLOYEE_CAPACITY = "MAX_EMPLOYEE_CAPACITY";
     String C_OPENING_HOURS = "OPENING_HOURS";
     String C_LEGAL_NAME = "LEGAL_NAME";
     String C_DISPLAY_NAME = "DISPLAY_NAME";
@@ -471,7 +471,7 @@ public interface SchemaColumnConstantName extends ComSchemaColumnConstantName {
     String C_PRINCIPAL_PHONE = "PRINCIPAL_PHONE";
     String C_VICE_PRINCIPAL_NAME = "VICE_PRINCIPAL_NAME";
     String C_ACADEMIC_SCHOOL_LEVELS = "ACADEMIC_SCHOOL_LEVELS";
-    String C_STUDENT_COUNT = "STUDENT_COUNT";
+    String C_EMPLOYEE_COUNT = "EMPLOYEE_COUNT";
     String C_CURRENT_SCHOOL_YEAR_CODE = "CURRENT_SCHOOL_YEAR_CODE";
     String C_CURRENT_ACADEMIC_PERIOD_CODE = "CURRENT_ACADEMIC_PERIOD_CODE";
     String C_GRADING_SYSTEM = "GRADING_SYSTEM";
@@ -541,6 +541,19 @@ public interface SchemaColumnConstantName extends ComSchemaColumnConstantName {
     String C_JOB_TITLE = "JOB_TITLE";
     String C_GRADE = "GRADE";
     String C_SITE = "SITE";
+    String C_POSITION_ID = "POSITION_ID";
+    String C_SKILL_ID = "SKILL_ID";
+    String C_QUALIFICATION_ID = "QUALIFICATION_ID";
+    String C_LEVEL = "LEVEL";
+    String C_VALID_FROM = "VALID_FROM";
+    String C_VALID_TO = "VALID_TO";
+    String C_OBTAINED_DATE = "OBTAINED_DATE";
+    String C_JUSTIFICATION = "JUSTIFICATION";
+    String C_CHANGED_FIELDS = "CHANGED_FIELDS";
+    String C_TEAM_ID = "TEAM_ID";
+    String C_MANAGER_ID = "MANAGER_ID";
+    String C_REGULATED = "REGULATED";
+    String C_VALIDITY_DAYS = "VALIDITY_DAYS";
     String C_SITE_SCOPE_KEY = "SITE_SCOPE_KEY";
     String C_MANAGER = "MANAGER ";
 
@@ -552,6 +565,30 @@ public interface SchemaColumnConstantName extends ComSchemaColumnConstantName {
     String C_PROBATION_END_DATE = "PROBATION_END_DATE";
     String C_FTE = "FTE";
     String C_WORK_SCHEDULE = "WORK_SCHEDULE";
+    String C_RULE_TYPE = "RULE_TYPE";
+    String C_RULE_VALUE = "RULE_VALUE";
+    String C_RULE_SET_ID = "RULE_SET_ID";
+    String C_SCHEDULE_ID = "schedule_id";
+    String C_SHIFT_TEMPLATE_ID = "shift_template_id";
+    String C_WORK_DATE = "work_date";
+    String C_START_AT = "start_at";
+    String C_END_AT = "end_at";
+    String C_SOURCE_TASK_ID = "source_task_id";
+    String C_PLAN_JOB_STATUS = "plan_job_status";
+    String C_GENERATION_ATTEMPT = "generation_attempt";
+    String C_MAX_TIME_SECONDS = "max_time_seconds";
+    String C_SEED = "seed";
+    String C_FINDING_CODE = "finding_code";
+    String C_FINDING_MESSAGE = "finding_message";
+    String C_OBJECT_TYPE = "object_type";
+    String C_OBJECT_ID = "object_id";
+    String C_ENGINE = "engine";
+    String C_RULE_SET_VERSION = "RULE_SET_VERSION";
+    String C_INDICATIVE = "INDICATIVE";
+    String C_LOCKED = "LOCKED";
+    String C_MIN_HOURS = "MIN_HOURS";
+    String C_MAX_HOURS = "MAX_HOURS";
+    String C_HOURLY_RATE = "HOURLY_RATE";
 
     /* ================================================================
      * Staff — teaching profile
@@ -573,19 +610,19 @@ public interface SchemaColumnConstantName extends ComSchemaColumnConstantName {
     String STAFF = "STAFF";
 
     /* ================================================================
-     * Student — identity
+     * Employee — identity
      * ================================================================ */
     String C_BIRTH_PLACE = "BIRTH_PLACE";
     String C_NATIONALITY = "NATIONALITY";
 
     /* ================================================================
-     * Student — academic record
+     * Employee — academic record
      * ================================================================ */
-    String C_STUDENT_CATEGORY = "STUDENT_CATEGORY";
+    String C_EMPLOYEE_CATEGORY = "EMPLOYEE_CATEGORY";
     String C_ADMISSION_NUMBER = "ADMISSION_NUMBER";
 
     /* ================================================================
-     * Student — learning profile
+     * Employee — learning profile
      * ================================================================ */
     String C_HAS_SPECIAL_NEEDS = "HAS_SPECIAL_NEEDS";
     String C_SPECIAL_NEEDS_DESCRIPTION = "SPECIAL_NEEDS_DESCRIPTION";
@@ -593,7 +630,7 @@ public interface SchemaColumnConstantName extends ComSchemaColumnConstantName {
     String C_SCHOLARSHIP_REFERENCE = "SCHOLARSHIP_REFERENCE";
 
     /* ================================================================
-     * Student — medical
+     * Employee — medical
      * ================================================================ */
     String C_BLOOD_TYPE = "BLOOD_TYPE";
     String C_ALLERGIES = "ALLERGIES";
@@ -621,7 +658,7 @@ public interface SchemaColumnConstantName extends ComSchemaColumnConstantName {
     String C_PARENT_CODE = "PARENT_CODE";
 
     /* ================================================================
-     * StudentParentLink — references, situation, and responsibility selections
+     * EmployeeParentLink — references, situation, and responsibility selections
      * ================================================================ */
     String C_FATHER = "FATHER ";
     String C_MOTHER = "MOTHER ";
@@ -636,7 +673,7 @@ public interface SchemaColumnConstantName extends ComSchemaColumnConstantName {
     String C_CANCELLATION_REASON = "CANCELLATION_REASON";
     String C_VIDEO_CONFERENCE_URL = "VIDEO_CONFERENCE_URL";
     String C_CALENDAR_EVENT = "CALENDAR_EVENT";
-    String C_STUDENT_CODE = "STUDENT_CODE";
+    String C_EMPLOYEE_CODE = "EMPLOYEE_CODE";
     String C_SCHOOL_CLASS_CODE = "SCHOOL_CLASS_CODE";
     String C_ATTENDANCE_DATE = "ATTENDANCE_DATE";
     String C_ATTENDANCE_STATUS = "ATTENDANCE_STATUS";
@@ -729,7 +766,7 @@ public interface SchemaColumnConstantName extends ComSchemaColumnConstantName {
     String C_NEXT_FOLLOW_UP_DATE = "NEXT_FOLLOW_UP_DATE";
     String C_LOST_REASON = "LOST_REASON";
     String C_LOST_DATE = "LOST_DATE";
-    String C_CONVERTED_STUDENT_ID = "CONVERTED_STUDENT_ID";
+    String C_CONVERTED_EMPLOYEE_ID = "CONVERTED_EMPLOYEE_ID";
     String C_CONVERSION_DATE = "CONVERSION_DATE";
     String C_CONVERTED_ENROLLMENT = "CONVERTED_ENROLLMENT";
     String C_ACTIVITY_TYPE = "ACTIVITY_TYPE";

@@ -1,0 +1,102 @@
+package eu.isygoit.ui.plan.workforce.views.shifts;
+
+import com.vaadin.flow.component.Component;
+import com.vaadin.flow.component.button.Button;
+import com.vaadin.flow.component.grid.Grid;
+import com.vaadin.flow.component.icon.VaadinIcon;
+import com.vaadin.flow.router.Route;
+import com.vaadin.flow.spring.annotation.RouteScope;
+import com.vaadin.flow.spring.annotation.SpringComponent;
+import eu.isygoit.dto.common.PaginatedResponseDto;
+import eu.isygoit.dto.data.ShiftTemplateDto;
+import eu.isygoit.dto.data.SiteDto;
+import eu.isygoit.i18n.I18n;
+import eu.isygoit.plan.feign.workforce.ShiftTemplateFeignService;
+import eu.isygoit.plan.feign.workforce.SiteFeignService;
+import eu.isygoit.ui.common.view.AbstractPaginatedView;
+import eu.isygoit.ui.plan.workforce.layout.WorkforceMainLayout;
+import eu.isygoit.ui.plan.workforce.views.common.WorkforceEntityCard;
+import eu.isygoit.ui.plan.workforce.views.common.WorkforceGridColumns;
+import jakarta.annotation.security.PermitAll;
+import org.springframework.beans.factory.annotation.Autowired;
+
+import java.util.List;
+import java.util.Locale;
+
+@SpringComponent
+@RouteScope
+@Route(value = "workforce/shift-templates", layout = WorkforceMainLayout.class)
+@PermitAll
+public class ShiftTemplateView extends AbstractPaginatedView<ShiftTemplateDto> {
+    private final ShiftTemplateFeignService service;
+    private final SiteFeignService sites;
+
+    @Autowired
+    public ShiftTemplateView(ShiftTemplateFeignService service, SiteFeignService sites) {
+        this.service = service;
+        this.sites = sites;
+        initPaginatedView();
+    }
+
+    @Override
+    protected PaginatedResponseDto<ShiftTemplateDto> fetchPage(int page, int size) {
+        var response = service.findAll(page, size);
+        return response == null ? null : response.getBody();
+    }
+
+    @Override
+    protected Component renderItem(ShiftTemplateDto shift) {
+        return new WorkforceEntityCard<>(this, shift, item -> null, ShiftTemplateDto::getName,
+                item -> List.of(
+                        WorkforceEntityCard.detail(item.getSite() == null ? null : item.getSite().getName()),
+                        WorkforceEntityCard.detail(I18n.t("shiftTemplate.card.hours",
+                                String.valueOf(item.getStartTime()), String.valueOf(item.getEndTime()))),
+                        WorkforceEntityCard.detail(I18n.t("shiftTemplate.card.netDuration",
+                                String.valueOf(item.getNetDurationMinutes())))),
+                item -> List.of(new Button(I18n.t("shiftTemplate.action.edit"), VaadinIcon.EDIT.create(),
+                        event -> openUpdateDialog(item))));
+    }
+
+    @Override
+    protected boolean configureGrid(Grid<ShiftTemplateDto> grid) {
+        grid.addColumn(ShiftTemplateDto::getName).setHeader(I18n.t("shiftTemplate.field.name")).setAutoWidth(true);
+        grid.addColumn(shift -> shift.getSite() == null ? "" : shift.getSite().getName())
+                .setHeader(I18n.t("shiftTemplate.field.site")).setAutoWidth(true);
+        grid.addColumn(shift -> I18n.t("shiftTemplate.category." + shift.getCategory().name().toLowerCase(Locale.ROOT)))
+                .setHeader(I18n.t("shiftTemplate.field.category")).setAutoWidth(true);
+        grid.addColumn(shift -> shift.getStartTime() + " – " + shift.getEndTime())
+                .setHeader(I18n.t("shiftTemplate.field.hours")).setAutoWidth(true);
+        grid.addColumn(ShiftTemplateDto::getNetDurationMinutes)
+                .setHeader(I18n.t("shiftTemplate.field.netDuration")).setAutoWidth(true);
+        WorkforceGridColumns.activeColumn(grid, I18n.t("shiftTemplate.field.active"), ShiftTemplateDto::getActive);
+        WorkforceGridColumns.actionsColumn(grid, List.of(WorkforceGridColumns.RowAction.<ShiftTemplateDto>of(
+                VaadinIcon.EDIT, I18n.t("shiftTemplate.action.edit"), this::openUpdateDialog)));
+        return true;
+    }
+
+    @Override
+    protected boolean matchesSearch(ShiftTemplateDto shift, String search) {
+        String query = search == null ? "" : search.toLowerCase(Locale.ROOT);
+        return query.isBlank() || shift.getName().toLowerCase(Locale.ROOT).contains(query)
+                || (shift.getSite() != null && shift.getSite().getName().toLowerCase(Locale.ROOT).contains(query));
+    }
+
+    @Override
+    protected void openCreateDialog() {
+        new ShiftTemplateFormDialog(this, service, sites, null, this::refresh).open();
+    }
+
+    public void openUpdateDialog(ShiftTemplateDto shift) {
+        new ShiftTemplateFormDialog(this, service, sites, shift, this::refresh).open();
+    }
+
+    @Override protected String getTitleKey() { return "shiftTemplate.view.title"; }
+    @Override protected String getSubtitleKey() { return "shiftTemplate.view.subtitle"; }
+    @Override protected String getCreateButtonKey() { return "shiftTemplate.view.create"; }
+    @Override protected String getSearchPlaceholderKey() { return "shiftTemplate.view.search"; }
+    @Override protected String getEmptyTitleKey() { return "shiftTemplate.view.empty.title"; }
+    @Override protected String getEmptyDescriptionKey() { return "shiftTemplate.view.empty.description"; }
+    @Override protected VaadinIcon getEmptyIcon() { return VaadinIcon.CLOCK; }
+    @Override protected String getLoadErrorKey() { return "shiftTemplate.view.load.error"; }
+    @Override public String getPageTitle() { return I18n.t("shiftTemplate.view.title"); }
+}

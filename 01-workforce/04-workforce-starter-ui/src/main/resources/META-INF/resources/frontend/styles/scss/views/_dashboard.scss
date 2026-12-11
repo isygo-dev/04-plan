@@ -408,18 +408,18 @@
 
 
 // ===========================================================================
-// FULL-PAGE STUDENT LOCATION MAP
+// FULL-PAGE EMPLOYEE LOCATION MAP
 // Page header sits above the map component. Inside the component: a compact
 // single-line summary bar, then a full-height body. The map fills the
 // remaining width; the locality list sits in a fixed-width sidebar whose
 // height matches the map exactly (via flex stretch, not percentage heights).
 // ===========================================================================
-.student-location-map-view {
+.employee-location-map-view {
   height: 100%;
   min-height: 0;
 }
 
-.student-location-map-page {
+.employee-location-map-page {
   padding: $space-3 $space-4_5 $space-4_5;
   gap: $space-2_5;
   height: 100%;
@@ -494,7 +494,7 @@
 }
 
 @media (max-width: 900px) {
-  .student-location-map-page {
+  .employee-location-map-page {
     &__body {
       flex-direction: column;
       align-items: stretch;
@@ -517,7 +517,7 @@
 }
 
 @media (max-width: 640px) {
-  .student-location-map-page {
+  .employee-location-map-page {
     padding: $space-2_5 $space-3 $space-3;
   }
 }
