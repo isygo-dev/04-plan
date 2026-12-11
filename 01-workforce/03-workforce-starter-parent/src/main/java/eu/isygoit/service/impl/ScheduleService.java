@@ -1,6 +1,7 @@
 package eu.isygoit.service.impl;
 
 import eu.isygoit.annotation.InjectCodeGen;
+import eu.isygoit.annotation.InjectRepository;
 import eu.isygoit.audit.TenantContext;
 import eu.isygoit.com.rest.service.tenancy.CodeAssignableTenantService;
 import eu.isygoit.constants.TenantConstants;
@@ -41,6 +42,7 @@ import java.util.stream.Collectors;
 @Slf4j
 @Service
 @Transactional
+@InjectRepository(value = ScheduleRepository.class)
 @InjectCodeGen(value = NextCodeService.class)
 public class ScheduleService extends CodeAssignableTenantService<Long, Schedule, ScheduleRepository> {
     private static final Pattern TASK_ID = Pattern.compile("^coverage-(\\d+)-(\\d{4}-\\d{2}-\\d{2})-(\\d+)$");

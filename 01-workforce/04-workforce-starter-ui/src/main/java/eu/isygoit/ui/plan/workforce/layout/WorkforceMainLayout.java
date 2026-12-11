@@ -15,6 +15,7 @@ import eu.isygoit.i18n.I18n;
 import eu.isygoit.ui.common.component.Breadcrumbs;
 import eu.isygoit.ui.common.component.CollapsibleNavSection;
 import eu.isygoit.ui.common.component.INavRegistry.NavTarget;
+import eu.isygoit.ui.common.component.PageHeaderBanner;
 import eu.isygoit.ui.common.layout.BaseMainLayout;
 import eu.isygoit.ui.plan.workforce.nav.WorkforceNavRegistry;
 import eu.isygoit.ui.plan.workforce.nav.WorkforceSection;
@@ -149,6 +150,7 @@ public class WorkforceMainLayout extends BaseMainLayout implements AfterNavigati
         }
         contentHost.removeAll();
         contentHost.add(breadcrumbs, view);
+        PageHeaderBanner.decorate(view, PageHeaderBanner.iconFor(view, registry()));
         setContent(contentHost);
     }
 

@@ -15,6 +15,7 @@ import eu.isygoit.plan.feign.workforce.ShiftTemplateFeignService;
 import eu.isygoit.plan.feign.workforce.SiteFeignService;
 import eu.isygoit.ui.common.view.AbstractPaginatedView;
 import eu.isygoit.ui.plan.workforce.layout.WorkforceMainLayout;
+import eu.isygoit.ui.plan.workforce.views.common.WorkforceCriteriaSupport;
 import eu.isygoit.ui.plan.workforce.views.common.WorkforceEntityCard;
 import eu.isygoit.ui.plan.workforce.views.common.WorkforceGridColumns;
 import jakarta.annotation.security.PermitAll;
@@ -22,6 +23,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 
 @SpringComponent
 @RouteScope
@@ -42,6 +44,18 @@ public class ShiftTemplateView extends AbstractPaginatedView<ShiftTemplateDto> {
     protected PaginatedResponseDto<ShiftTemplateDto> fetchPage(int page, int size) {
         var response = service.findAll(page, size);
         return response == null ? null : response.getBody();
+    }
+
+    @Override
+    protected PaginatedResponseDto<? extends ShiftTemplateDto> fetchFilteredPage(
+            String criteria, int page, int size) {
+        var response = service.findAllFilteredByCriteria(criteria, page, size);
+        return response == null ? null : response.getBody();
+    }
+
+    @Override
+    protected Map<String, String> fetchCriteriaMetadata() {
+        return WorkforceCriteriaSupport.fetchMetadata(service::getAnnotatedCriteria);
     }
 
     @Override

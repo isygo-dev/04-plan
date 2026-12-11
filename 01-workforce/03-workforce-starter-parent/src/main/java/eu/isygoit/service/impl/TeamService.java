@@ -1,6 +1,7 @@
 package eu.isygoit.service.impl;
 
 import eu.isygoit.annotation.InjectCodeGen;
+import eu.isygoit.annotation.InjectRepository;
 import eu.isygoit.com.rest.service.tenancy.CodeAssignableTenantService;
 import eu.isygoit.constants.TenantConstants;
 import eu.isygoit.exception.BadRequestException;
@@ -12,6 +13,7 @@ import eu.isygoit.model.Team;
 import eu.isygoit.model.TeamMembership;
 import eu.isygoit.model.schema.SchemaColumnConstantName;
 import eu.isygoit.repository.EmployeeRepository;
+import eu.isygoit.repository.ScheduleRepository;
 import eu.isygoit.repository.SiteRepository;
 import eu.isygoit.repository.TeamRepository;
 import eu.isygoit.service.ITeamService;
@@ -27,6 +29,7 @@ import java.util.Objects;
 @Slf4j
 @Service
 @Transactional
+@InjectRepository(value = TeamRepository.class)
 @InjectCodeGen(value = NextCodeService.class)
 public class TeamService extends CodeAssignableTenantService<Long, Team, TeamRepository>
         implements ITeamService {

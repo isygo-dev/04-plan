@@ -31,7 +31,6 @@ public class RuleSetDto extends AuditableIdAssignableDto<Long> {
     @NotNull
     private Boolean indicative;
 
-    @NotNull
     private Boolean locked;
 
     @NotNull

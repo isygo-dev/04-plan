@@ -1,6 +1,7 @@
 package eu.isygoit.service.impl;
 
 import eu.isygoit.annotation.InjectCodeGen;
+import eu.isygoit.annotation.InjectRepository;
 import eu.isygoit.com.rest.service.tenancy.CodeAssignableTenantService;
 import eu.isygoit.constants.TenantConstants;
 import eu.isygoit.exception.BadRequestException;
@@ -13,6 +14,7 @@ import eu.isygoit.model.schema.SchemaColumnConstantName;
 import eu.isygoit.repository.EmployeeContractRepository;
 import eu.isygoit.repository.EmployeeRepository;
 import eu.isygoit.repository.RuleSetRepository;
+import eu.isygoit.repository.ScheduleRepository;
 import eu.isygoit.service.IEmployeeContractService;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
@@ -26,6 +28,7 @@ import java.util.Objects;
 @Slf4j
 @Service
 @Transactional
+@InjectRepository(value = EmployeeContractRepository.class)
 @InjectCodeGen(value = NextCodeService.class)
 public class EmployeeContractService extends CodeAssignableTenantService<Long, EmployeeContract, EmployeeContractRepository>
         implements IEmployeeContractService {

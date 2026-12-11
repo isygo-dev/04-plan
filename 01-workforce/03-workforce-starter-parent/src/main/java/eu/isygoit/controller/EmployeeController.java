@@ -52,7 +52,7 @@ public class EmployeeController
     public EmployeeDto afterFindById(EmployeeDto dto) {
         List<EmployeeTeamMembershipDto> memberships = new java.util.ArrayList<>();
         for (EmployeeTeamMembership membership
-                : employeeService.findTeamMemberships(TenantContext.getTenantId(), dto.getId())) {
+                : employeeService.findTeamMemberships(requestContextService().getCurrentContext().getSenderTenant(), dto.getId())) {
             memberships.add(EmployeeTeamMembershipDto.builder()
                     .teamId(membership.getTeam().getId())
                     .teamCode(membership.getTeam().getCode())

@@ -16,6 +16,7 @@ import eu.isygoit.dto.data.ScheduleAssignmentDto;
 import eu.isygoit.dto.data.SchedulePublicationNotificationDto;
 import eu.isygoit.i18n.I18n;
 import eu.isygoit.plan.feign.workforce.ScheduleFeignService;
+import eu.isygoit.ui.common.component.PageHeader;
 import eu.isygoit.ui.plan.workforce.layout.WorkforceMainLayout;
 import jakarta.annotation.security.PermitAll;
 import lombok.extern.slf4j.Slf4j;
@@ -43,6 +44,10 @@ public class MyScheduleView extends VerticalLayout {
     public MyScheduleView(ScheduleFeignService service) {
         this.service = service;
         setSizeFull();
+        setPadding(false);
+        setSpacing(false);
+        addClassName("management-view");
+        addClassName("administration-view");
         schedules.addColumn(MyScheduleDto::scheduleCode).setHeader(I18n.t("schedule.field.code"));
         schedules.addColumn(MyScheduleDto::siteName).setHeader(I18n.t("schedule.field.site"));
         schedules.addColumn(value -> value.startDate() + " – " + value.endDate())
@@ -86,9 +91,17 @@ public class MyScheduleView extends VerticalLayout {
         });
         Anchor export = new Anchor(calendar, I18n.t("schedule.mine.export"));
         export.getElement().setAttribute("download", true);
-        add(new HorizontalLayout(new H3(I18n.t("schedule.mine.title")),
-                new Button(I18n.t("schedule.view.refresh"), event -> refresh()), export), schedules, assignments);
-        add(new H3(I18n.t("schedule.notification.title")), notifications);
+        Button refresh = new Button(I18n.t("schedule.view.refresh"), event -> refresh());
+        HorizontalLayout headerActions = new HorizontalLayout(refresh, export);
+        headerActions.setAlignItems(HorizontalLayout.Alignment.CENTER);
+        add(new PageHeader("schedule.mine.title", "schedule.mine.subtitle").withAction(headerActions));
+        VerticalLayout panel = new VerticalLayout(schedules, assignments,
+                new H3(I18n.t("schedule.notification.title")), notifications);
+        panel.setPadding(false);
+        panel.setSpacing(false);
+        panel.setWidthFull();
+        panel.addClassName("admin-panel");
+        add(panel);
         refresh();
     }
 

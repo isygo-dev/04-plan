@@ -63,7 +63,9 @@ public class ScheduleCreateDialog extends AbstractEditionDialog {
         try {
             ResponseEntity<PaginatedResponseDto<SiteDto>> response = sites.findAll(0, 500);
             PaginatedResponseDto<SiteDto> body = response == null ? null : response.getBody();
-            return body == null || body.getContent() == null ? List.of() : body.getContent();
+            return body == null || body.getContent() == null ? List.of() : body.getContent().stream()
+                    .filter(value -> Boolean.TRUE.equals(value.getActive()))
+                    .toList();
         } catch (RuntimeException exception) {
             return List.of();
         }
@@ -73,7 +75,9 @@ public class ScheduleCreateDialog extends AbstractEditionDialog {
         try {
             ResponseEntity<PaginatedResponseDto<RuleSetDto>> response = ruleSets.findAll(0, 500);
             PaginatedResponseDto<RuleSetDto> body = response == null ? null : response.getBody();
-            return body == null || body.getContent() == null ? List.of() : body.getContent();
+            return body == null || body.getContent() == null ? List.of() : body.getContent().stream()
+                    .filter(value -> Boolean.TRUE.equals(value.getActive()))
+                    .toList();
         } catch (RuntimeException exception) {
             return List.of();
         }

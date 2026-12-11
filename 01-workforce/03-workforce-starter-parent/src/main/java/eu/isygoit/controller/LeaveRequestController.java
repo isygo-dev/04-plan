@@ -24,6 +24,6 @@ public class LeaveRequestController extends MappedCrudTenantController<Long, Lea
     public ResponseEntity<LeaveRequestDto> transition(@PathVariable Long id, @RequestParam LeaveRequestStatus status,
                                                        @RequestParam(required = false) String comment) {
         return ResponseEntity.ok(leaveRequestMapper.entityToDto(
-                leaveRequestService.transition(eu.isygoit.audit.TenantContext.getTenantId(), id, status, comment)));
+                leaveRequestService.transition(requestContextService().getCurrentContext().getSenderTenant(), id, status, comment)));
     }
 }

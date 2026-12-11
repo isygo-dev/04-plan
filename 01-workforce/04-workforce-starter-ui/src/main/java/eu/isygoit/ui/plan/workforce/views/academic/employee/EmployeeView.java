@@ -7,7 +7,6 @@ import com.vaadin.flow.router.Route;
 import com.vaadin.flow.spring.annotation.RouteScope;
 import com.vaadin.flow.spring.annotation.SpringComponent;
 import eu.isygoit.api.EmployeeFacadeServiceApi;
-import eu.isygoit.dto.common.CriteriaFieldDto;
 import eu.isygoit.dto.common.PaginatedResponseDto;
 import eu.isygoit.dto.data.EmployeeDto;
 import eu.isygoit.dto.data.EmployeeMinDto;
@@ -22,13 +21,13 @@ import eu.isygoit.ui.common.filters.FilterBar;
 import eu.isygoit.ui.common.view.AbstractPaginatedView;
 import eu.isygoit.ui.plan.workforce.layout.WorkforceMainLayout;
 import eu.isygoit.ui.plan.workforce.views.academic.employee.dialog.*;
+import eu.isygoit.ui.plan.workforce.views.common.WorkforceCriteriaSupport;
 import eu.isygoit.ui.plan.workforce.views.common.WorkforceEnumTag;
 import eu.isygoit.ui.plan.workforce.views.common.WorkforceGridColumns;
 import jakarta.annotation.security.PermitAll;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
 
-import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
@@ -107,19 +106,7 @@ public class EmployeeView extends AbstractPaginatedView<EmployeeMinDto> {
      */
     @Override
     protected Map<String, String> fetchCriteriaMetadata() {
-        try {
-            var response = service.getAnnotatedCriteria();
-            if (response != null && response.getBody() != null) {
-                LinkedHashMap<String, String> ordered = new LinkedHashMap<>(response.getBody().size());
-                for (CriteriaFieldDto field : response.getBody()) {
-                    ordered.put(field.name(), field.type());
-                }
-                return ordered;
-            }
-        } catch (Exception e) {
-            log.warn("Cannot load criteria metadata", e);
-        }
-        return new LinkedHashMap<>();
+        return WorkforceCriteriaSupport.fetchMetadata(service::getAnnotatedCriteria);
     }
 
     @Override

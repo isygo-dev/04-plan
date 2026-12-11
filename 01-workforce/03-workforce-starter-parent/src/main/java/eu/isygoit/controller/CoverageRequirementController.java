@@ -36,7 +36,7 @@ public class CoverageRequirementController extends MappedCrudTenantController<Lo
     @Override
     public CoverageRequirementDto assess(CoverageRequirementDto dto) {
         CoverageRequirement requirement = requirementMapper.dtoToEntity(dto);
-        var assessment = requirementService.assess(TenantContext.getTenantId(), requirement,
+        var assessment = requirementService.assess(requestContextService().getCurrentContext().getSenderTenant(), requirement,
                 dto.getStartDate());
         dto.setQualifiedEmployeeCount(assessment.qualifiedEmployeeCount());
         dto.setQualifiedEmployeeWarning(assessment.warning());
@@ -45,7 +45,7 @@ public class CoverageRequirementController extends MappedCrudTenantController<Lo
 
     @Override
     public List<CoverageRequirementDto> deriveWeek(CoverageWeekDeriveDto request) {
-        return requirementService.deriveWeek(TenantContext.getTenantId(), request).stream()
+        return requirementService.deriveWeek(requestContextService().getCurrentContext().getSenderTenant(), request).stream()
                 .map(requirementMapper::entityToDto).toList();
     }
 }

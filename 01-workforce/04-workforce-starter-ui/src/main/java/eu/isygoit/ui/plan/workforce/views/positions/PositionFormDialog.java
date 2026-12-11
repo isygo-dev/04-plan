@@ -57,6 +57,7 @@ final class PositionFormDialog extends AbstractEditionDialog {
         colorField.setLabel(I18n.t("position.field.color"));
         colorField.setPlaceholder("#336699");
         siteField.setLabel(I18n.t("position.field.site"));
+        siteField.setPlaceholder(I18n.t("workforce.site.select.placeholder"));
         siteField.setRequired(true);
         siteField.setItemLabelGenerator(site -> site.getCode() + " — " + site.getName());
         skillsField.setLabel(I18n.t("position.field.skills"));
@@ -74,8 +75,14 @@ final class PositionFormDialog extends AbstractEditionDialog {
         try {
             List<SiteDto> sites = requireContent(siteService.findAll(0, 1000), "sites");
             List<SkillDto> skills = requireContent(skillService.findAll(0, 1000), "skills");
-            siteField.setItems(sites);
+            List<SiteDto> activeSites = sites.stream()
+                    .filter(site -> Boolean.TRUE.equals(site.getActive()))
+                    .toList();
+            siteField.setItems(activeSites);
             skillsField.setItems(skills);
+            if (activeSites.isEmpty()) {
+                AppNotifications.error(I18n.t("workforce.site.none.active"));
+            }
             referencesLoaded = true;
         } catch (Exception ex) {
             log.error("Failed to load position form reference data", ex);

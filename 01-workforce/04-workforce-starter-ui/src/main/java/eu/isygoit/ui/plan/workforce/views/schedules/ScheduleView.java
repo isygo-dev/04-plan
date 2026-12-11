@@ -10,6 +10,7 @@ import com.vaadin.flow.component.textfield.TextArea;
 import com.vaadin.flow.component.textfield.TextField;
 import com.vaadin.flow.component.textfield.IntegerField;
 import com.vaadin.flow.component.button.Button;
+import com.vaadin.flow.component.button.ButtonVariant;
 import com.vaadin.flow.component.confirmdialog.ConfirmDialog;
 import com.vaadin.flow.component.grid.Grid;
 import com.vaadin.flow.component.html.Anchor;
@@ -30,6 +31,7 @@ import eu.isygoit.enums.ScheduleStatus;
 import eu.isygoit.enums.WorkforceRuleType;
 import eu.isygoit.i18n.I18n;
 import eu.isygoit.plan.feign.workforce.*;
+import eu.isygoit.ui.common.component.PageHeader;
 import eu.isygoit.ui.plan.workforce.layout.WorkforceMainLayout;
 import eu.isygoit.dto.response.ScenarioComparison;
 import jakarta.annotation.security.PermitAll;
@@ -65,12 +67,31 @@ public class ScheduleView extends VerticalLayout {
         this.ruleSets = ruleSets;
         this.employees = employees;
         setSizeFull();
-        add(new HorizontalLayout(new H3(I18n.t("schedule.view.title")),
-                new Button(I18n.t("schedule.view.create"), VaadinIcon.PLUS.create(), event -> createDialog().open()),
-                new Button(I18n.t("schedule.view.refresh"), VaadinIcon.REFRESH.create(), event -> refresh())));
+        setPadding(false);
+        setSpacing(false);
+        addClassName("management-view");
+        addClassName("administration-view");
+        addClassName("paginated-view");
+        Button create = new Button(I18n.t("schedule.view.create"), VaadinIcon.PLUS.create(),
+                event -> createDialog().open());
+        create.addThemeVariants(ButtonVariant.LUMO_PRIMARY);
+        Button refresh = new Button(I18n.t("schedule.view.refresh"), VaadinIcon.REFRESH.create(),
+                event -> refresh());
+        refresh.addThemeVariants(ButtonVariant.LUMO_TERTIARY);
+        HorizontalLayout headerActions = new HorizontalLayout(create, refresh);
+        headerActions.setAlignItems(HorizontalLayout.Alignment.CENTER);
+        add(new PageHeader("schedule.view.title", "schedule.view.subtitle").withAction(headerActions));
         configureGrid();
+        scheduleGrid.setWidthFull();
         detail.setWidthFull();
-        add(scheduleGrid, detail);
+        detail.setPadding(false);
+        detail.setSpacing(false);
+        VerticalLayout panel = new VerticalLayout(scheduleGrid, detail);
+        panel.setPadding(false);
+        panel.setSpacing(false);
+        panel.setWidthFull();
+        panel.addClassName("admin-panel");
+        add(panel);
         refresh();
     }
 

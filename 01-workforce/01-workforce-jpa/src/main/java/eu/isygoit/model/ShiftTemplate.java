@@ -1,5 +1,6 @@
 package eu.isygoit.model;
 
+import eu.isygoit.annotation.Criteria;
 import eu.isygoit.constants.TenantConstants;
 import eu.isygoit.enums.ShiftCategory;
 import eu.isygoit.model.jakarta.AuditableEntity;
@@ -34,6 +35,7 @@ public class ShiftTemplate extends AuditableEntity<Long> implements ITenantAssig
     private Site site;
 
     @Column(name = "name", nullable = false, length = 120)
+    @Criteria(1)
     private String name;
 
     @Enumerated(EnumType.STRING)
@@ -54,6 +56,7 @@ public class ShiftTemplate extends AuditableEntity<Long> implements ITenantAssig
     @Column(name = "active", nullable = false)
     @ColumnDefault("true")
     @Builder.Default
+    @Criteria(2)
     private Boolean active = true;
 
     @Transient

@@ -1,5 +1,6 @@
 package eu.isygoit.model;
 
+import eu.isygoit.annotation.Criteria;
 import eu.isygoit.constants.TenantConstants;
 import eu.isygoit.enums.CoverageDayType;
 import eu.isygoit.model.jakarta.AuditableEntity;
@@ -48,18 +49,23 @@ public class CoverageRequirement extends AuditableEntity<Long> implements ITenan
     private CoverageDayType dayType;
 
     @Column(name = "start_date")
+    @Criteria(1)
     private LocalDate startDate;
 
     @Column(name = "end_date")
+    @Criteria(2)
     private LocalDate endDate;
 
     @Column(name = "minimum_count", nullable = false)
+    @Criteria(3)
     private Integer minimum;
 
     @Column(name = "target_count", nullable = false)
+    @Criteria(4)
     private Integer target;
 
     @Column(name = "maximum_count", nullable = false)
+    @Criteria(5)
     private Integer maximum;
 
     @Builder.Default
@@ -70,5 +76,6 @@ public class CoverageRequirement extends AuditableEntity<Long> implements ITenan
     @Column(name = "active", nullable = false)
     @ColumnDefault("true")
     @Builder.Default
+    @Criteria(6)
     private Boolean active = true;
 }

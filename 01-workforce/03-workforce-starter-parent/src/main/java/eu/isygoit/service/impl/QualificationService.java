@@ -1,6 +1,7 @@
 package eu.isygoit.service.impl;
 
 import eu.isygoit.annotation.InjectCodeGen;
+import eu.isygoit.annotation.InjectRepository;
 import eu.isygoit.com.rest.service.tenancy.CodeAssignableTenantService;
 import eu.isygoit.constants.TenantConstants;
 import eu.isygoit.exception.ObjectNotFoundException;
@@ -8,6 +9,7 @@ import eu.isygoit.model.AppNextCode;
 import eu.isygoit.model.Qualification;
 import eu.isygoit.model.schema.SchemaColumnConstantName;
 import eu.isygoit.repository.QualificationRepository;
+import eu.isygoit.repository.ScheduleRepository;
 import eu.isygoit.service.IQualificationService;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
@@ -18,6 +20,7 @@ import java.util.List;
 @Slf4j
 @Service
 @Transactional
+@InjectRepository(value = QualificationRepository.class)
 @InjectCodeGen(value = NextCodeService.class)
 public class QualificationService
         extends CodeAssignableTenantService<Long, Qualification, QualificationRepository>

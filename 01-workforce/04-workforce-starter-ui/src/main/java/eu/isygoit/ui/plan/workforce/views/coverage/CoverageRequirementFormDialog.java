@@ -61,6 +61,7 @@ final class CoverageRequirementFormDialog extends AbstractEditionDialog {
 
     private FormLayout buildForm() {
         site.setLabel(I18n.t("coverage.field.site"));
+        site.setPlaceholder(I18n.t("workforce.site.select.placeholder"));
         site.setItemLabelGenerator(value -> value.getCode() + " — " + value.getName());
         position.setLabel(I18n.t("coverage.field.position"));
         shift.setLabel(I18n.t("coverage.field.shift"));
@@ -106,11 +107,17 @@ final class CoverageRequirementFormDialog extends AbstractEditionDialog {
             allPositions = requireContent(positionService.findAll(0, 1000), "positions");
             allShifts = requireContent(shiftService.findAll(0, 1000), "shift templates");
             List<SkillDto> skillItems = requireContent(skillService.findAll(0, 1000), "skills");
-            site.setItems(siteItems.stream().filter(value -> Boolean.TRUE.equals(value.getActive())).toList());
+            List<SiteDto> activeSites = siteItems.stream()
+                    .filter(value -> Boolean.TRUE.equals(value.getActive()))
+                    .toList();
+            site.setItems(activeSites);
             skills.setItems(skillItems.stream().filter(value -> Boolean.TRUE.equals(value.getActive())).toList());
             position.setItemLabelGenerator(value -> value.getCode() + " — " + value.getName());
             shift.setItemLabelGenerator(value -> value.getName() + " (" + value.getStartTime() + "–" + value.getEndTime() + ")");
             skills.setItemLabelGenerator(value -> value.getCode() + " — " + value.getName());
+            if (activeSites.isEmpty()) {
+                AppNotifications.error(I18n.t("workforce.site.none.active"));
+            }
             referencesLoaded = true;
         } catch (Exception ex) {
             log.error("Failed to load coverage requirement reference data", ex);

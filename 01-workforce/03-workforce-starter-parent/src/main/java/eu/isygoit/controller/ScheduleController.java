@@ -2,6 +2,7 @@ package eu.isygoit.controller;
 
 import eu.isygoit.api.ScheduleServiceApi;
 import eu.isygoit.audit.TenantContext;
+import eu.isygoit.com.rest.controller.impl.ControllerUtils;
 import eu.isygoit.dto.data.ScheduleAssignmentLockRequest;
 import eu.isygoit.dto.data.ScheduleAssignmentUpdateRequest;
 import eu.isygoit.dto.data.ScheduleCreateRequest;
@@ -34,7 +35,7 @@ import java.util.List;
 @Validated
 @RestController
 @RequestMapping("/api/v1/private/workforce/schedules")
-public class ScheduleController implements ScheduleServiceApi {
+public class ScheduleController extends ControllerUtils implements ScheduleServiceApi {
     private final ScheduleService schedules;
     private final SchedulePublicationService publications;
 
@@ -45,108 +46,108 @@ public class ScheduleController implements ScheduleServiceApi {
 
     @Override
     public ResponseEntity<ScheduleDto> create(ScheduleCreateRequest request) {
-        return ResponseEntity.ok(schedules.create(TenantContext.getTenantId(), request));
+        return ResponseEntity.ok(schedules.create(requestContextService().getCurrentContext().getSenderTenant(), request));
     }
 
     @Override
     public ResponseEntity<List<ScheduleDto>> list() {
-        return ResponseEntity.ok(schedules.list(TenantContext.getTenantId()));
+        return ResponseEntity.ok(schedules.list(requestContextService().getCurrentContext().getSenderTenant()));
     }
 
     @Override
     public ResponseEntity<ScheduleDto> get(Long id) {
-        return ResponseEntity.ok(schedules.get(TenantContext.getTenantId(), id));
+        return ResponseEntity.ok(schedules.get(requestContextService().getCurrentContext().getSenderTenant(), id));
     }
 
     @Override
     public ResponseEntity<ScheduleDto> updateOptions(Long id, ScheduleOptionsDto options) {
-        return ResponseEntity.ok(schedules.updateOptions(TenantContext.getTenantId(), id, options));
+        return ResponseEntity.ok(schedules.updateOptions(requestContextService().getCurrentContext().getSenderTenant(), id, options));
     }
 
     @Override
     public ResponseEntity<ScheduleDto> preflight(Long id) {
-        return ResponseEntity.ok(schedules.preflight(TenantContext.getTenantId(), id));
+        return ResponseEntity.ok(schedules.preflight(requestContextService().getCurrentContext().getSenderTenant(), id));
     }
 
     @Override
     public ResponseEntity<ScheduleDto> generate(Long id) {
-        return ResponseEntity.accepted().body(schedules.generate(TenantContext.getTenantId(), id));
+        return ResponseEntity.accepted().body(schedules.generate(requestContextService().getCurrentContext().getSenderTenant(), id));
     }
 
     @Override
     public ResponseEntity<ScheduleDto> refreshJob(Long id) {
-        return ResponseEntity.ok(schedules.refreshJob(TenantContext.getTenantId(), id));
+        return ResponseEntity.ok(schedules.refreshJob(requestContextService().getCurrentContext().getSenderTenant(), id));
     }
 
     @Override
     public ResponseEntity<ScheduleDto> stop(Long id) {
-        return ResponseEntity.accepted().body(schedules.stop(TenantContext.getTenantId(), id));
+        return ResponseEntity.accepted().body(schedules.stop(requestContextService().getCurrentContext().getSenderTenant(), id));
     }
 
     @Override
     public ResponseEntity<ScheduleDto> cancel(Long id) {
-        return ResponseEntity.ok(schedules.cancel(TenantContext.getTenantId(), id));
+        return ResponseEntity.ok(schedules.cancel(requestContextService().getCurrentContext().getSenderTenant(), id));
     }
 
     @Override
     public ResponseEntity<ScheduleDto> reoptimize(Long id, ScheduleReoptimizationRequest request) {
-        return ResponseEntity.accepted().body(schedules.reoptimize(TenantContext.getTenantId(), id, request));
+        return ResponseEntity.accepted().body(schedules.reoptimize(requestContextService().getCurrentContext().getSenderTenant(), id, request));
     }
 
     @Override
     public ResponseEntity<List<ScheduleAssignmentAuditDto>> assignmentAudit(Long id) {
-        return ResponseEntity.ok(schedules.assignmentAudit(TenantContext.getTenantId(), id));
+        return ResponseEntity.ok(schedules.assignmentAudit(requestContextService().getCurrentContext().getSenderTenant(), id));
     }
 
     @Override
     public ResponseEntity<SchedulePublicationDto> publish(Long id, SchedulePublishRequest request) {
-        return ResponseEntity.ok(publications.publish(TenantContext.getTenantId(), id, request));
+        return ResponseEntity.ok(publications.publish(requestContextService().getCurrentContext().getSenderTenant(), id, request));
     }
 
     @Override
     public ResponseEntity<List<SchedulePublicationDto>> publicationHistory(Long id) {
-        return ResponseEntity.ok(publications.history(TenantContext.getTenantId(), id));
+        return ResponseEntity.ok(publications.history(requestContextService().getCurrentContext().getSenderTenant(), id));
     }
 
     @Override
     public ResponseEntity<ScheduleDto> reopenForRevision(Long id) {
-        return ResponseEntity.ok(publications.reopenForRevision(TenantContext.getTenantId(), id));
+        return ResponseEntity.ok(publications.reopenForRevision(requestContextService().getCurrentContext().getSenderTenant(), id));
     }
 
     @Override
     public ResponseEntity<ScheduleMetricsDto> metrics(Long id) {
-        return ResponseEntity.ok(schedules.metrics(TenantContext.getTenantId(), id));
+        return ResponseEntity.ok(schedules.metrics(requestContextService().getCurrentContext().getSenderTenant(), id));
     }
 
     @Override
     public ResponseEntity<List<ScheduleQualificationAlertDto>> qualificationAlerts(Long id) {
-        return ResponseEntity.ok(schedules.qualificationAlerts(TenantContext.getTenantId(), id));
+        return ResponseEntity.ok(schedules.qualificationAlerts(requestContextService().getCurrentContext().getSenderTenant(), id));
     }
 
     @Override
     public ResponseEntity<ScheduleScenarioDto> createScenario(Long id, ScheduleScenarioRequest request) {
-        return ResponseEntity.accepted().body(schedules.createScenario(TenantContext.getTenantId(), id, request));
+        return ResponseEntity.accepted().body(schedules.createScenario(requestContextService().getCurrentContext().getSenderTenant(), id, request));
     }
 
     @Override
     public ResponseEntity<ScenarioComparison> compareScenarios(Long id, Long leftJobId, Long rightJobId) {
         return ResponseEntity.ok(schedules.compareScenarios(
-                TenantContext.getTenantId(), id, leftJobId, rightJobId));
+                requestContextService().getCurrentContext().getSenderTenant(), id, leftJobId, rightJobId));
     }
 
     @Override
     public ResponseEntity<ScheduleExplanationDto> explainJob(Long id) {
-        return ResponseEntity.ok(schedules.explainJob(TenantContext.getTenantId(), id));
+        return ResponseEntity.ok(schedules.explainJob(requestContextService().getCurrentContext().getSenderTenant(), id));
     }
 
     @Override
     public ResponseEntity<List<MyScheduleDto>> mySchedules() {
-        return ResponseEntity.ok(schedules.myPublishedSchedules(TenantContext.getTenantId(), authenticatedUsername()));
+        return ResponseEntity.ok(schedules.myPublishedSchedules(requestContextService().getCurrentContext().getSenderTenant(), authenticatedUsername()));
     }
 
     @Override
     public ResponseEntity<byte[]> exportMyCalendar() {
-        byte[] content = schedules.myCalendar(TenantContext.getTenantId(), authenticatedUsername())
+        byte[] content = schedules.myCalendar(requestContextService().getCurrentContext().getSenderTenant(), authenticatedUsername())
                 .getBytes(java.nio.charset.StandardCharsets.UTF_8);
         return ResponseEntity.ok()
                 .contentType(MediaType.parseMediaType("text/calendar; charset=UTF-8"))
@@ -157,12 +158,12 @@ public class ScheduleController implements ScheduleServiceApi {
     @Override
     public ResponseEntity<List<SchedulePublicationNotificationDto>> myNotifications() {
         return ResponseEntity.ok(publications.myNotifications(
-                TenantContext.getTenantId(), authenticatedUsername()));
+                requestContextService().getCurrentContext().getSenderTenant(), authenticatedUsername()));
     }
 
     @Override
     public ResponseEntity<Void> markMyNotificationRead(Long notificationId) {
-        publications.markMyNotificationRead(TenantContext.getTenantId(),
+        publications.markMyNotificationRead(requestContextService().getCurrentContext().getSenderTenant(),
                 authenticatedUsername(), notificationId);
         return ResponseEntity.noContent().build();
     }
@@ -177,36 +178,36 @@ public class ScheduleController implements ScheduleServiceApi {
 
     @Override
     public ResponseEntity<ScheduleDto> importResult(Long id) {
-        return ResponseEntity.ok(schedules.importResult(TenantContext.getTenantId(), id));
+        return ResponseEntity.ok(schedules.importResult(requestContextService().getCurrentContext().getSenderTenant(), id));
     }
 
     @Override
     public ResponseEntity<ScheduleDto> validate(Long id) {
-        return ResponseEntity.ok(schedules.validate(TenantContext.getTenantId(), id));
+        return ResponseEntity.ok(schedules.validate(requestContextService().getCurrentContext().getSenderTenant(), id));
     }
 
     @Override
     public ResponseEntity<ScheduleDto> updateAssignmentLock(Long id, Long assignmentId,
                                                             ScheduleAssignmentLockRequest request) {
         return ResponseEntity.ok(schedules.updateAssignmentLock(
-                TenantContext.getTenantId(), id, assignmentId, request));
+                requestContextService().getCurrentContext().getSenderTenant(), id, assignmentId, request));
     }
 
     @Override
     public ResponseEntity<ScheduleDto> swapAssignments(Long id, Long assignmentId, Long otherAssignmentId) {
         return ResponseEntity.ok(schedules.swapAssignments(
-                TenantContext.getTenantId(), id, assignmentId, otherAssignmentId));
+                requestContextService().getCurrentContext().getSenderTenant(), id, assignmentId, otherAssignmentId));
     }
 
     @Override
     public ResponseEntity<ScheduleDto> deleteAssignment(Long id, Long assignmentId) {
-        return ResponseEntity.ok(schedules.deleteAssignment(TenantContext.getTenantId(), id, assignmentId));
+        return ResponseEntity.ok(schedules.deleteAssignment(requestContextService().getCurrentContext().getSenderTenant(), id, assignmentId));
     }
 
     @Override
     public ResponseEntity<ScheduleDto> updateAssignment(Long id, Long assignmentId,
                                                         ScheduleAssignmentUpdateRequest request) {
         return ResponseEntity.ok(schedules.updateAssignment(
-                TenantContext.getTenantId(), id, assignmentId, request));
+                requestContextService().getCurrentContext().getSenderTenant(), id, assignmentId, request));
     }
 }

@@ -1,12 +1,14 @@
 package eu.isygoit.service.impl;
 
 import eu.isygoit.annotation.InjectCodeGen;
+import eu.isygoit.annotation.InjectRepository;
 import eu.isygoit.com.rest.service.tenancy.CodeAssignableTenantService;
 import eu.isygoit.constants.TenantConstants;
 import eu.isygoit.exception.ObjectNotFoundException;
 import eu.isygoit.model.AppNextCode;
 import eu.isygoit.model.Skill;
 import eu.isygoit.model.schema.SchemaColumnConstantName;
+import eu.isygoit.repository.ScheduleRepository;
 import eu.isygoit.repository.SkillRepository;
 import eu.isygoit.service.ISkillService;
 import lombok.extern.slf4j.Slf4j;
@@ -18,6 +20,7 @@ import java.util.List;
 @Slf4j
 @Service
 @Transactional
+@InjectRepository(value = SkillRepository.class)
 @InjectCodeGen(value = NextCodeService.class)
 public class SkillService extends CodeAssignableTenantService<Long, Skill, SkillRepository>
         implements ISkillService {

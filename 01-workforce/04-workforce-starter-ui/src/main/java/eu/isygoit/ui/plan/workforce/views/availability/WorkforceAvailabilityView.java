@@ -27,6 +27,7 @@ import eu.isygoit.enums.LeaveRequestStatus;
 import eu.isygoit.i18n.I18n;
 import eu.isygoit.plan.feign.workforce.*;
 import eu.isygoit.ui.common.dialog.AbstractEditionDialog;
+import eu.isygoit.ui.common.component.PageHeader;
 import eu.isygoit.ui.common.notification.AppNotifications;
 import eu.isygoit.ui.plan.workforce.layout.WorkforceMainLayout;
 import jakarta.annotation.security.PermitAll;
@@ -74,13 +75,22 @@ public class WorkforceAvailabilityView extends VerticalLayout {
         this.leaveRequests = leaveRequests; this.preferences = preferences; this.calendar = calendar;
         this.employees = employees; this.sites = sites;
         setSizeFull();
-        add(new H3(I18n.t("workforce.availability.title")));
+        setPadding(false);
+        setSpacing(false);
+        addClassName("management-view");
+        addClassName("administration-view");
+        PageHeader header = new PageHeader("workforce.availability.title", "workforce.availability.subtitle");
         Tabs tabs = new Tabs(tab("workforce.availability.tab.weekly"), tab("workforce.availability.tab.blocks"),
                 tab("workforce.availability.tab.leave-types"), tab("workforce.availability.tab.leaves"),
                 tab("workforce.availability.tab.preferences"), tab("workforce.availability.tab.calendar"));
         tabs.addSelectedChangeListener(e -> { selectedTab = tabs.getSelectedIndex(); renderTab(); });
-        add(tabs, content);
-        expand(content);
+        VerticalLayout panel = new VerticalLayout(tabs, content);
+        panel.setPadding(false);
+        panel.setSpacing(false);
+        panel.setWidthFull();
+        panel.addClassName("admin-panel");
+        add(header, panel);
+        panel.expand(content);
         configureGrids();
         renderTab();
     }

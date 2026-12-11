@@ -13,6 +13,7 @@ import eu.isygoit.i18n.I18n;
 import eu.isygoit.plan.feign.workforce.QualificationFeignService;
 import eu.isygoit.ui.common.view.AbstractPaginatedView;
 import eu.isygoit.ui.plan.workforce.layout.WorkforceMainLayout;
+import eu.isygoit.ui.plan.workforce.views.common.WorkforceCriteriaSupport;
 import eu.isygoit.ui.plan.workforce.views.common.WorkforceEntityCard;
 import eu.isygoit.ui.plan.workforce.views.common.WorkforceGridColumns;
 import jakarta.annotation.security.PermitAll;
@@ -20,6 +21,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 
 @SpringComponent
 @RouteScope
@@ -39,6 +41,18 @@ public class QualificationView extends AbstractPaginatedView<QualificationDto> {
     protected PaginatedResponseDto<QualificationDto> fetchPage(int page, int size) {
         var response = service.findAll(page, size);
         return response == null ? null : response.getBody();
+    }
+
+    @Override
+    protected PaginatedResponseDto<? extends QualificationDto> fetchFilteredPage(
+            String criteria, int page, int size) {
+        var response = service.findAllFilteredByCriteria(criteria, page, size);
+        return response == null ? null : response.getBody();
+    }
+
+    @Override
+    protected Map<String, String> fetchCriteriaMetadata() {
+        return WorkforceCriteriaSupport.fetchMetadata(service::getAnnotatedCriteria);
     }
 
     @Override
