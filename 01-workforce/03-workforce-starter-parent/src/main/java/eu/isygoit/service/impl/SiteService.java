@@ -1,6 +1,7 @@
 package eu.isygoit.service.impl;
 
 import eu.isygoit.annotation.InjectCodeGen;
+import eu.isygoit.annotation.InjectRepository;
 import eu.isygoit.com.rest.service.tenancy.CodeAssignableTenantService;
 import eu.isygoit.constants.TenantConstants;
 import eu.isygoit.exception.ObjectNotFoundException;
@@ -19,6 +20,7 @@ import java.util.List;
 @Service
 @Transactional
 @InjectCodeGen(value = NextCodeService.class)
+@InjectRepository(value = SiteRepository.class)
 public class SiteService extends CodeAssignableTenantService<Long, Site, SiteRepository>
         implements ISiteService {
 

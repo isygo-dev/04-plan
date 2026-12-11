@@ -1,6 +1,7 @@
 package eu.isygoit.service.impl;
 
 import eu.isygoit.annotation.InjectCodeGen;
+import eu.isygoit.annotation.InjectRepository;
 import eu.isygoit.com.rest.service.tenancy.CodeAssignableTenantService;
 import eu.isygoit.constants.TenantConstants;
 import eu.isygoit.exception.BadRequestException;
@@ -26,6 +27,7 @@ import java.util.Set;
 @Service
 @Transactional
 @InjectCodeGen(value = NextCodeService.class)
+@InjectRepository(value = PositionRepository.class)
 public class PositionService extends CodeAssignableTenantService<Long, Position, PositionRepository>
         implements IPositionService {
 

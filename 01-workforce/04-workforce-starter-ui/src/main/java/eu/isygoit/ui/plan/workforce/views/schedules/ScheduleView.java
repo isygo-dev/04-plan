@@ -16,6 +16,7 @@ import com.vaadin.flow.server.StreamResource;
 import com.vaadin.flow.spring.annotation.RouteScope;
 import com.vaadin.flow.spring.annotation.SpringComponent;
 import eu.isygoit.dto.data.*;
+import eu.isygoit.enums.ScheduleAssignmentOrigin;
 import eu.isygoit.enums.ScheduleFindingSeverity;
 import eu.isygoit.enums.ScheduleStatus;
 import eu.isygoit.i18n.I18n;
@@ -215,7 +216,7 @@ public class ScheduleView extends VerticalLayout {
                         assignment.firstName() + " " + assignment.lastName(), assignment.positionName(),
                         assignment.shiftName(), assignment.workDate(), assignment.startAt() + " – "
                                 + assignment.endAt(), assignment.paidMinutes(), assignment.locked(),
-                        assignment.origin()));
+                        assignmentOriginLabel(assignment.origin())));
 
         appendCsvRow(csv);
         appendCsvRow(csv, I18n.t("schedule.export.metric"), I18n.t("schedule.export.value"));
@@ -226,6 +227,11 @@ public class ScheduleView extends VerticalLayout {
         appendCsvRow(csv, I18n.t("schedule.export.plannedHours"), String.format(Locale.ROOT, "%.2f",
                 totalPaidMinutes / 60.0));
         return csv.toString();
+    }
+
+    private String assignmentOriginLabel(ScheduleAssignmentOrigin origin) {
+        return origin == null ? "" : I18n.t("schedule.assignment.origin."
+                + origin.name().toLowerCase(Locale.ROOT));
     }
 
     private void appendCsvRow(StringBuilder csv, Object... values) {

@@ -7,18 +7,14 @@ import java.util.List;
 import java.util.Optional;
 
 /**
- * Lifecycle sections of the WORKFORCE drawer.
- * OVERVIEW is intentionally absent: it is rendered as a flat {@link com.vaadin.flow.component.sidenav.SideNav},
- * not a collapsible section.
+ * Workforce areas shown as collapsible sections in the navigation drawer.
+ * The dashboard is rendered separately as a flat navigation item.
  */
 public enum WorkforceSection {
 
-    ACADEMIC("plan.workforce.section.academic", VaadinIcon.ACADEMY_CAP),
-    LIFE("plan.workforce.section.life", VaadinIcon.HEART),
-    STRATEGY("plan.workforce.section.strategy", VaadinIcon.BULLSEYE),
-    ANALYSIS("plan.workforce.section.analysis", VaadinIcon.CHART),
-    COMMUNICATION("plan.workforce.section.communication", VaadinIcon.COMMENTS),
-    SETTINGS("plan.workforce.section.settings", VaadinIcon.COG);
+    PLANNING("plan.workforce.section.planning", VaadinIcon.CALENDAR_CLOCK),
+    PEOPLE("plan.workforce.section.people", VaadinIcon.USERS),
+    SETUP("plan.workforce.section.setup", VaadinIcon.COG);
 
     public final String labelKey;
     public final VaadinIcon icon;
