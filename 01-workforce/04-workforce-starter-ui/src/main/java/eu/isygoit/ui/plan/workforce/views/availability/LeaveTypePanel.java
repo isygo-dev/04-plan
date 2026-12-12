@@ -1,6 +1,7 @@
 package eu.isygoit.ui.plan.workforce.views.availability;
 
 import com.vaadin.flow.component.Component;
+import com.vaadin.flow.component.grid.Grid;
 import com.vaadin.flow.component.icon.VaadinIcon;
 import eu.isygoit.dto.data.LeaveTypeDto;
 import eu.isygoit.i18n.I18n;
@@ -20,6 +21,19 @@ final class LeaveTypePanel extends WorkforceAvailabilityPanel<LeaveTypeDto> {
                 LeaveTypePanel::matches, createAction);
         this.editAction = editAction;
         initPaginatedView();
+    }
+
+    @Override
+    protected boolean configureGrid(Grid<LeaveTypeDto> grid) {
+        grid.addColumn(LeaveTypeDto::getCode)
+                .setHeader(I18n.t("workforce.leave.type.code")).setAutoWidth(true);
+        grid.addColumn(LeaveTypeDto::getName)
+                .setHeader(I18n.t("workforce.leave.type.name")).setAutoWidth(true).setFlexGrow(1);
+        grid.addColumn(value -> I18n.t(Boolean.TRUE.equals(value.getPaid())
+                        ? "workforce.common.yes" : "workforce.common.no"))
+                .setHeader(I18n.t("workforce.leave.type.paid")).setAutoWidth(true);
+        addCardActionsColumn(grid);
+        return true;
     }
 
     private static boolean matches(LeaveTypeDto value, String search) {

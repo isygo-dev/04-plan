@@ -1,11 +1,13 @@
 package eu.isygoit.ui.plan.workforce.views.availability;
 
 import com.vaadin.flow.component.Component;
+import com.vaadin.flow.component.grid.Grid;
 import com.vaadin.flow.component.icon.VaadinIcon;
 import eu.isygoit.dto.data.EmployeeAvailabilityDto;
 import eu.isygoit.i18n.I18n;
 import eu.isygoit.plan.feign.workforce.EmployeeAvailabilityFeignService;
 import eu.isygoit.ui.plan.workforce.views.common.WorkforceEnumTag;
+import eu.isygoit.ui.plan.workforce.views.common.WorkforceGridColumns;
 import eu.isygoit.ui.plan.workforce.views.common.WorkforceListCard;
 
 import java.util.Locale;
@@ -22,6 +24,25 @@ final class WeeklyAvailabilityPanel extends WorkforceAvailabilityPanel<EmployeeA
                 WeeklyAvailabilityPanel::matches, createAction);
         this.editAction = editAction;
         initPaginatedView();
+    }
+
+    @Override
+    protected boolean configureGrid(Grid<EmployeeAvailabilityDto> grid) {
+        grid.addColumn(value -> WorkforceAvailabilityCardSupport.employeeLabel(value.getEmployee()))
+                .setHeader(I18n.t("workforce.availability.employee")).setAutoWidth(true).setFlexGrow(1);
+        grid.addColumn(value -> WorkforceAvailabilityCardSupport.weekdayLabel(value.getDayOfWeek()))
+                .setHeader(I18n.t("workforce.availability.weekday")).setAutoWidth(true);
+        grid.addColumn(EmployeeAvailabilityDto::getStartTime)
+                .setHeader(I18n.t("workforce.availability.from")).setAutoWidth(true);
+        grid.addColumn(EmployeeAvailabilityDto::getEndTime)
+                .setHeader(I18n.t("workforce.availability.to")).setAutoWidth(true);
+        WorkforceGridColumns.tagColumn(grid, I18n.t("workforce.availability.kind"),
+                EmployeeAvailabilityDto::getKind, "workforce.availability.kind");
+        grid.addColumn(value -> I18n.t(Boolean.TRUE.equals(value.getMandatory())
+                        ? "workforce.common.yes" : "workforce.common.no"))
+                .setHeader(I18n.t("workforce.availability.mandatory")).setAutoWidth(true);
+        addCardActionsColumn(grid);
+        return true;
     }
 
     private static boolean matches(EmployeeAvailabilityDto value, String search) {

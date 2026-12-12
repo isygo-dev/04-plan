@@ -150,16 +150,26 @@ public class WorkforceAvailabilityView extends VerticalLayout {
         field.setRequired(true); return field;
     }
 
+    private ComboBox<Integer> weekdaySelector() {
+        ComboBox<Integer> field = new ComboBox<>(I18n.t("workforce.availability.weekday"));
+        field.setItems(1, 2, 3, 4, 5, 6, 7);
+        field.setItemLabelGenerator(WorkforceAvailabilityCardSupport::weekdayLabel);
+        field.setValue(1);
+        field.setRequired(true);
+        return field;
+    }
+
     private void openWeeklyForm() { openWeeklyForm(null); }
     private void openWeeklyForm(EmployeeAvailabilityDto original) {
         ComboBox<EmployeeMinDto> employee = employeeSelector();
-        IntegerField day = new IntegerField(I18n.t("workforce.availability.weekday")); day.setMin(1); day.setMax(7); day.setValue(1);
+        ComboBox<Integer> day = weekdaySelector();
         TimePicker from = new TimePicker(I18n.t("workforce.availability.from")); TimePicker to = new TimePicker(I18n.t("workforce.availability.to"));
         ComboBox<AvailabilityKind> kind = enumField("workforce.availability.kind", AvailabilityKind.class);
         com.vaadin.flow.component.checkbox.Checkbox mandatory = new com.vaadin.flow.component.checkbox.Checkbox(I18n.t("workforce.availability.mandatory"));
         if (original != null) {
             selectEmployee(employee, original.getEmployee());
-            day.setValue(original.getDayOfWeek()); from.setValue(original.getStartTime()); to.setValue(original.getEndTime());
+            if (original.getDayOfWeek() != null) day.setValue(original.getDayOfWeek());
+            from.setValue(original.getStartTime()); to.setValue(original.getEndTime());
             kind.setValue(original.getKind()); mandatory.setValue(Boolean.TRUE.equals(original.getMandatory()));
         }
         openForm(original == null ? "workforce.availability.add.weekly" : "workforce.common.edit",
@@ -216,12 +226,14 @@ public class WorkforceAvailabilityView extends VerticalLayout {
     }
     private void openPreferenceForm() { openPreferenceForm(null); }
     private void openPreferenceForm(EmployeePreferenceDto original) {
-        ComboBox<EmployeeMinDto> employee = employeeSelector(); IntegerField day = new IntegerField(I18n.t("workforce.availability.weekday"));
-        day.setMin(1); day.setMax(7); day.setValue(1); TextField shift = new TextField(I18n.t("workforce.preference.shift"));
+        ComboBox<EmployeeMinDto> employee = employeeSelector();
+        ComboBox<Integer> day = weekdaySelector();
+        TextField shift = new TextField(I18n.t("workforce.preference.shift"));
         IntegerField weight = new IntegerField(I18n.t("workforce.preference.weight")); weight.setMin(1); weight.setMax(100); weight.setValue(10);
         com.vaadin.flow.component.checkbox.Checkbox avoid = new com.vaadin.flow.component.checkbox.Checkbox(I18n.t("workforce.preference.avoid"));
         if (original != null) {
-            selectEmployee(employee, original.getEmployee()); day.setValue(original.getDayOfWeek());
+            selectEmployee(employee, original.getEmployee());
+            if (original.getDayOfWeek() != null) day.setValue(original.getDayOfWeek());
             shift.setValue(original.getShiftCode() == null ? "" : original.getShiftCode());
             weight.setValue(original.getWeight()); avoid.setValue(Boolean.TRUE.equals(original.getAvoid()));
         }

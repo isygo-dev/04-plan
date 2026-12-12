@@ -1,6 +1,7 @@
 package eu.isygoit.ui.plan.workforce.views.availability;
 
 import com.vaadin.flow.component.Component;
+import com.vaadin.flow.component.grid.Grid;
 import com.vaadin.flow.component.icon.VaadinIcon;
 import eu.isygoit.dto.data.EmployeePreferenceDto;
 import eu.isygoit.i18n.I18n;
@@ -21,6 +22,23 @@ final class EmployeePreferencePanel extends WorkforceAvailabilityPanel<EmployeeP
                 EmployeePreferencePanel::matches, createAction);
         this.editAction = editAction;
         initPaginatedView();
+    }
+
+    @Override
+    protected boolean configureGrid(Grid<EmployeePreferenceDto> grid) {
+        grid.addColumn(value -> WorkforceAvailabilityCardSupport.employeeLabel(value.getEmployee()))
+                .setHeader(I18n.t("workforce.availability.employee")).setAutoWidth(true).setFlexGrow(1);
+        grid.addColumn(value -> WorkforceAvailabilityCardSupport.weekdayLabel(value.getDayOfWeek()))
+                .setHeader(I18n.t("workforce.availability.weekday")).setAutoWidth(true);
+        grid.addColumn(EmployeePreferenceDto::getShiftCode)
+                .setHeader(I18n.t("workforce.preference.shift")).setAutoWidth(true);
+        grid.addColumn(EmployeePreferenceDto::getWeight)
+                .setHeader(I18n.t("workforce.preference.weight")).setAutoWidth(true);
+        grid.addColumn(value -> I18n.t(Boolean.TRUE.equals(value.getAvoid())
+                        ? "workforce.preference.avoid" : "workforce.common.preferred"))
+                .setHeader(I18n.t("workforce.preference.avoid")).setAutoWidth(true);
+        addCardActionsColumn(grid);
+        return true;
     }
 
     private static boolean matches(EmployeePreferenceDto value, String search) {

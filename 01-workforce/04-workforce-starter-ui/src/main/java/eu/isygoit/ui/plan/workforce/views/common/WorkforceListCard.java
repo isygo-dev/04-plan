@@ -70,6 +70,7 @@ public final class WorkforceListCard extends Div {
     public WorkforceListCard addActions(Component... actions) {
         Div actionBar = new Div();
         actionBar.addClassName("workforce-list-card__actions");
+        actionBar.addClassName("wams-card__button-bar");
         actionBar.add(actions);
         add(actionBar);
         return this;

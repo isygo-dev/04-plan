@@ -2,12 +2,14 @@ package eu.isygoit.ui.plan.workforce.views.availability;
 
 import com.vaadin.flow.component.Component;
 import com.vaadin.flow.component.button.ButtonVariant;
+import com.vaadin.flow.component.grid.Grid;
 import com.vaadin.flow.component.icon.VaadinIcon;
 import eu.isygoit.dto.data.LeaveRequestDto;
 import eu.isygoit.enums.LeaveRequestStatus;
 import eu.isygoit.i18n.I18n;
 import eu.isygoit.plan.feign.workforce.LeaveRequestFeignService;
 import eu.isygoit.ui.plan.workforce.views.common.WorkforceEnumTag;
+import eu.isygoit.ui.plan.workforce.views.common.WorkforceGridColumns;
 import eu.isygoit.ui.plan.workforce.views.common.WorkforceListCard;
 import org.springframework.util.StringUtils;
 
@@ -29,6 +31,22 @@ final class LeaveRequestPanel extends WorkforceAvailabilityPanel<LeaveRequestDto
         this.editAction = editAction;
         this.transitionAction = transitionAction;
         initPaginatedView();
+    }
+
+    @Override
+    protected boolean configureGrid(Grid<LeaveRequestDto> grid) {
+        grid.addColumn(value -> WorkforceAvailabilityCardSupport.employeeLabel(value.getEmployee()))
+                .setHeader(I18n.t("workforce.availability.employee")).setAutoWidth(true).setFlexGrow(1);
+        grid.addColumn(value -> value.getLeaveType() == null ? "" : value.getLeaveType().getName())
+                .setHeader(I18n.t("workforce.leave.type.name")).setAutoWidth(true);
+        grid.addColumn(LeaveRequestDto::getStartDate)
+                .setHeader(I18n.t("workforce.availability.from")).setAutoWidth(true);
+        grid.addColumn(LeaveRequestDto::getEndDate)
+                .setHeader(I18n.t("workforce.availability.to")).setAutoWidth(true);
+        WorkforceGridColumns.tagColumn(grid, I18n.t("workforce.leave.status"),
+                LeaveRequestDto::getStatus, "workforce.leave.status");
+        addCardActionsColumn(grid);
+        return true;
     }
 
     private static boolean matches(LeaveRequestDto value, String search) {

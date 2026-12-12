@@ -1,11 +1,13 @@
 package eu.isygoit.ui.plan.workforce.views.availability;
 
 import com.vaadin.flow.component.Component;
+import com.vaadin.flow.component.grid.Grid;
 import com.vaadin.flow.component.icon.VaadinIcon;
 import eu.isygoit.dto.data.WorkforceCalendarEntryDto;
 import eu.isygoit.i18n.I18n;
 import eu.isygoit.plan.feign.workforce.WorkforceCalendarFeignService;
 import eu.isygoit.ui.plan.workforce.views.common.WorkforceEnumTag;
+import eu.isygoit.ui.plan.workforce.views.common.WorkforceGridColumns;
 import eu.isygoit.ui.plan.workforce.views.common.WorkforceListCard;
 
 import java.util.Locale;
@@ -22,6 +24,28 @@ final class WorkforceCalendarPanel extends WorkforceAvailabilityPanel<WorkforceC
                 WorkforceCalendarPanel::matches, createAction);
         this.editAction = editAction;
         initPaginatedView();
+    }
+
+    @Override
+    protected boolean configureGrid(Grid<WorkforceCalendarEntryDto> grid) {
+        grid.addColumn(WorkforceCalendarEntryDto::getName)
+                .setHeader(I18n.t("workforce.calendar.name")).setAutoWidth(true).setFlexGrow(1);
+        grid.addColumn(value -> value.getSite() == null
+                        ? I18n.t("workforce.calendar.tenant") : value.getSite().getName())
+                .setHeader(I18n.t("workforce.calendar.site")).setAutoWidth(true);
+        WorkforceGridColumns.tagColumn(grid, I18n.t("workforce.calendar.type"),
+                WorkforceCalendarEntryDto::getType, "workforce.calendar.type");
+        grid.addColumn(WorkforceCalendarEntryDto::getStartDate)
+                .setHeader(I18n.t("workforce.availability.from")).setAutoWidth(true);
+        grid.addColumn(WorkforceCalendarEntryDto::getEndDate)
+                .setHeader(I18n.t("workforce.availability.to")).setAutoWidth(true);
+        grid.addColumn(value -> I18n.t(Boolean.TRUE.equals(value.getExcludeFromPlanning())
+                        ? "workforce.calendar.exclude" : "workforce.common.included"))
+                .setHeader(I18n.t("workforce.calendar.exclude")).setAutoWidth(true);
+        grid.addColumn(WorkforceCalendarEntryDto::getDemandMultiplier)
+                .setHeader(I18n.t("workforce.calendar.multiplier")).setAutoWidth(true);
+        addCardActionsColumn(grid);
+        return true;
     }
 
     private static boolean matches(WorkforceCalendarEntryDto value, String search) {
