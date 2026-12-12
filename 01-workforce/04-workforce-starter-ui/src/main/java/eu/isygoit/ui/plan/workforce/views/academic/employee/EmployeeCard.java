@@ -11,6 +11,7 @@ import eu.isygoit.i18n.I18n;
 import eu.isygoit.ui.common.card.ProfileCard;
 import eu.isygoit.ui.common.component.PhoneField;
 import eu.isygoit.ui.plan.workforce.views.common.WorkforceGridColumns;
+import eu.isygoit.ui.plan.workforce.views.common.WorkforceCardIcons;
 import org.springframework.core.io.Resource;
 import org.springframework.http.ResponseEntity;
 import org.springframework.util.StringUtils;
@@ -155,15 +156,21 @@ public class EmployeeCard extends ProfileCard<EmployeeView, Void, EmployeeMinDto
 
     @Override
     protected List<Button> buildActionButtons() {
-        Button detailsBtn = eu.isygoit.ui.plan.workforce.views.common.WorkforceCardIcons.eye(createDetailsButton(I18n.t("employee.card.view.tooltip"),
+        String detailsTooltip = I18n.t("workforce.card.action.view.tooltip");
+        Button detailsBtn = WorkforceCardIcons.eye(createDetailsButton(detailsTooltip,
                 () -> parentView.openDetailsDialog(profile)));
+        detailsBtn.setAriaLabel(detailsTooltip);
 
-        Button editBtn = createEditButton(I18n.t("employee.card.edit.tooltip"),
+        String editTooltip = I18n.t("workforce.card.action.edit.tooltip");
+        Button editBtn = createEditButton(editTooltip,
                 () -> parentView.openUpdateDialog(profile));
+        editBtn.setAriaLabel(editTooltip);
 
         // Entity-specific action: sits between Edit and Delete (Delete stays last).
-        Button deleteBtn = createDeleteButton(I18n.t("employee.card.delete.tooltip"),
+        String deleteTooltip = I18n.t("workforce.card.action.delete.employee.tooltip");
+        Button deleteBtn = createDeleteButton(deleteTooltip,
                 () -> parentView.deleteEmployee(profile));
+        deleteBtn.setAriaLabel(deleteTooltip);
 
         List<Button> actions = new java.util.ArrayList<>(List.of(detailsBtn, editBtn));
         actions.add(deleteBtn);

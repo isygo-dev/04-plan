@@ -197,7 +197,7 @@ Il faut néanmoins conserver les connaissances métier et les fonctionnalités q
   `02-dispatch-field`, `03-aps` et `04-maintenance-supply` en sont des copies renommées (mêmes modules, mêmes classes).
   Le gabarit contient encore un exemple métier hérité (entité `Student`, CRUD, cartes, dialogues) à remplacer.
 - **Applications de test** (`04-plan/10-starter-test`) : un service et une UI par application, plus
-  `99-plan-complete-ui` regroupant les quatre. Ports : services 50418–50421, UI 50618–50621, UI complète 50610 ;
+  `99-plan-complete-ui` regroupant les quatre. Ports : services 50418–40421, UI 50618–40621, UI complète 40610 ;
   schémas PostgreSQL `plan-<application>` ; fichiers de configuration dans `00-root/01-docker/config-files`.
 - **Build** : tous les modules compilent (`mvn -o test-compile` depuis `04-plan`). Aucun test automatisé dans les
   starters UI. Aucune logique de planification n'est encore implémentée dans les quatre applications.

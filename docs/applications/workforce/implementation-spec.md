@@ -141,7 +141,7 @@ Les poids sont groupés en **paliers** (ex. palier 0 : couverture ; palier 1 : �
 
 - **Modules (existants, à conserver)** : `workforce-jpa` (entités, repositories), `workforce-shared` (DTO, enums, API
   `*ServiceApi`), `workforce-starter-parent` (controllers, services, mappers, Feign, sécurité, Quartz/Kafka),
-  `workforce-starter-ui` (vues Vaadin). Applications de test : `workforce-service` (50418), `workforce-ui` (50618).
+  `workforce-starter-ui` (vues Vaadin). Applications de test : `workforce-service` (40418), `workforce-ui` (40618).
 - **Conventions du gabarit à respecter** : entités `AuditableEntity` avec `ITenantAssignable` / `ICodeAssignable` /
   `IStatusAssignable`, contrôleurs enveloppant chaque endpoint dans try/catch + `getBackExceptionResponse`, constantes de
   schéma (`SchemaTableConstantName`, `…ColumnConstantName`, index, FK, UC), codes générés par `AppNextCode`, annexes
