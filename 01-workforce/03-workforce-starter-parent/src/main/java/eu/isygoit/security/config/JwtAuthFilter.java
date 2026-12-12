@@ -7,6 +7,8 @@ import eu.isygoit.service.TokenServiceApi;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
 
+import java.util.List;
+
 /**
  * The type Jwt auth filter.
  */
@@ -16,5 +18,21 @@ public class JwtAuthFilter extends JwtKmsClientAuthFilter {
 
     public JwtAuthFilter(IJwtService jwtService, RequestContextService requestContextService, TokenServiceApi tokenService) {
         super(jwtService, requestContextService, tokenService);
+    }
+
+    @Override
+    public List<String> skipUriPatterns() {
+        return List.of(
+                "/",
+                "/images/leaflet/**",
+                "/images/header-bgk.png",
+                "/login/**",
+                "/VAADIN/**",
+                // PWA assets are fetched without credentials; redirecting them to login breaks installation/offline mode.
+                "/manifest.webmanifest",
+                "/sw.js",
+                "/sw-runtime-resources-precache.js",
+                "/offline.html",
+                "/icons/**");
     }
 }
