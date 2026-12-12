@@ -1,13 +1,8 @@
 package eu.isygoit.ui.plan.workforce.views.availability;
 
 import com.vaadin.flow.component.Component;
-import com.vaadin.flow.component.button.Button;
-import com.vaadin.flow.component.button.ButtonVariant;
 import com.vaadin.flow.component.combobox.ComboBox;
 import com.vaadin.flow.component.datepicker.DatePicker;
-import com.vaadin.flow.component.html.Div;
-import com.vaadin.flow.component.icon.VaadinIcon;
-import com.vaadin.flow.component.orderedlayout.HorizontalLayout;
 import com.vaadin.flow.component.orderedlayout.VerticalLayout;
 import com.vaadin.flow.component.tabs.Tab;
 import com.vaadin.flow.component.tabs.Tabs;
@@ -19,7 +14,6 @@ import com.vaadin.flow.component.datetimepicker.DateTimePicker;
 import com.vaadin.flow.router.Route;
 import com.vaadin.flow.spring.annotation.RouteScope;
 import com.vaadin.flow.spring.annotation.SpringComponent;
-import eu.isygoit.dto.common.PaginatedResponseDto;
 import eu.isygoit.dto.data.*;
 import eu.isygoit.enums.AvailabilityKind;
 import eu.isygoit.enums.CalendarEntryType;
@@ -30,26 +24,14 @@ import eu.isygoit.ui.common.dialog.AbstractEditionDialog;
 import eu.isygoit.ui.common.component.PageHeader;
 import eu.isygoit.ui.common.notification.AppNotifications;
 import eu.isygoit.ui.plan.workforce.layout.WorkforceMainLayout;
-import eu.isygoit.ui.plan.workforce.views.common.WorkforceCardActions;
-import eu.isygoit.ui.plan.workforce.views.common.WorkforceEnumTag;
-import eu.isygoit.ui.plan.workforce.views.common.WorkforceListCard;
+import eu.isygoit.ui.common.view.AbstractPaginatedView;
 import jakarta.annotation.security.PermitAll;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.http.ResponseEntity;
 import org.springframework.util.StringUtils;
 
 import java.math.BigDecimal;
-import java.time.DayOfWeek;
 import java.time.LocalDate;
-import java.time.LocalDateTime;
-import java.time.LocalTime;
-import java.time.format.TextStyle;
-import java.util.List;
-import java.util.Locale;
-import java.util.Objects;
-import java.util.function.Function;
-import java.util.function.Supplier;
 
 @Slf4j
 @SpringComponent
@@ -66,6 +48,7 @@ public class WorkforceAvailabilityView extends VerticalLayout {
     private final EmployeeFeignService employees;
     private final SiteFeignService sites;
     private final VerticalLayout content = new VerticalLayout();
+    private final AbstractPaginatedView<?>[] panels = new AbstractPaginatedView<?>[6];
     private int selectedTab;
 
     @Autowired
@@ -103,204 +86,47 @@ public class WorkforceAvailabilityView extends VerticalLayout {
     private Tab tab(String key) { return new Tab(I18n.t(key)); }
 
     private String employeeLabel(EmployeeMinDto employee) {
-        return employee == null ? "" : (StringUtils.hasText(employee.getFirstName()) ? employee.getFirstName() + " " : "")
-                + (StringUtils.hasText(employee.getLastName()) ? employee.getLastName() : "#" + employee.getId());
-    }
-
-    private String weekdayLabel(Integer day) {
-        if (day == null || day < 1 || day > 7) {
-            return "-";
-        }
-        Locale locale = I18n.getCurrentLocale();
-        return DayOfWeek.of(day).getDisplayName(TextStyle.FULL,
-                locale == null ? Locale.getDefault() : locale);
-    }
-
-    private String range(Object from, Object to) {
-        return Objects.toString(from, "-") + " – " + Objects.toString(to, "-");
+        return WorkforceAvailabilityCardSupport.employeeLabel(employee);
     }
 
     private void renderTab() {
         content.removeAll();
-        content.addClassName("workforce-availability-content");
-        Div list = WorkforceListCard.collection();
-        switch (selectedTab) {
-            case 0 -> { content.add(toolbar("workforce.availability.add.weekly", this::openWeeklyForm), list); load(availability::findAll, list, this::availabilityCard); }
-            case 1 -> { content.add(toolbar("workforce.availability.add.block", this::openBlockForm), list); load(blocks::findAll, list, this::blockCard); }
-            case 2 -> { content.add(toolbar("workforce.leave.type.add", this::openLeaveTypeForm), list); load(leaveTypes::findAll, list, this::leaveTypeCard); }
-            case 3 -> { content.add(toolbar("workforce.leave.add", () -> openLeaveForm(null)), list); load(leaveRequests::findAll, list, this::leaveCard); }
-            case 4 -> { content.add(toolbar("workforce.preference.add", this::openPreferenceForm), list); load(preferences::findAll, list, this::preferenceCard); }
-            case 5 -> { content.add(toolbar("workforce.calendar.add", this::openCalendarForm), list); load(calendar::findAll, list, this::calendarCard); }
-            default -> { }
-        }
+        content.add(panelFor(selectedTab));
+        content.expand(panels[selectedTab]);
     }
 
-    private Div toolbar(String key, Runnable action) {
-        Button create = new Button(I18n.t(key), VaadinIcon.PLUS.create(), event -> action.run());
-        create.addThemeVariants(ButtonVariant.LUMO_PRIMARY);
-        Div toolbar = new Div(create);
-        toolbar.addClassName("workforce-list-toolbar");
-        return toolbar;
+    private AbstractPaginatedView<?> panelFor(int tabIndex) {
+        if (panels[tabIndex] == null) {
+            panels[tabIndex] = switch (tabIndex) {
+                case 0 -> new WeeklyAvailabilityPanel(availability,
+                        this::openWeeklyForm, this::openWeeklyForm);
+                case 1 -> new AvailabilityBlockPanel(blocks,
+                        this::openBlockForm, this::openBlockForm);
+                case 2 -> new LeaveTypePanel(leaveTypes,
+                        this::openLeaveTypeForm, this::openLeaveTypeForm);
+                case 3 -> new LeaveRequestPanel(leaveRequests,
+                        () -> openLeaveForm(null), this::openLeaveForm, this::transition);
+                case 4 -> new EmployeePreferencePanel(preferences,
+                        this::openPreferenceForm, this::openPreferenceForm);
+                case 5 -> new WorkforceCalendarPanel(calendar,
+                        this::openCalendarForm, this::openCalendarForm);
+                default -> throw new IllegalArgumentException("Unknown workforce availability tab: " + tabIndex);
+            };
+        }
+        return panels[tabIndex];
     }
 
-    private <T> void load(PageFetcher<T> fetcher, Div list, Function<T, Component> cardFactory) {
-        try {
-            ResponseEntity<PaginatedResponseDto<T>> response = fetcher.fetch(0, 500);
-            List<T> records = response == null || response.getBody() == null || response.getBody().getContent() == null
-                    ? List.of() : response.getBody().getContent();
-            if (records.isEmpty()) {
-                list.add(WorkforceListCard.state(VaadinIcon.INFO_CIRCLE_O,
-                        I18n.t("workforce.common.empty.title"),
-                        I18n.t("workforce.common.empty.description"), false));
-                return;
-            }
-            records.stream().map(cardFactory).forEach(list::add);
-        } catch (Exception ex) {
-            log.error("Failed to load workforce availability data", ex);
-            Div state = WorkforceListCard.state(VaadinIcon.WARNING,
-                    I18n.t("workforce.availability.load.error"),
-                    I18n.t("workforce.common.error.retry"), true);
-            Button retry = new Button(I18n.t("workforce.common.retry"), VaadinIcon.REFRESH.create(),
-                    event -> renderTab());
-            retry.addThemeVariants(ButtonVariant.LUMO_TERTIARY);
-            state.add(retry);
-            list.add(state);
+    private void refreshSelectedPanel() {
+        if (panels[selectedTab] != null) {
+            panels[selectedTab].refresh();
         }
-    }
-
-    @FunctionalInterface private interface PageFetcher<T> { ResponseEntity<PaginatedResponseDto<T>> fetch(int page, int size); }
-
-    private Component availabilityCard(EmployeeAvailabilityDto value) {
-        WorkforceListCard card = new WorkforceListCard(employeeLabel(value.getEmployee()))
-                .addDetail(VaadinIcon.CALENDAR, I18n.t("workforce.availability.weekday"),
-                        weekdayLabel(value.getDayOfWeek()))
-                .addDetail(VaadinIcon.CLOCK, I18n.t("workforce.availability.hours"),
-                        range(value.getStartTime(), value.getEndTime()));
-        if (value.getKind() != null) {
-            card.addTag(WorkforceListCard.badge(I18n.t("workforce.availability.kind") + ": "
-                    + WorkforceEnumTag.label(value.getKind(), "workforce.availability.kind"),
-                    WorkforceListCard.Tone.INFO));
-        }
-        boolean mandatory = Boolean.TRUE.equals(value.getMandatory());
-        card.addTag(WorkforceListCard.badge(
-                I18n.t("workforce.availability.mandatory") + ": "
-                        + I18n.t(mandatory ? "workforce.common.yes" : "workforce.common.no"),
-                mandatory ? WorkforceListCard.Tone.INFO : WorkforceListCard.Tone.NEUTRAL));
-        return card.addActions(action("workforce.card.action.edit.tooltip", VaadinIcon.EDIT,
-                () -> openWeeklyForm(value)));
-    }
-
-    private Component blockCard(EmployeeAvailabilityBlockDto value) {
-        WorkforceListCard card = new WorkforceListCard(employeeLabel(value.getEmployee()))
-                .addDetail(VaadinIcon.CALENDAR, I18n.t("workforce.availability.from"),
-                        value.getStartsAt() == null ? null : value.getStartsAt().toString())
-                .addDetail(VaadinIcon.CALENDAR, I18n.t("workforce.availability.to"),
-                        value.getEndsAt() == null ? null : value.getEndsAt().toString());
-        if (value.getKind() != null) {
-            card.addTag(WorkforceListCard.badge(I18n.t("workforce.availability.kind") + ": "
-                    + WorkforceEnumTag.label(value.getKind(), "workforce.availability.kind"),
-                    WorkforceListCard.Tone.INFO));
-        }
-        boolean mandatory = Boolean.TRUE.equals(value.getMandatory());
-        card.addTag(WorkforceListCard.badge(
-                I18n.t("workforce.availability.mandatory") + ": "
-                        + I18n.t(mandatory ? "workforce.common.yes" : "workforce.common.no"),
-                mandatory ? WorkforceListCard.Tone.INFO : WorkforceListCard.Tone.NEUTRAL));
-        return card.addActions(action("workforce.card.action.edit.tooltip", VaadinIcon.EDIT,
-                () -> openBlockForm(value)));
-    }
-
-    private Component leaveTypeCard(LeaveTypeDto value) {
-        WorkforceListCard card = new WorkforceListCard(value.getName())
-                .addDetail(VaadinIcon.TAG, I18n.t("workforce.leave.type.code"), value.getCode());
-        boolean paid = Boolean.TRUE.equals(value.getPaid());
-        card.addTag(WorkforceListCard.badge(
-                I18n.t("workforce.leave.type.paid") + ": "
-                        + I18n.t(paid ? "workforce.common.yes" : "workforce.common.no"),
-                paid ? WorkforceListCard.Tone.SUCCESS : WorkforceListCard.Tone.NEUTRAL));
-        return card.addActions(action("workforce.card.action.edit.tooltip", VaadinIcon.EDIT,
-                () -> openLeaveTypeForm(value)));
-    }
-
-    private Component leaveCard(LeaveRequestDto value) {
-        WorkforceListCard card = new WorkforceListCard(employeeLabel(value.getEmployee()))
-                .addDetail(VaadinIcon.TAG, I18n.t("workforce.leave.type.name"),
-                        value.getLeaveType() == null ? null : value.getLeaveType().getName())
-                .addDetail(VaadinIcon.CALENDAR, I18n.t("workforce.availability.period"),
-                        range(value.getStartDate(), value.getEndDate()));
-        if (value.getStatus() != null) {
-            card.addTag(WorkforceEnumTag.of(value.getStatus(), "workforce.leave.status"));
-        }
-        if (StringUtils.hasText(value.getCode())) {
-            card.addDetail(VaadinIcon.TAG, I18n.t("workforce.leave.code"), value.getCode());
-        }
-        String history = value.getHistory() == null ? "" : value.getHistory().stream()
-                .map(item -> item.getToStatus() + " · " + item.getChangedBy() + " · " + item.getChangedAt())
-                .reduce((first, next) -> first + " | " + next).orElse("");
-        if (StringUtils.hasText(history)) {
-            card.addDetail(VaadinIcon.CLOCK, I18n.t("workforce.leave.history"), history);
-        }
-        if (value.getStatus() == LeaveRequestStatus.REQUESTED) {
-            card.addActions(action("workforce.card.action.edit.tooltip", VaadinIcon.EDIT, () -> openLeaveForm(value)),
-                    action("workforce.card.action.approve.leave.tooltip", VaadinIcon.CHECK,
-                            () -> transition(value, LeaveRequestStatus.APPROVED), ButtonVariant.LUMO_SUCCESS),
-                    action("workforce.card.action.reject.leave.tooltip", VaadinIcon.CLOSE,
-                            () -> transition(value, LeaveRequestStatus.REJECTED), ButtonVariant.LUMO_ERROR),
-                    action("workforce.card.action.cancel.leave.tooltip", VaadinIcon.CLOSE,
-                            () -> transition(value, LeaveRequestStatus.CANCELLED)));
-        }
-        return card;
-    }
-
-    private Component preferenceCard(EmployeePreferenceDto value) {
-        WorkforceListCard card = new WorkforceListCard(employeeLabel(value.getEmployee()))
-                .addDetail(VaadinIcon.CALENDAR, I18n.t("workforce.availability.weekday"),
-                        weekdayLabel(value.getDayOfWeek()))
-                .addDetail(VaadinIcon.CLOCK, I18n.t("workforce.preference.shift"), value.getShiftCode())
-                .addDetail(VaadinIcon.SLIDERS, I18n.t("workforce.preference.weight"),
-                        String.valueOf(value.getWeight()));
-        boolean avoid = Boolean.TRUE.equals(value.getAvoid());
-        card.addTag(WorkforceListCard.badge(
-                I18n.t(avoid ? "workforce.preference.avoid" : "workforce.common.preferred"),
-                avoid ? WorkforceListCard.Tone.WARNING : WorkforceListCard.Tone.SUCCESS));
-        return card.addActions(action("workforce.card.action.edit.tooltip", VaadinIcon.EDIT,
-                () -> openPreferenceForm(value)));
-    }
-
-    private Component calendarCard(WorkforceCalendarEntryDto value) {
-        WorkforceListCard card = new WorkforceListCard(value.getName())
-                .addDetail(VaadinIcon.MAP_MARKER, I18n.t("workforce.calendar.site"),
-                        value.getSite() == null ? I18n.t("workforce.calendar.tenant") : value.getSite().getName())
-                .addDetail(VaadinIcon.CALENDAR, I18n.t("workforce.availability.period"),
-                        range(value.getStartDate(), value.getEndDate()));
-        if (value.getType() != null) {
-            card.addTag(WorkforceEnumTag.of(value.getType(), "workforce.calendar.type"));
-        }
-        boolean excluded = Boolean.TRUE.equals(value.getExcludeFromPlanning());
-        card.addTag(WorkforceListCard.badge(
-                I18n.t(excluded ? "workforce.calendar.exclude" : "workforce.common.included"),
-                excluded ? WorkforceListCard.Tone.WARNING : WorkforceListCard.Tone.SUCCESS));
-        if (value.getDemandMultiplier() != null) {
-            card.addDetail(VaadinIcon.SLIDERS, I18n.t("workforce.calendar.multiplier"),
-                    value.getDemandMultiplier().stripTrailingZeros().toPlainString());
-        }
-        return card.addActions(action("workforce.card.action.edit.tooltip", VaadinIcon.EDIT,
-                () -> openCalendarForm(value)));
-    }
-
-    private Button action(String tooltipKey, VaadinIcon icon, Runnable run, ButtonVariant... variants) {
-        Button button = WorkforceCardActions.icon(icon, tooltipKey, run);
-        if (variants.length > 0) {
-            button.addThemeVariants(variants);
-        }
-        return button;
     }
 
     private void transition(LeaveRequestDto request, LeaveRequestStatus status) {
         try {
             leaveRequests.transition(request.getId(), status, null);
             AppNotifications.success(I18n.t("workforce.leave.transition.success"));
-            renderTab();
+            refreshSelectedPanel();
         } catch (Exception ex) { log.error("Leave transition failed", ex); AppNotifications.error(I18n.t("workforce.leave.transition.error")); }
     }
 
@@ -447,7 +273,7 @@ public class WorkforceAvailabilityView extends VerticalLayout {
     }
     private void save(Runnable operation) {
         operation.run();
-        renderTab();
+        refreshSelectedPanel();
     }
     private <E extends Enum<E>> ComboBox<E> enumField(String prefix, Class<E> enumType) {
         ComboBox<E> field = new ComboBox<>(I18n.t(prefix));
