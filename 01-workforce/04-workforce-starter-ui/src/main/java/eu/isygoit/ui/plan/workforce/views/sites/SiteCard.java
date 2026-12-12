@@ -2,12 +2,12 @@ package eu.isygoit.ui.plan.workforce.views.sites;
 
 import com.vaadin.flow.component.Component;
 import com.vaadin.flow.component.button.Button;
-import com.vaadin.flow.component.button.ButtonVariant;
 import com.vaadin.flow.component.html.Span;
 import com.vaadin.flow.component.icon.VaadinIcon;
 import eu.isygoit.dto.data.SiteDto;
 import eu.isygoit.i18n.I18n;
 import eu.isygoit.ui.common.card.BaseCodeAssignableCard;
+import eu.isygoit.ui.plan.workforce.views.common.WorkforceCardActions;
 import eu.isygoit.ui.plan.workforce.views.common.WorkforceCardContent;
 import org.springframework.util.StringUtils;
 
@@ -37,14 +37,12 @@ public final class SiteCard extends BaseCodeAssignableCard<SiteView, Void, SiteD
 
     @Override
     protected List<Button> buildActionButtons() {
-        Button edit = new Button(I18n.t("site.card.edit"), VaadinIcon.EDIT.create(),
-                event -> parentView.openUpdateDialog(item));
-        edit.addThemeVariants(ButtonVariant.LUMO_TERTIARY);
         boolean active = Boolean.TRUE.equals(item.getActive());
-        Button toggle = new Button(I18n.t(active ? "site.card.deactivate" : "site.card.activate"),
-                active ? VaadinIcon.POWER_OFF.create() : VaadinIcon.CHECK.create(),
-                event -> onToggleActive.accept(item));
-        toggle.addThemeVariants(ButtonVariant.LUMO_TERTIARY);
+        Button edit = WorkforceCardActions.icon(VaadinIcon.EDIT,
+                "workforce.card.action.edit.tooltip", () -> parentView.openUpdateDialog(item));
+        Button toggle = WorkforceCardActions.icon(active ? VaadinIcon.POWER_OFF : VaadinIcon.CHECK,
+                active ? "workforce.card.action.deactivate.tooltip" : "workforce.card.action.activate.tooltip",
+                () -> onToggleActive.accept(item));
         return List.of(edit, toggle);
     }
 

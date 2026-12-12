@@ -5,8 +5,8 @@ import com.vaadin.flow.component.button.Button;
 import com.vaadin.flow.component.html.Span;
 import com.vaadin.flow.component.icon.VaadinIcon;
 import eu.isygoit.dto.data.CoverageRequirementDto;
-import eu.isygoit.i18n.I18n;
 import eu.isygoit.ui.common.card.BaseCard;
+import eu.isygoit.ui.plan.workforce.views.common.WorkforceCardActions;
 import eu.isygoit.ui.plan.workforce.views.common.WorkforceCardContent;
 
 import java.util.ArrayList;
@@ -37,10 +37,10 @@ public final class CoverageRequirementCard extends BaseCard<CoverageRequirementV
 
     @Override
     protected List<Button> buildActionButtons() {
-        return List.of(new Button(I18n.t("coverage.action.edit"), VaadinIcon.EDIT.create(),
-                        event -> parentView.openUpdateDialog(item)),
-                new Button(I18n.t("coverage.action.derive"), VaadinIcon.COPY.create(),
-                        event -> onDerive.run()));
+        return List.of(WorkforceCardActions.icon(VaadinIcon.EDIT,
+                        "workforce.card.action.edit.tooltip", () -> parentView.openUpdateDialog(item)),
+                WorkforceCardActions.icon(VaadinIcon.COPY,
+                        "workforce.card.action.derive.tooltip", onDerive));
     }
 
     @Override

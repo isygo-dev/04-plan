@@ -4,8 +4,8 @@ import com.vaadin.flow.component.Component;
 import com.vaadin.flow.component.button.Button;
 import com.vaadin.flow.component.icon.VaadinIcon;
 import eu.isygoit.dto.data.SkillDto;
-import eu.isygoit.i18n.I18n;
 import eu.isygoit.ui.common.card.BaseCodeAssignableCard;
+import eu.isygoit.ui.plan.workforce.views.common.WorkforceCardActions;
 import eu.isygoit.ui.plan.workforce.views.common.WorkforceCardContent;
 
 import java.util.List;
@@ -30,8 +30,8 @@ public final class SkillCard extends BaseCodeAssignableCard<SkillView, Void, Ski
 
     @Override
     protected List<Button> buildActionButtons() {
-        return List.of(new Button(I18n.t("skill.card.edit"), VaadinIcon.EDIT.create(),
-                event -> parentView.openUpdateDialog(item)));
+        return List.of(WorkforceCardActions.icon(VaadinIcon.EDIT,
+                "workforce.card.action.edit.tooltip", () -> parentView.openUpdateDialog(item)));
     }
 
     @Override

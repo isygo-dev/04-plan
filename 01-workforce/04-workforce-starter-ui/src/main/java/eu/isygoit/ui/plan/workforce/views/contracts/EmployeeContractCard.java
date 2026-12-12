@@ -2,12 +2,12 @@ package eu.isygoit.ui.plan.workforce.views.contracts;
 
 import com.vaadin.flow.component.Component;
 import com.vaadin.flow.component.button.Button;
-import com.vaadin.flow.component.button.ButtonVariant;
 import com.vaadin.flow.component.html.Span;
 import com.vaadin.flow.component.icon.VaadinIcon;
 import eu.isygoit.dto.data.EmployeeContractDto;
 import eu.isygoit.i18n.I18n;
 import eu.isygoit.ui.common.card.BaseCodeAssignableCard;
+import eu.isygoit.ui.plan.workforce.views.common.WorkforceCardActions;
 import eu.isygoit.ui.plan.workforce.views.common.WorkforceCardContent;
 
 import java.util.List;
@@ -38,11 +38,12 @@ public final class EmployeeContractCard
 
     @Override
     protected List<Button> buildActionButtons() {
-        return List.of(action(VaadinIcon.EDIT, "contract.card.edit",
-                        () -> parentView.openUpdateDialog(item)),
-                action(Boolean.TRUE.equals(item.getActive()) ? VaadinIcon.POWER_OFF : VaadinIcon.CHECK,
-                        Boolean.TRUE.equals(item.getActive())
-                                ? "contract.card.deactivate" : "contract.card.activate",
+        boolean active = Boolean.TRUE.equals(item.getActive());
+        return List.of(WorkforceCardActions.icon(VaadinIcon.EDIT,
+                        "workforce.card.action.edit.tooltip", () -> parentView.openUpdateDialog(item)),
+                WorkforceCardActions.icon(active ? VaadinIcon.POWER_OFF : VaadinIcon.CHECK,
+                        active ? "workforce.card.action.deactivate.tooltip"
+                                : "workforce.card.action.activate.tooltip",
                         () -> onToggleActive.accept(item)));
     }
 
@@ -63,16 +64,5 @@ public final class EmployeeContractCard
     @Override
     protected String codeOf(EmployeeContractDto object) {
         return object == null ? null : object.getCode();
-    }
-
-    private Button action(VaadinIcon icon, String labelKey, Runnable handler) {
-        String label = I18n.t(labelKey);
-        Button button = new Button(icon.create());
-        button.addThemeVariants(ButtonVariant.LUMO_TERTIARY_INLINE);
-        button.addClassName("wams-action-btn");
-        button.setTooltipText(label);
-        button.setAriaLabel(label);
-        button.addClickListener(event -> handler.run());
-        return button;
     }
 }
