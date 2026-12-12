@@ -20,6 +20,7 @@ import eu.isygoit.plan.feign.workforce.ScheduleFeignService;
 import eu.isygoit.ui.common.component.PageHeader;
 import eu.isygoit.ui.common.notification.AppNotifications;
 import eu.isygoit.ui.plan.workforce.layout.WorkforceMainLayout;
+import eu.isygoit.ui.plan.workforce.views.common.WorkforceCardActions;
 import eu.isygoit.ui.plan.workforce.views.common.WorkforceListCard;
 import jakarta.annotation.security.PermitAll;
 import lombok.extern.slf4j.Slf4j;
@@ -198,9 +199,8 @@ public class MyScheduleView extends VerticalLayout {
                             ? "schedule.notification.unread" : "schedule.notification.read"),
                     unread ? WorkforceListCard.Tone.INFO : WorkforceListCard.Tone.NEUTRAL));
             if (unread) {
-                Button markRead = new Button(I18n.t("schedule.notification.markRead"),
-                        VaadinIcon.CHECK.create(), event -> markRead(item));
-                markRead.addThemeVariants(ButtonVariant.LUMO_TERTIARY_INLINE);
+                Button markRead = WorkforceCardActions.icon(VaadinIcon.CHECK,
+                        "workforce.card.action.mark.notification.read.tooltip", () -> markRead(item));
                 card.addActions(markRead);
             }
             notifications.add(card);

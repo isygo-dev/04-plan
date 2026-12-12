@@ -30,6 +30,7 @@ import eu.isygoit.ui.common.dialog.AbstractEditionDialog;
 import eu.isygoit.ui.common.component.PageHeader;
 import eu.isygoit.ui.common.notification.AppNotifications;
 import eu.isygoit.ui.plan.workforce.layout.WorkforceMainLayout;
+import eu.isygoit.ui.plan.workforce.views.common.WorkforceCardActions;
 import eu.isygoit.ui.plan.workforce.views.common.WorkforceEnumTag;
 import eu.isygoit.ui.plan.workforce.views.common.WorkforceListCard;
 import jakarta.annotation.security.PermitAll;
@@ -185,7 +186,8 @@ public class WorkforceAvailabilityView extends VerticalLayout {
                 I18n.t("workforce.availability.mandatory") + ": "
                         + I18n.t(mandatory ? "workforce.common.yes" : "workforce.common.no"),
                 mandatory ? WorkforceListCard.Tone.INFO : WorkforceListCard.Tone.NEUTRAL));
-        return card.addActions(action("workforce.common.edit", VaadinIcon.EDIT, () -> openWeeklyForm(value)));
+        return card.addActions(action("workforce.card.action.edit.tooltip", VaadinIcon.EDIT,
+                () -> openWeeklyForm(value)));
     }
 
     private Component blockCard(EmployeeAvailabilityBlockDto value) {
@@ -204,7 +206,8 @@ public class WorkforceAvailabilityView extends VerticalLayout {
                 I18n.t("workforce.availability.mandatory") + ": "
                         + I18n.t(mandatory ? "workforce.common.yes" : "workforce.common.no"),
                 mandatory ? WorkforceListCard.Tone.INFO : WorkforceListCard.Tone.NEUTRAL));
-        return card.addActions(action("workforce.common.edit", VaadinIcon.EDIT, () -> openBlockForm(value)));
+        return card.addActions(action("workforce.card.action.edit.tooltip", VaadinIcon.EDIT,
+                () -> openBlockForm(value)));
     }
 
     private Component leaveTypeCard(LeaveTypeDto value) {
@@ -215,7 +218,8 @@ public class WorkforceAvailabilityView extends VerticalLayout {
                 I18n.t("workforce.leave.type.paid") + ": "
                         + I18n.t(paid ? "workforce.common.yes" : "workforce.common.no"),
                 paid ? WorkforceListCard.Tone.SUCCESS : WorkforceListCard.Tone.NEUTRAL));
-        return card.addActions(action("workforce.common.edit", VaadinIcon.EDIT, () -> openLeaveTypeForm(value)));
+        return card.addActions(action("workforce.card.action.edit.tooltip", VaadinIcon.EDIT,
+                () -> openLeaveTypeForm(value)));
     }
 
     private Component leaveCard(LeaveRequestDto value) {
@@ -237,13 +241,13 @@ public class WorkforceAvailabilityView extends VerticalLayout {
             card.addDetail(VaadinIcon.CLOCK, I18n.t("workforce.leave.history"), history);
         }
         if (value.getStatus() == LeaveRequestStatus.REQUESTED) {
-            card.addActions(action("workforce.common.edit", VaadinIcon.EDIT, () -> openLeaveForm(value)),
-                    action("workforce.leave.approve", VaadinIcon.CHECK,
+            card.addActions(action("workforce.card.action.edit.tooltip", VaadinIcon.EDIT, () -> openLeaveForm(value)),
+                    action("workforce.card.action.approve.leave.tooltip", VaadinIcon.CHECK,
                             () -> transition(value, LeaveRequestStatus.APPROVED), ButtonVariant.LUMO_SUCCESS),
-                    action("workforce.leave.reject", VaadinIcon.CLOSE,
+                    action("workforce.card.action.reject.leave.tooltip", VaadinIcon.CLOSE,
                             () -> transition(value, LeaveRequestStatus.REJECTED), ButtonVariant.LUMO_ERROR),
-                    action("workforce.leave.cancel", VaadinIcon.CLOSE,
-                            () -> transition(value, LeaveRequestStatus.CANCELLED), ButtonVariant.LUMO_TERTIARY));
+                    action("workforce.card.action.cancel.leave.tooltip", VaadinIcon.CLOSE,
+                            () -> transition(value, LeaveRequestStatus.CANCELLED)));
         }
         return card;
     }
@@ -259,7 +263,7 @@ public class WorkforceAvailabilityView extends VerticalLayout {
         card.addTag(WorkforceListCard.badge(
                 I18n.t(avoid ? "workforce.preference.avoid" : "workforce.common.preferred"),
                 avoid ? WorkforceListCard.Tone.WARNING : WorkforceListCard.Tone.SUCCESS));
-        return card.addActions(action("workforce.common.edit", VaadinIcon.EDIT,
+        return card.addActions(action("workforce.card.action.edit.tooltip", VaadinIcon.EDIT,
                 () -> openPreferenceForm(value)));
     }
 
@@ -280,14 +284,15 @@ public class WorkforceAvailabilityView extends VerticalLayout {
             card.addDetail(VaadinIcon.SLIDERS, I18n.t("workforce.calendar.multiplier"),
                     value.getDemandMultiplier().stripTrailingZeros().toPlainString());
         }
-        return card.addActions(action("workforce.common.edit", VaadinIcon.EDIT,
+        return card.addActions(action("workforce.card.action.edit.tooltip", VaadinIcon.EDIT,
                 () -> openCalendarForm(value)));
     }
 
-    private Button action(String key, VaadinIcon icon, Runnable run, ButtonVariant... variants) {
-        Button button = new Button(I18n.t(key), icon.create(), event -> run.run());
-        button.addThemeVariants(variants.length == 0
-                ? new ButtonVariant[]{ButtonVariant.LUMO_TERTIARY_INLINE} : variants);
+    private Button action(String tooltipKey, VaadinIcon icon, Runnable run, ButtonVariant... variants) {
+        Button button = WorkforceCardActions.icon(icon, tooltipKey, run);
+        if (variants.length > 0) {
+            button.addThemeVariants(variants);
+        }
         return button;
     }
 

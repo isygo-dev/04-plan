@@ -34,6 +34,7 @@ import eu.isygoit.plan.feign.workforce.*;
 import eu.isygoit.ui.common.component.PageHeader;
 import eu.isygoit.ui.common.notification.AppNotifications;
 import eu.isygoit.ui.plan.workforce.layout.WorkforceMainLayout;
+import eu.isygoit.ui.plan.workforce.views.common.WorkforceCardActions;
 import eu.isygoit.ui.plan.workforce.views.common.WorkforceEnumTag;
 import eu.isygoit.ui.plan.workforce.views.common.WorkforceListCard;
 import eu.isygoit.dto.response.ScenarioComparison;
@@ -402,28 +403,26 @@ public class ScheduleView extends VerticalLayout {
                     locked ? WorkforceListCard.Tone.WARNING : WorkforceListCard.Tone.NEUTRAL));
             boolean canLock = schedule.status() == ScheduleStatus.GENERATED
                     || schedule.status() == ScheduleStatus.VALIDATED;
-            Button edit = new Button(I18n.t("schedule.assignment.edit"),
-                    VaadinIcon.EDIT.create(),
-                    event -> new ScheduleAssignmentEditDialog(service, employees,
+            Button edit = WorkforceCardActions.icon(VaadinIcon.EDIT,
+                    "workforce.card.action.edit.assignment.tooltip",
+                    () -> new ScheduleAssignmentEditDialog(service, employees,
                             schedule, assignment, this::refresh).open());
-            edit.addThemeVariants(ButtonVariant.LUMO_TERTIARY_INLINE);
             edit.setEnabled(canLock && !locked);
-            Button swap = new Button(I18n.t("schedule.assignment.swap"), VaadinIcon.EXCHANGE.create(),
-                    event -> new ScheduleAssignmentSwapDialog(service, schedule, assignment, this::refresh).open());
-            swap.addThemeVariants(ButtonVariant.LUMO_TERTIARY_INLINE);
+            Button swap = WorkforceCardActions.icon(VaadinIcon.EXCHANGE,
+                    "workforce.card.action.swap.assignment.tooltip",
+                    () -> new ScheduleAssignmentSwapDialog(service, schedule, assignment, this::refresh).open());
             swap.setEnabled(canLock && !locked && schedule.assignments().stream()
                     .anyMatch(value -> !Objects.equals(value.id(), assignment.id())
                             && !value.locked()));
-            Button delete = new Button(I18n.t("schedule.assignment.delete"), VaadinIcon.TRASH.create(),
-                    event -> confirmDeleteAssignment(schedule, assignment));
-            delete.addThemeVariants(ButtonVariant.LUMO_TERTIARY_INLINE, ButtonVariant.LUMO_ERROR);
+            Button delete = WorkforceCardActions.danger(VaadinIcon.TRASH,
+                    "workforce.card.action.delete.assignment.tooltip",
+                    () -> confirmDeleteAssignment(schedule, assignment));
             delete.setEnabled(canLock && !locked);
-            Button toggle = new Button(I18n.t(locked
-                    ? "schedule.assignment.unlock" : "schedule.assignment.lock"),
-                    locked ? VaadinIcon.UNLOCK.create() : VaadinIcon.LOCK.create(),
-                    event -> perform(() -> service.updateAssignmentLock(schedule.id(), assignment.id(),
+            Button toggle = WorkforceCardActions.icon(locked ? VaadinIcon.UNLOCK : VaadinIcon.LOCK,
+                    locked ? "workforce.card.action.unlock.assignment.tooltip"
+                            : "workforce.card.action.lock.assignment.tooltip",
+                    () -> perform(() -> service.updateAssignmentLock(schedule.id(), assignment.id(),
                             new ScheduleAssignmentLockRequest(!locked))));
-            toggle.addThemeVariants(ButtonVariant.LUMO_TERTIARY_INLINE);
             toggle.setEnabled(canLock);
             card.addActions(edit, swap, delete, toggle);
             list.add(card);
