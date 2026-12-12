@@ -2,11 +2,11 @@ package eu.isygoit.ui.plan.workforce.views.availability;
 
 import com.vaadin.flow.component.Component;
 import com.vaadin.flow.component.button.Button;
+import com.vaadin.flow.component.button.ButtonVariant;
 import com.vaadin.flow.component.combobox.ComboBox;
 import com.vaadin.flow.component.datepicker.DatePicker;
-import com.vaadin.flow.component.grid.Grid;
-import com.vaadin.flow.component.html.H3;
-import com.vaadin.flow.component.notification.Notification;
+import com.vaadin.flow.component.html.Div;
+import com.vaadin.flow.component.icon.VaadinIcon;
 import com.vaadin.flow.component.orderedlayout.HorizontalLayout;
 import com.vaadin.flow.component.orderedlayout.VerticalLayout;
 import com.vaadin.flow.component.tabs.Tab;
@@ -30,6 +30,8 @@ import eu.isygoit.ui.common.dialog.AbstractEditionDialog;
 import eu.isygoit.ui.common.component.PageHeader;
 import eu.isygoit.ui.common.notification.AppNotifications;
 import eu.isygoit.ui.plan.workforce.layout.WorkforceMainLayout;
+import eu.isygoit.ui.plan.workforce.views.common.WorkforceEnumTag;
+import eu.isygoit.ui.plan.workforce.views.common.WorkforceListCard;
 import jakarta.annotation.security.PermitAll;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -37,10 +39,15 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.util.StringUtils;
 
 import java.math.BigDecimal;
+import java.time.DayOfWeek;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.LocalTime;
+import java.time.format.TextStyle;
 import java.util.List;
+import java.util.Locale;
+import java.util.Objects;
+import java.util.function.Function;
 import java.util.function.Supplier;
 
 @Slf4j
@@ -58,12 +65,6 @@ public class WorkforceAvailabilityView extends VerticalLayout {
     private final EmployeeFeignService employees;
     private final SiteFeignService sites;
     private final VerticalLayout content = new VerticalLayout();
-    private final Grid<EmployeeAvailabilityDto> availabilityGrid = new Grid<>(EmployeeAvailabilityDto.class, false);
-    private final Grid<EmployeeAvailabilityBlockDto> blockGrid = new Grid<>(EmployeeAvailabilityBlockDto.class, false);
-    private final Grid<LeaveTypeDto> typeGrid = new Grid<>(LeaveTypeDto.class, false);
-    private final Grid<LeaveRequestDto> leaveGrid = new Grid<>(LeaveRequestDto.class, false);
-    private final Grid<EmployeePreferenceDto> preferenceGrid = new Grid<>(EmployeePreferenceDto.class, false);
-    private final Grid<WorkforceCalendarEntryDto> calendarGrid = new Grid<>(WorkforceCalendarEntryDto.class, false);
     private int selectedTab;
 
     @Autowired
@@ -77,12 +78,16 @@ public class WorkforceAvailabilityView extends VerticalLayout {
         setSizeFull();
         setPadding(false);
         setSpacing(false);
+        content.setPadding(false);
+        content.setSpacing(true);
+        content.setWidthFull();
         addClassName("management-view");
         addClassName("administration-view");
         PageHeader header = new PageHeader("workforce.availability.title", "workforce.availability.subtitle");
         Tabs tabs = new Tabs(tab("workforce.availability.tab.weekly"), tab("workforce.availability.tab.blocks"),
                 tab("workforce.availability.tab.leave-types"), tab("workforce.availability.tab.leaves"),
                 tab("workforce.availability.tab.preferences"), tab("workforce.availability.tab.calendar"));
+        tabs.addClassName("administration-tabs");
         tabs.addSelectedChangeListener(e -> { selectedTab = tabs.getSelectedIndex(); renderTab(); });
         VerticalLayout panel = new VerticalLayout(tabs, content);
         panel.setPadding(false);
@@ -91,103 +96,206 @@ public class WorkforceAvailabilityView extends VerticalLayout {
         panel.addClassName("admin-panel");
         add(header, panel);
         panel.expand(content);
-        configureGrids();
         renderTab();
     }
 
     private Tab tab(String key) { return new Tab(I18n.t(key)); }
-
-    private void configureGrids() {
-        availabilityGrid.addColumn(EmployeeAvailabilityDto::getId).setHeader("#");
-        availabilityGrid.addColumn(v -> employeeLabel(v.getEmployee())).setHeader(I18n.t("workforce.availability.employee"));
-        availabilityGrid.addColumn(EmployeeAvailabilityDto::getDayOfWeek).setHeader(I18n.t("workforce.availability.weekday"));
-        availabilityGrid.addColumn(v -> v.getStartTime() + " – " + v.getEndTime()).setHeader(I18n.t("workforce.availability.hours"));
-        availabilityGrid.addColumn(v -> v.getKind() == null ? "" : I18n.t("workforce.availability.kind." + v.getKind().name().toLowerCase())).setHeader(I18n.t("workforce.availability.kind"));
-        availabilityGrid.addColumn(v -> Boolean.TRUE.equals(v.getMandatory()) ? I18n.t("workforce.common.yes") : I18n.t("workforce.common.no")).setHeader(I18n.t("workforce.availability.mandatory"));
-        blockGrid.addColumn(EmployeeAvailabilityBlockDto::getId).setHeader("#");
-        blockGrid.addColumn(v -> employeeLabel(v.getEmployee())).setHeader(I18n.t("workforce.availability.employee"));
-        blockGrid.addColumn(EmployeeAvailabilityBlockDto::getStartsAt).setHeader(I18n.t("workforce.availability.from"));
-        blockGrid.addColumn(EmployeeAvailabilityBlockDto::getEndsAt).setHeader(I18n.t("workforce.availability.to"));
-        blockGrid.addColumn(v -> v.getKind() == null ? "" : I18n.t("workforce.availability.kind." + v.getKind().name().toLowerCase())).setHeader(I18n.t("workforce.availability.kind"));
-        typeGrid.addColumn(LeaveTypeDto::getCode).setHeader(I18n.t("workforce.leave.type.code"));
-        typeGrid.addColumn(LeaveTypeDto::getName).setHeader(I18n.t("workforce.leave.type.name"));
-        typeGrid.addColumn(v -> Boolean.TRUE.equals(v.getPaid()) ? I18n.t("workforce.common.yes") : I18n.t("workforce.common.no")).setHeader(I18n.t("workforce.leave.type.paid"));
-        leaveGrid.addColumn(LeaveRequestDto::getCode).setHeader(I18n.t("workforce.leave.code"));
-        leaveGrid.addColumn(v -> employeeLabel(v.getEmployee())).setHeader(I18n.t("workforce.availability.employee"));
-        leaveGrid.addColumn(v -> v.getLeaveType() == null ? "" : v.getLeaveType().getName()).setHeader(I18n.t("workforce.leave.type.name"));
-        leaveGrid.addColumn(v -> v.getStartDate() + " – " + v.getEndDate()).setHeader(I18n.t("workforce.availability.period"));
-        leaveGrid.addColumn(v -> v.getStatus() == null ? "" : I18n.t("workforce.leave.status." + v.getStatus().name().toLowerCase())).setHeader(I18n.t("workforce.leave.status"));
-        leaveGrid.addColumn(v -> v.getHistory() == null ? "" : v.getHistory().stream()
-                .map(item -> item.getToStatus() + " · " + item.getChangedBy() + " · " + item.getChangedAt())
-                .reduce((a, b) -> a + " | " + b).orElse(""))
-                .setHeader(I18n.t("workforce.leave.history")).setAutoWidth(true);
-        preferenceGrid.addColumn(EmployeePreferenceDto::getId).setHeader("#");
-        preferenceGrid.addColumn(v -> employeeLabel(v.getEmployee())).setHeader(I18n.t("workforce.availability.employee"));
-        preferenceGrid.addColumn(EmployeePreferenceDto::getDayOfWeek).setHeader(I18n.t("workforce.availability.weekday"));
-        preferenceGrid.addColumn(EmployeePreferenceDto::getShiftCode).setHeader(I18n.t("workforce.preference.shift"));
-        preferenceGrid.addColumn(EmployeePreferenceDto::getWeight).setHeader(I18n.t("workforce.preference.weight"));
-        calendarGrid.addColumn(WorkforceCalendarEntryDto::getName).setHeader(I18n.t("workforce.calendar.name"));
-        calendarGrid.addColumn(v -> v.getType() == null ? "" : I18n.t("workforce.calendar.type." + v.getType().name().toLowerCase())).setHeader(I18n.t("workforce.calendar.type"));
-        calendarGrid.addColumn(v -> v.getSite() == null ? I18n.t("workforce.calendar.tenant") : v.getSite().getName()).setHeader(I18n.t("workforce.calendar.site"));
-        calendarGrid.addColumn(v -> v.getStartDate() + " – " + v.getEndDate()).setHeader(I18n.t("workforce.availability.period"));
-        availabilityGrid.addComponentColumn(v -> action("workforce.common.edit", () -> openWeeklyForm(v))).setHeader("");
-        blockGrid.addComponentColumn(v -> action("workforce.common.edit", () -> openBlockForm(v))).setHeader("");
-        typeGrid.addComponentColumn(v -> action("workforce.common.edit", () -> openLeaveTypeForm(v))).setHeader("");
-        leaveGrid.addComponentColumn(v -> {
-            HorizontalLayout actions = new HorizontalLayout();
-            if (v.getStatus() == LeaveRequestStatus.REQUESTED) {
-                actions.add(action("workforce.common.edit", () -> openLeaveForm(v)),
-                        action("workforce.leave.approve", () -> transition(v, LeaveRequestStatus.APPROVED)),
-                        action("workforce.leave.reject", () -> transition(v, LeaveRequestStatus.REJECTED)),
-                        action("workforce.leave.cancel", () -> transition(v, LeaveRequestStatus.CANCELLED)));
-            }
-            return actions;
-        }).setHeader(I18n.t("workforce.leave.actions"));
-        preferenceGrid.addComponentColumn(v -> action("workforce.common.edit", () -> openPreferenceForm(v))).setHeader("");
-        calendarGrid.addComponentColumn(v -> action("workforce.common.edit", () -> openCalendarForm(v))).setHeader("");
-    }
 
     private String employeeLabel(EmployeeMinDto employee) {
         return employee == null ? "" : (StringUtils.hasText(employee.getFirstName()) ? employee.getFirstName() + " " : "")
                 + (StringUtils.hasText(employee.getLastName()) ? employee.getLastName() : "#" + employee.getId());
     }
 
+    private String weekdayLabel(Integer day) {
+        if (day == null || day < 1 || day > 7) {
+            return "-";
+        }
+        Locale locale = I18n.getCurrentLocale();
+        return DayOfWeek.of(day).getDisplayName(TextStyle.FULL,
+                locale == null ? Locale.getDefault() : locale);
+    }
+
+    private String range(Object from, Object to) {
+        return Objects.toString(from, "-") + " – " + Objects.toString(to, "-");
+    }
+
     private void renderTab() {
         content.removeAll();
+        content.addClassName("workforce-availability-content");
+        Div list = WorkforceListCard.collection();
         switch (selectedTab) {
-            case 0 -> { content.add(toolbar("workforce.availability.add.weekly", this::openWeeklyForm), availabilityGrid); load(availability::findAll, availabilityGrid); }
-            case 1 -> { content.add(toolbar("workforce.availability.add.block", this::openBlockForm), blockGrid); load(blocks::findAll, blockGrid); }
-            case 2 -> { content.add(toolbar("workforce.leave.type.add", this::openLeaveTypeForm), typeGrid); load(leaveTypes::findAll, typeGrid); }
-            case 3 -> { content.add(toolbar("workforce.leave.add", () -> openLeaveForm(null)), leaveGrid); load(leaveRequests::findAll, leaveGrid); }
-            case 4 -> { content.add(toolbar("workforce.preference.add", this::openPreferenceForm), preferenceGrid); load(preferences::findAll, preferenceGrid); }
-            case 5 -> { content.add(toolbar("workforce.calendar.add", this::openCalendarForm), calendarGrid); load(calendar::findAll, calendarGrid); }
+            case 0 -> { content.add(toolbar("workforce.availability.add.weekly", this::openWeeklyForm), list); load(availability::findAll, list, this::availabilityCard); }
+            case 1 -> { content.add(toolbar("workforce.availability.add.block", this::openBlockForm), list); load(blocks::findAll, list, this::blockCard); }
+            case 2 -> { content.add(toolbar("workforce.leave.type.add", this::openLeaveTypeForm), list); load(leaveTypes::findAll, list, this::leaveTypeCard); }
+            case 3 -> { content.add(toolbar("workforce.leave.add", () -> openLeaveForm(null)), list); load(leaveRequests::findAll, list, this::leaveCard); }
+            case 4 -> { content.add(toolbar("workforce.preference.add", this::openPreferenceForm), list); load(preferences::findAll, list, this::preferenceCard); }
+            case 5 -> { content.add(toolbar("workforce.calendar.add", this::openCalendarForm), list); load(calendar::findAll, list, this::calendarCard); }
             default -> { }
         }
     }
 
-    private HorizontalLayout toolbar(String key, Runnable action) {
-        Button create = new Button(I18n.t(key), event -> action.run());
-        return new HorizontalLayout(create);
+    private Div toolbar(String key, Runnable action) {
+        Button create = new Button(I18n.t(key), VaadinIcon.PLUS.create(), event -> action.run());
+        create.addThemeVariants(ButtonVariant.LUMO_PRIMARY);
+        Div toolbar = new Div(create);
+        toolbar.addClassName("workforce-list-toolbar");
+        return toolbar;
     }
 
-    private <T> void load(PageFetcher<T> fetcher, Grid<T> grid) {
+    private <T> void load(PageFetcher<T> fetcher, Div list, Function<T, Component> cardFactory) {
         try {
             ResponseEntity<PaginatedResponseDto<T>> response = fetcher.fetch(0, 500);
-            grid.setItems(response == null || response.getBody() == null || response.getBody().getContent() == null
-                    ? List.of() : response.getBody().getContent());
+            List<T> records = response == null || response.getBody() == null || response.getBody().getContent() == null
+                    ? List.of() : response.getBody().getContent();
+            if (records.isEmpty()) {
+                list.add(WorkforceListCard.state(VaadinIcon.INFO_CIRCLE_O,
+                        I18n.t("workforce.common.empty.title"),
+                        I18n.t("workforce.common.empty.description"), false));
+                return;
+            }
+            records.stream().map(cardFactory).forEach(list::add);
         } catch (Exception ex) {
             log.error("Failed to load workforce availability data", ex);
-            AppNotifications.error(I18n.t("workforce.availability.load.error"));
+            Div state = WorkforceListCard.state(VaadinIcon.WARNING,
+                    I18n.t("workforce.availability.load.error"),
+                    I18n.t("workforce.common.error.retry"), true);
+            Button retry = new Button(I18n.t("workforce.common.retry"), VaadinIcon.REFRESH.create(),
+                    event -> renderTab());
+            retry.addThemeVariants(ButtonVariant.LUMO_TERTIARY);
+            state.add(retry);
+            list.add(state);
         }
     }
+
     @FunctionalInterface private interface PageFetcher<T> { ResponseEntity<PaginatedResponseDto<T>> fetch(int page, int size); }
 
-    private Button action(String key, Runnable run) { return new Button(I18n.t(key), e -> run.run()); }
+    private Component availabilityCard(EmployeeAvailabilityDto value) {
+        WorkforceListCard card = new WorkforceListCard(employeeLabel(value.getEmployee()))
+                .addDetail(VaadinIcon.CALENDAR, I18n.t("workforce.availability.weekday"),
+                        weekdayLabel(value.getDayOfWeek()))
+                .addDetail(VaadinIcon.CLOCK, I18n.t("workforce.availability.hours"),
+                        range(value.getStartTime(), value.getEndTime()));
+        if (value.getKind() != null) {
+            card.addTag(WorkforceListCard.badge(I18n.t("workforce.availability.kind") + ": "
+                    + WorkforceEnumTag.label(value.getKind(), "workforce.availability.kind"),
+                    WorkforceListCard.Tone.INFO));
+        }
+        boolean mandatory = Boolean.TRUE.equals(value.getMandatory());
+        card.addTag(WorkforceListCard.badge(
+                I18n.t("workforce.availability.mandatory") + ": "
+                        + I18n.t(mandatory ? "workforce.common.yes" : "workforce.common.no"),
+                mandatory ? WorkforceListCard.Tone.INFO : WorkforceListCard.Tone.NEUTRAL));
+        return card.addActions(action("workforce.common.edit", VaadinIcon.EDIT, () -> openWeeklyForm(value)));
+    }
+
+    private Component blockCard(EmployeeAvailabilityBlockDto value) {
+        WorkforceListCard card = new WorkforceListCard(employeeLabel(value.getEmployee()))
+                .addDetail(VaadinIcon.CALENDAR, I18n.t("workforce.availability.from"),
+                        value.getStartsAt() == null ? null : value.getStartsAt().toString())
+                .addDetail(VaadinIcon.CALENDAR, I18n.t("workforce.availability.to"),
+                        value.getEndsAt() == null ? null : value.getEndsAt().toString());
+        if (value.getKind() != null) {
+            card.addTag(WorkforceListCard.badge(I18n.t("workforce.availability.kind") + ": "
+                    + WorkforceEnumTag.label(value.getKind(), "workforce.availability.kind"),
+                    WorkforceListCard.Tone.INFO));
+        }
+        boolean mandatory = Boolean.TRUE.equals(value.getMandatory());
+        card.addTag(WorkforceListCard.badge(
+                I18n.t("workforce.availability.mandatory") + ": "
+                        + I18n.t(mandatory ? "workforce.common.yes" : "workforce.common.no"),
+                mandatory ? WorkforceListCard.Tone.INFO : WorkforceListCard.Tone.NEUTRAL));
+        return card.addActions(action("workforce.common.edit", VaadinIcon.EDIT, () -> openBlockForm(value)));
+    }
+
+    private Component leaveTypeCard(LeaveTypeDto value) {
+        WorkforceListCard card = new WorkforceListCard(value.getName())
+                .addDetail(VaadinIcon.TAG, I18n.t("workforce.leave.type.code"), value.getCode());
+        boolean paid = Boolean.TRUE.equals(value.getPaid());
+        card.addTag(WorkforceListCard.badge(
+                I18n.t("workforce.leave.type.paid") + ": "
+                        + I18n.t(paid ? "workforce.common.yes" : "workforce.common.no"),
+                paid ? WorkforceListCard.Tone.SUCCESS : WorkforceListCard.Tone.NEUTRAL));
+        return card.addActions(action("workforce.common.edit", VaadinIcon.EDIT, () -> openLeaveTypeForm(value)));
+    }
+
+    private Component leaveCard(LeaveRequestDto value) {
+        WorkforceListCard card = new WorkforceListCard(employeeLabel(value.getEmployee()))
+                .addDetail(VaadinIcon.TAG, I18n.t("workforce.leave.type.name"),
+                        value.getLeaveType() == null ? null : value.getLeaveType().getName())
+                .addDetail(VaadinIcon.CALENDAR, I18n.t("workforce.availability.period"),
+                        range(value.getStartDate(), value.getEndDate()));
+        if (value.getStatus() != null) {
+            card.addTag(WorkforceEnumTag.of(value.getStatus(), "workforce.leave.status"));
+        }
+        if (StringUtils.hasText(value.getCode())) {
+            card.addDetail(VaadinIcon.TAG, I18n.t("workforce.leave.code"), value.getCode());
+        }
+        String history = value.getHistory() == null ? "" : value.getHistory().stream()
+                .map(item -> item.getToStatus() + " · " + item.getChangedBy() + " · " + item.getChangedAt())
+                .reduce((first, next) -> first + " | " + next).orElse("");
+        if (StringUtils.hasText(history)) {
+            card.addDetail(VaadinIcon.CLOCK, I18n.t("workforce.leave.history"), history);
+        }
+        if (value.getStatus() == LeaveRequestStatus.REQUESTED) {
+            card.addActions(action("workforce.common.edit", VaadinIcon.EDIT, () -> openLeaveForm(value)),
+                    action("workforce.leave.approve", VaadinIcon.CHECK,
+                            () -> transition(value, LeaveRequestStatus.APPROVED), ButtonVariant.LUMO_SUCCESS),
+                    action("workforce.leave.reject", VaadinIcon.CLOSE,
+                            () -> transition(value, LeaveRequestStatus.REJECTED), ButtonVariant.LUMO_ERROR),
+                    action("workforce.leave.cancel", VaadinIcon.CLOSE,
+                            () -> transition(value, LeaveRequestStatus.CANCELLED), ButtonVariant.LUMO_TERTIARY));
+        }
+        return card;
+    }
+
+    private Component preferenceCard(EmployeePreferenceDto value) {
+        WorkforceListCard card = new WorkforceListCard(employeeLabel(value.getEmployee()))
+                .addDetail(VaadinIcon.CALENDAR, I18n.t("workforce.availability.weekday"),
+                        weekdayLabel(value.getDayOfWeek()))
+                .addDetail(VaadinIcon.CLOCK, I18n.t("workforce.preference.shift"), value.getShiftCode())
+                .addDetail(VaadinIcon.SLIDERS, I18n.t("workforce.preference.weight"),
+                        String.valueOf(value.getWeight()));
+        boolean avoid = Boolean.TRUE.equals(value.getAvoid());
+        card.addTag(WorkforceListCard.badge(
+                I18n.t(avoid ? "workforce.preference.avoid" : "workforce.common.preferred"),
+                avoid ? WorkforceListCard.Tone.WARNING : WorkforceListCard.Tone.SUCCESS));
+        return card.addActions(action("workforce.common.edit", VaadinIcon.EDIT,
+                () -> openPreferenceForm(value)));
+    }
+
+    private Component calendarCard(WorkforceCalendarEntryDto value) {
+        WorkforceListCard card = new WorkforceListCard(value.getName())
+                .addDetail(VaadinIcon.MAP_MARKER, I18n.t("workforce.calendar.site"),
+                        value.getSite() == null ? I18n.t("workforce.calendar.tenant") : value.getSite().getName())
+                .addDetail(VaadinIcon.CALENDAR, I18n.t("workforce.availability.period"),
+                        range(value.getStartDate(), value.getEndDate()));
+        if (value.getType() != null) {
+            card.addTag(WorkforceEnumTag.of(value.getType(), "workforce.calendar.type"));
+        }
+        boolean excluded = Boolean.TRUE.equals(value.getExcludeFromPlanning());
+        card.addTag(WorkforceListCard.badge(
+                I18n.t(excluded ? "workforce.calendar.exclude" : "workforce.common.included"),
+                excluded ? WorkforceListCard.Tone.WARNING : WorkforceListCard.Tone.SUCCESS));
+        if (value.getDemandMultiplier() != null) {
+            card.addDetail(VaadinIcon.SLIDERS, I18n.t("workforce.calendar.multiplier"),
+                    value.getDemandMultiplier().stripTrailingZeros().toPlainString());
+        }
+        return card.addActions(action("workforce.common.edit", VaadinIcon.EDIT,
+                () -> openCalendarForm(value)));
+    }
+
+    private Button action(String key, VaadinIcon icon, Runnable run, ButtonVariant... variants) {
+        Button button = new Button(I18n.t(key), icon.create(), event -> run.run());
+        button.addThemeVariants(variants.length == 0
+                ? new ButtonVariant[]{ButtonVariant.LUMO_TERTIARY_INLINE} : variants);
+        return button;
+    }
+
     private void transition(LeaveRequestDto request, LeaveRequestStatus status) {
         try {
             leaveRequests.transition(request.getId(), status, null);
             AppNotifications.success(I18n.t("workforce.leave.transition.success"));
-            load(leaveRequests::findAll, leaveGrid);
+            renderTab();
         } catch (Exception ex) { log.error("Leave transition failed", ex); AppNotifications.error(I18n.t("workforce.leave.transition.error")); }
     }
 
@@ -359,11 +467,11 @@ public class WorkforceAvailabilityView extends VerticalLayout {
         protected boolean onOk() {
             try {
                 saveAction.run();
-                append(I18n.t("workforce.common.saved"));
+                AppNotifications.success(I18n.t("workforce.common.saved"));
                 return true;
             } catch (Exception ex) {
                 log.warn("Unable to save Workforce availability record", ex);
-                append(I18n.t("workforce.common.save.error"));
+                AppNotifications.error(I18n.t("workforce.common.save.error"));
                 return false;
             }
         }

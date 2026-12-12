@@ -1,10 +1,11 @@
 package eu.isygoit.ui.plan.workforce.views.schedules;
 
 import com.vaadin.flow.component.button.Button;
-import com.vaadin.flow.component.grid.Grid;
+import com.vaadin.flow.component.button.ButtonVariant;
 import com.vaadin.flow.component.html.Anchor;
+import com.vaadin.flow.component.html.Div;
 import com.vaadin.flow.component.html.H3;
-import com.vaadin.flow.component.notification.Notification;
+import com.vaadin.flow.component.icon.VaadinIcon;
 import com.vaadin.flow.component.orderedlayout.HorizontalLayout;
 import com.vaadin.flow.component.orderedlayout.VerticalLayout;
 import com.vaadin.flow.router.Route;
@@ -17,7 +18,9 @@ import eu.isygoit.dto.data.SchedulePublicationNotificationDto;
 import eu.isygoit.i18n.I18n;
 import eu.isygoit.plan.feign.workforce.ScheduleFeignService;
 import eu.isygoit.ui.common.component.PageHeader;
+import eu.isygoit.ui.common.notification.AppNotifications;
 import eu.isygoit.ui.plan.workforce.layout.WorkforceMainLayout;
+import eu.isygoit.ui.plan.workforce.views.common.WorkforceListCard;
 import jakarta.annotation.security.PermitAll;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -35,10 +38,11 @@ import java.util.Objects;
 public class MyScheduleView extends VerticalLayout {
 
     private final ScheduleFeignService service;
-    private final Grid<MyScheduleDto> schedules = new Grid<>(MyScheduleDto.class, false);
-    private final Grid<ScheduleAssignmentDto> assignments = new Grid<>(ScheduleAssignmentDto.class, false);
-    private final Grid<SchedulePublicationNotificationDto> notifications =
-            new Grid<>(SchedulePublicationNotificationDto.class, false);
+    private final Div schedules = WorkforceListCard.collection();
+    private final Div assignments = WorkforceListCard.collection();
+    private final Div notifications = WorkforceListCard.collection();
+    private List<MyScheduleDto> scheduleItems = List.of();
+    private Object selectedScheduleId;
 
     @Autowired
     public MyScheduleView(ScheduleFeignService service) {
@@ -48,40 +52,7 @@ public class MyScheduleView extends VerticalLayout {
         setSpacing(false);
         addClassName("management-view");
         addClassName("administration-view");
-        schedules.addColumn(MyScheduleDto::scheduleCode).setHeader(I18n.t("schedule.field.code"));
-        schedules.addColumn(MyScheduleDto::siteName).setHeader(I18n.t("schedule.field.site"));
-        schedules.addColumn(value -> value.startDate() + " – " + value.endDate())
-                .setHeader(I18n.t("schedule.field.period"));
-        schedules.addColumn(value -> String.format(java.util.Locale.ROOT, "%.2f",
-                value.totalPaidMinutes() / 60.0)).setHeader(I18n.t("schedule.mine.hours"));
-        assignments.addColumn(ScheduleAssignmentDto::workDate).setHeader(I18n.t("schedule.assignment.date"));
-        assignments.addColumn(ScheduleAssignmentDto::shiftName).setHeader(I18n.t("schedule.assignment.shift"));
-        assignments.addColumn(ScheduleAssignmentDto::positionName).setHeader(I18n.t("schedule.grid.position"));
-        assignments.addColumn(value -> value.startAt() + " – " + value.endAt())
-                .setHeader(I18n.t("schedule.assignment.time"));
-        notifications.addColumn(value -> I18n.t("schedule.notification."
-                        + value.message().toLowerCase(java.util.Locale.ROOT)))
-                .setHeader(I18n.t("schedule.notification.message"));
-        notifications.addColumn(SchedulePublicationNotificationDto::createdAt)
-                .setHeader(I18n.t("schedule.notification.date"));
-        notifications.addColumn(value -> I18n.t("schedule.publication.version",
-                        String.valueOf(value.publicationVersion())))
-                .setHeader(I18n.t("schedule.publication.version"));
-        notifications.addComponentColumn(value -> {
-            Button markRead = new Button(I18n.t("schedule.notification.markRead"), event -> {
-                try {
-                    service.markMyNotificationRead(value.id());
-                    refresh();
-                } catch (RuntimeException exception) {
-                    log.error("Failed to mark Workforce publication notification {} as read", value.id(), exception);
-                    Notification.show(I18n.t("schedule.notification.error"));
-                }
-            });
-            markRead.setEnabled(value.readAt() == null);
-            return markRead;
-        }).setHeader("");
-        schedules.addSelectionListener(event -> event.getFirstSelectedItem()
-                .ifPresent(value -> assignments.setItems(value.assignments())));
+
         StreamResource calendar = new StreamResource("my-workforce-schedule.ics", () -> {
             ResponseEntity<byte[]> response = service.exportMyCalendar();
             if (response == null || response.getBody() == null) {
@@ -91,34 +62,181 @@ public class MyScheduleView extends VerticalLayout {
         });
         Anchor export = new Anchor(calendar, I18n.t("schedule.mine.export"));
         export.getElement().setAttribute("download", true);
-        Button refresh = new Button(I18n.t("schedule.view.refresh"), event -> refresh());
+        Button refresh = new Button(I18n.t("schedule.view.refresh"), VaadinIcon.REFRESH.create(),
+                event -> refresh());
+        refresh.addThemeVariants(ButtonVariant.LUMO_TERTIARY);
         HorizontalLayout headerActions = new HorizontalLayout(refresh, export);
-        headerActions.setAlignItems(HorizontalLayout.Alignment.CENTER);
+        headerActions.setAlignItems(Alignment.CENTER);
         add(new PageHeader("schedule.mine.title", "schedule.mine.subtitle").withAction(headerActions));
-        VerticalLayout panel = new VerticalLayout(schedules, assignments,
+
+        VerticalLayout panel = new VerticalLayout(
+                new H3(I18n.t("schedule.mine.schedules")), schedules,
+                new H3(I18n.t("schedule.mine.assignments")), assignments,
                 new H3(I18n.t("schedule.notification.title")), notifications);
         panel.setPadding(false);
-        panel.setSpacing(false);
+        panel.setSpacing(true);
         panel.setWidthFull();
         panel.addClassName("admin-panel");
         add(panel);
+        showSelectionPrompt();
         refresh();
     }
 
     private void refresh() {
+        loadSchedules();
+        loadNotifications();
+    }
+
+    private void loadSchedules() {
         try {
             ResponseEntity<List<MyScheduleDto>> response = service.mySchedules();
-            schedules.setItems(Objects.requireNonNull(
+            List<MyScheduleDto> items = Objects.requireNonNull(
                     Objects.requireNonNull(response, "Schedule service returned no response.").getBody(),
-                    "Schedule service returned no schedule list."));
-            assignments.setItems(List.of());
-            ResponseEntity<List<SchedulePublicationNotificationDto>> notificationResponse = service.myNotifications();
-            notifications.setItems(Objects.requireNonNull(
-                    Objects.requireNonNull(notificationResponse, "Notification service returned no response.").getBody(),
-                    "Notification service returned no notification list."));
+                    "Schedule service returned no schedule list.");
+            scheduleItems = items;
+            MyScheduleDto selected = selectedScheduleId == null ? null : items.stream()
+                    .filter(value -> Objects.equals(value.scheduleId(), selectedScheduleId))
+                    .findFirst().orElse(null);
+            selectedScheduleId = selected == null ? null : selected.scheduleId();
+            renderSchedules(items);
+            if (selected == null) {
+                assignments.removeAll();
+                showSelectionPrompt();
+            } else {
+                renderAssignments(selected.assignments());
+            }
         } catch (RuntimeException exception) {
             log.error("Failed to load employee Workforce schedules", exception);
-            Notification.show(I18n.t("schedule.mine.error"));
+            schedules.removeAll();
+            schedules.add(errorState("schedule.mine.error"));
+            assignments.removeAll();
+            showSelectionPrompt();
         }
+    }
+
+    private void loadNotifications() {
+        try {
+            ResponseEntity<List<SchedulePublicationNotificationDto>> response = service.myNotifications();
+            List<SchedulePublicationNotificationDto> items = Objects.requireNonNull(
+                    Objects.requireNonNull(response, "Notification service returned no response.").getBody(),
+                    "Notification service returned no notification list.");
+            renderNotifications(items);
+        } catch (RuntimeException exception) {
+            log.error("Failed to load Workforce publication notifications", exception);
+            notifications.removeAll();
+            notifications.add(errorState("schedule.notification.error"));
+        }
+    }
+
+    private void renderSchedules(List<MyScheduleDto> items) {
+        schedules.removeAll();
+        if (items.isEmpty()) {
+            schedules.add(emptyState());
+            return;
+        }
+        for (MyScheduleDto schedule : items) {
+            WorkforceListCard card = new WorkforceListCard(schedule.scheduleCode())
+                    .addDetail(VaadinIcon.MAP_MARKER, I18n.t("schedule.field.site"), schedule.siteName())
+                    .addDetail(VaadinIcon.CALENDAR, I18n.t("schedule.field.period"),
+                            schedule.startDate() + " – " + schedule.endDate())
+                    .addDetail(VaadinIcon.CLOCK, I18n.t("schedule.mine.hours"),
+                            String.format(java.util.Locale.ROOT, "%.2f", schedule.totalPaidMinutes() / 60.0));
+            card.addTag(WorkforceListCard.badge(I18n.t("schedule.status.published"),
+                    WorkforceListCard.Tone.SUCCESS));
+            if (Objects.equals(schedule.scheduleId(), selectedScheduleId)) {
+                card.addClassName("workforce-list-card--selected");
+            }
+            schedules.add(WorkforceListCard.selectButton(card, () -> selectSchedule(schedule),
+                    Objects.equals(schedule.scheduleId(), selectedScheduleId)));
+        }
+    }
+
+    private void selectSchedule(MyScheduleDto schedule) {
+        selectedScheduleId = schedule.scheduleId();
+        renderSchedules(scheduleItems);
+        renderAssignments(schedule.assignments());
+    }
+
+    private void renderAssignments(List<ScheduleAssignmentDto> items) {
+        assignments.removeAll();
+        if (items == null || items.isEmpty()) {
+            assignments.add(emptyState());
+            return;
+        }
+        for (ScheduleAssignmentDto assignment : items) {
+            String employee = (Objects.toString(assignment.firstName(), "") + " "
+                    + Objects.toString(assignment.lastName(), "")).trim();
+            WorkforceListCard card = new WorkforceListCard(employee)
+                    .addDetail(VaadinIcon.CALENDAR, I18n.t("schedule.assignment.date"),
+                            String.valueOf(assignment.workDate()))
+                    .addDetail(VaadinIcon.USER, I18n.t("schedule.grid.position"),
+                            assignment.positionName())
+                    .addDetail(VaadinIcon.CLOCK, I18n.t("schedule.assignment.shift"),
+                            assignment.shiftName())
+                    .addDetail(VaadinIcon.CLOCK, I18n.t("schedule.assignment.time"),
+                            assignment.startAt() + " – " + assignment.endAt());
+            assignments.add(card);
+        }
+    }
+
+    private void renderNotifications(List<SchedulePublicationNotificationDto> items) {
+        notifications.removeAll();
+        if (items.isEmpty()) {
+            notifications.add(emptyState());
+            return;
+        }
+        for (SchedulePublicationNotificationDto item : items) {
+            String messageKey = "schedule.notification." + Objects.toString(item.message(), "")
+                    .toLowerCase(java.util.Locale.ROOT);
+            WorkforceListCard card = new WorkforceListCard(I18n.t(messageKey))
+                    .addDetail(VaadinIcon.CALENDAR, I18n.t("schedule.notification.date"),
+                            String.valueOf(item.createdAt()))
+                    .addDetail(VaadinIcon.TAG, I18n.t("schedule.publication.version"),
+                            String.valueOf(item.publicationVersion()));
+            boolean unread = item.readAt() == null;
+            card.addTag(WorkforceListCard.badge(I18n.t(unread
+                            ? "schedule.notification.unread" : "schedule.notification.read"),
+                    unread ? WorkforceListCard.Tone.INFO : WorkforceListCard.Tone.NEUTRAL));
+            if (unread) {
+                Button markRead = new Button(I18n.t("schedule.notification.markRead"),
+                        VaadinIcon.CHECK.create(), event -> markRead(item));
+                markRead.addThemeVariants(ButtonVariant.LUMO_TERTIARY_INLINE);
+                card.addActions(markRead);
+            }
+            notifications.add(card);
+        }
+    }
+
+    private void markRead(SchedulePublicationNotificationDto notification) {
+        try {
+            service.markMyNotificationRead(notification.id());
+            AppNotifications.success(I18n.t("schedule.notification.markedRead"));
+            refresh();
+        } catch (RuntimeException exception) {
+            log.error("Failed to mark Workforce publication notification {} as read",
+                    notification.id(), exception);
+            AppNotifications.error(I18n.t("schedule.notification.error"));
+        }
+    }
+
+    private void showSelectionPrompt() {
+        assignments.removeAll();
+        assignments.add(WorkforceListCard.state(VaadinIcon.INFO_CIRCLE_O,
+                I18n.t("schedule.mine.select.title"), I18n.t("schedule.mine.select.description"), false));
+    }
+
+    private Div emptyState() {
+        return WorkforceListCard.state(VaadinIcon.INFO_CIRCLE_O,
+                I18n.t("workforce.common.empty.title"), I18n.t("workforce.common.empty.description"), false);
+    }
+
+    private Div errorState(String key) {
+        Div state = WorkforceListCard.state(VaadinIcon.WARNING, I18n.t(key),
+                I18n.t("workforce.common.error.retry"), true);
+        Button retry = new Button(I18n.t("workforce.common.retry"), VaadinIcon.REFRESH.create(),
+                event -> refresh());
+        retry.addThemeVariants(ButtonVariant.LUMO_TERTIARY);
+        state.add(retry);
+        return state;
     }
 }

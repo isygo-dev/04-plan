@@ -1,6 +1,207 @@
 // Status-driven presentation shared by the employee and enrollment screens:
 // a coloured edge on cards (tone of the status) and the transition dialog blocks.
 
+.workforce-card-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 18rem), 1fr));
+  align-items: stretch;
+  gap: var(--lumo-space-m);
+  min-width: 0;
+  width: 100%;
+}
+
+.workforce-list-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--lumo-space-s);
+  min-width: 0;
+  width: 100%;
+}
+
+.workforce-list-card {
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  gap: var(--lumo-space-m);
+  min-width: 0;
+  padding: var(--lumo-space-m);
+  border: 1px solid var(--lumo-contrast-10pct);
+  border-radius: var(--lumo-border-radius-l);
+  background: var(--lumo-base-color);
+  box-shadow: var(--lumo-box-shadow-xs);
+  transition: border-color 120ms ease, box-shadow 120ms ease;
+}
+
+.workforce-list-card__header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--lumo-space-s);
+  min-width: 0;
+}
+
+.workforce-list-card__title {
+  min-width: 0;
+  margin: 0;
+  font-size: var(--lumo-font-size-l);
+  overflow-wrap: anywhere;
+}
+
+.workforce-list-card__tags {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--lumo-space-xs);
+}
+
+.workforce-list-card__badge {
+  display: inline-flex;
+  align-items: center;
+  min-height: 1.5rem;
+  padding: 0 var(--lumo-space-s);
+  border-radius: var(--lumo-border-radius-pill);
+  background: var(--lumo-contrast-5pct);
+  color: var(--lumo-secondary-text-color);
+  font-size: var(--lumo-font-size-xs);
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.workforce-list-card__badge--info {
+  background: var(--lumo-primary-color-10pct);
+  color: var(--lumo-primary-text-color);
+}
+
+.workforce-list-card__badge--success {
+  background: var(--lumo-success-color-10pct);
+  color: var(--lumo-success-text-color);
+}
+
+.workforce-list-card__badge--warning {
+  background: var(--lumo-warning-color-10pct);
+  color: var(--lumo-warning-text-color);
+}
+
+.workforce-list-card__badge--danger {
+  background: var(--lumo-error-color-10pct);
+  color: var(--lumo-error-text-color);
+}
+
+.workforce-list-card__details {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 13rem), 1fr));
+  gap: var(--lumo-space-s) var(--lumo-space-m);
+  min-width: 0;
+}
+
+.workforce-list-card__detail {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--lumo-space-s);
+  min-width: 0;
+}
+
+.workforce-list-card__detail-icon {
+  flex: 0 0 auto;
+  width: var(--lumo-icon-size-s);
+  height: var(--lumo-icon-size-s);
+  margin-block-start: 0.1rem;
+  color: var(--lumo-primary-color);
+}
+
+.workforce-list-card__detail-text {
+  display: flex;
+  flex-direction: column;
+  gap: 0.125rem;
+  min-width: 0;
+}
+
+.workforce-list-card__detail-label {
+  color: var(--lumo-secondary-text-color);
+  font-size: var(--lumo-font-size-xs);
+}
+
+.workforce-list-card__detail-value {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  font-size: var(--lumo-font-size-s);
+}
+
+.workforce-list-card__actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--lumo-space-xs);
+  margin-block-start: auto;
+  padding-block-start: var(--lumo-space-s);
+  border-block-start: 1px solid var(--lumo-contrast-10pct);
+}
+
+.workforce-list-card__select {
+  min-width: 0;
+  width: 100%;
+  text-align: start;
+  cursor: pointer;
+}
+
+.workforce-list-card__select:hover .workforce-list-card {
+  border-color: var(--lumo-primary-color-50pct);
+}
+
+.workforce-list-card__select:focus-visible .workforce-list-card {
+  outline: 2px solid var(--lumo-primary-color);
+  outline-offset: 2px;
+}
+
+.workforce-list-card__select[aria-pressed="true"] .workforce-list-card,
+.workforce-list-card--selected {
+  border-color: var(--lumo-primary-color);
+  box-shadow: 0 0 0 1px var(--lumo-primary-color-50pct);
+}
+
+.workforce-list-state {
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--lumo-space-s);
+  min-height: 12rem;
+  padding: var(--lumo-space-xl) var(--lumo-space-m);
+  border: 1px dashed var(--lumo-contrast-20pct);
+  border-radius: var(--lumo-border-radius-l);
+  background: var(--lumo-contrast-5pct);
+  text-align: center;
+}
+
+.workforce-list-state--error {
+  border-color: var(--lumo-error-color-50pct);
+  background: var(--lumo-error-color-10pct);
+}
+
+.workforce-list-state__icon {
+  width: var(--lumo-icon-size-l);
+  height: var(--lumo-icon-size-l);
+  color: var(--lumo-primary-color);
+}
+
+.workforce-list-state--error .workforce-list-state__icon {
+  color: var(--lumo-error-color);
+}
+
+.workforce-list-state__title {
+  margin: 0;
+  font-size: var(--lumo-font-size-l);
+}
+
+.workforce-list-state__description {
+  max-width: 38rem;
+  color: var(--lumo-secondary-text-color);
+  font-size: var(--lumo-font-size-s);
+}
+
 .status-card--info {
   box-shadow: inset 3px 0 0 var(--lumo-primary-color);
 }
@@ -102,6 +303,25 @@
 
 .wams-card__menu-entry--danger {
   color: var(--lumo-error-text-color);
+}
+
+@media (max-width: 640px) {
+  .workforce-card-list {
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--lumo-space-s);
+  }
+
+  .workforce-list-card {
+    padding: var(--lumo-space-s);
+  }
+
+  .workforce-list-card__details {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .workforce-list-card__actions > * {
+    flex: 1 1 auto;
+  }
 }
 
 // Payments of an enrollment as tag rows (details: read-only, forms: editable).

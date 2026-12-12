@@ -14,10 +14,10 @@ import com.vaadin.flow.component.button.ButtonVariant;
 import com.vaadin.flow.component.confirmdialog.ConfirmDialog;
 import com.vaadin.flow.component.grid.Grid;
 import com.vaadin.flow.component.html.Anchor;
+import com.vaadin.flow.component.html.Div;
 import com.vaadin.flow.component.html.H3;
 import com.vaadin.flow.component.html.Span;
 import com.vaadin.flow.component.icon.VaadinIcon;
-import com.vaadin.flow.component.notification.Notification;
 import com.vaadin.flow.component.orderedlayout.HorizontalLayout;
 import com.vaadin.flow.component.orderedlayout.VerticalLayout;
 import com.vaadin.flow.router.Route;
@@ -32,12 +32,16 @@ import eu.isygoit.enums.WorkforceRuleType;
 import eu.isygoit.i18n.I18n;
 import eu.isygoit.plan.feign.workforce.*;
 import eu.isygoit.ui.common.component.PageHeader;
+import eu.isygoit.ui.common.notification.AppNotifications;
 import eu.isygoit.ui.plan.workforce.layout.WorkforceMainLayout;
+import eu.isygoit.ui.plan.workforce.views.common.WorkforceEnumTag;
+import eu.isygoit.ui.plan.workforce.views.common.WorkforceListCard;
 import eu.isygoit.dto.response.ScenarioComparison;
 import jakarta.annotation.security.PermitAll;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.ResponseEntity;
+import org.springframework.util.StringUtils;
 
 import java.io.ByteArrayInputStream;
 import java.nio.charset.StandardCharsets;
@@ -55,9 +59,10 @@ public class ScheduleView extends VerticalLayout {
     private final SiteFeignService sites;
     private final RuleSetFeignService ruleSets;
     private final EmployeeFeignService employees;
-    private final Grid<ScheduleDto> scheduleGrid = new Grid<>(ScheduleDto.class, false);
+    private final Div scheduleList = WorkforceListCard.collection();
     private final VerticalLayout detail = new VerticalLayout();
     private List<ScheduleDto> scheduleItems = new ArrayList<>();
+    private ScheduleDto selectedSchedule;
 
     @Autowired
     public ScheduleView(ScheduleFeignService service, SiteFeignService sites,
@@ -81,12 +86,10 @@ public class ScheduleView extends VerticalLayout {
         HorizontalLayout headerActions = new HorizontalLayout(create, refresh);
         headerActions.setAlignItems(HorizontalLayout.Alignment.CENTER);
         add(new PageHeader("schedule.view.title", "schedule.view.subtitle").withAction(headerActions));
-        configureGrid();
-        scheduleGrid.setWidthFull();
         detail.setWidthFull();
         detail.setPadding(false);
         detail.setSpacing(false);
-        VerticalLayout panel = new VerticalLayout(scheduleGrid, detail);
+        VerticalLayout panel = new VerticalLayout(scheduleList, detail);
         panel.setPadding(false);
         panel.setSpacing(false);
         panel.setWidthFull();
@@ -95,32 +98,70 @@ public class ScheduleView extends VerticalLayout {
         refresh();
     }
 
-    private void configureGrid() {
-        scheduleGrid.addColumn(ScheduleDto::code).setHeader(I18n.t("schedule.field.code")).setAutoWidth(true);
-        scheduleGrid.addColumn(ScheduleDto::siteName).setHeader(I18n.t("schedule.field.site")).setAutoWidth(true);
-        scheduleGrid.addColumn(value -> value.startDate() + " – " + value.endDate())
-                .setHeader(I18n.t("schedule.field.period")).setAutoWidth(true);
-        scheduleGrid.addColumn(value -> I18n.t("schedule.status." + value.status().name().toLowerCase(Locale.ROOT)))
-                .setHeader(I18n.t("schedule.field.status")).setAutoWidth(true);
-        scheduleGrid.addColumn(value -> value.planJobStatus() == null ? "" : value.planJobStatus())
-                .setHeader(I18n.t("schedule.field.job")).setAutoWidth(true);
-        scheduleGrid.setSelectionMode(Grid.SelectionMode.SINGLE);
-        scheduleGrid.addSelectionListener(event -> event.getFirstSelectedItem().ifPresent(this::showDetails));
-    }
-
     private void refresh() {
         try {
             ResponseEntity<List<ScheduleDto>> response = service.list();
             scheduleItems = response == null || response.getBody() == null
                     ? new ArrayList<>() : new ArrayList<>(response.getBody());
-            scheduleGrid.setItems(scheduleItems);
-            detail.removeAll();
+            Object selectedId = selectedSchedule == null ? null : selectedSchedule.id();
+            selectedSchedule = selectedId == null ? null : scheduleItems.stream()
+                    .filter(value -> Objects.equals(value.id(), selectedId)).findFirst().orElse(null);
+            renderScheduleList();
+            if (selectedSchedule == null) {
+                detail.removeAll();
+                detail.add(WorkforceListCard.state(VaadinIcon.INFO_CIRCLE_O,
+                        I18n.t("schedule.view.select.title"), I18n.t("schedule.view.select.description"), false));
+            } else {
+                showDetails(selectedSchedule);
+            }
             getUI().ifPresent(ui -> ui.setPollInterval(scheduleItems.stream()
                     .anyMatch(value -> value.status() == ScheduleStatus.GENERATING) ? 5000 : -1));
         } catch (RuntimeException exception) {
             log.error("Failed to load Workforce schedules", exception);
-            Notification.show(I18n.t("schedule.view.load.error"));
+            scheduleItems = new ArrayList<>();
+            selectedSchedule = null;
+            scheduleList.removeAll();
+            scheduleList.add(errorState("schedule.view.load.error"));
+            detail.removeAll();
         }
+    }
+
+    private void renderScheduleList() {
+        scheduleList.removeAll();
+        if (scheduleItems.isEmpty()) {
+            scheduleList.add(WorkforceListCard.state(VaadinIcon.CALENDAR,
+                    I18n.t("workforce.common.empty.title"), I18n.t("workforce.common.empty.description"), false));
+            return;
+        }
+        for (ScheduleDto schedule : scheduleItems) {
+            String title = StringUtils.hasText(schedule.code()) ? schedule.code() : I18n.t("schedule.view.untitled");
+            WorkforceListCard card = new WorkforceListCard(title)
+                    .addDetail(VaadinIcon.MAP_MARKER, I18n.t("schedule.field.site"), schedule.siteName())
+                    .addDetail(VaadinIcon.CALENDAR, I18n.t("schedule.field.period"),
+                            schedule.startDate() + " – " + schedule.endDate());
+            if (schedule.status() != null) {
+                card.addTag(WorkforceEnumTag.of(schedule.status(), "schedule.status"));
+            }
+            if (StringUtils.hasText(schedule.planJobStatus())) {
+                card.addTag(WorkforceListCard.badge(schedule.planJobStatus(), WorkforceListCard.Tone.INFO));
+            }
+            boolean selected = selectedSchedule != null
+                    && Objects.equals(selectedSchedule.id(), schedule.id());
+            if (selected) {
+                card.addClassName("workforce-list-card--selected");
+            }
+            scheduleList.add(WorkforceListCard.selectButton(card, () -> showDetails(schedule), selected));
+        }
+    }
+
+    private Div errorState(String key) {
+        Div state = WorkforceListCard.state(VaadinIcon.WARNING, I18n.t(key),
+                I18n.t("workforce.common.error.retry"), true);
+        Button retry = new Button(I18n.t("workforce.common.retry"), VaadinIcon.REFRESH.create(),
+                event -> refresh());
+        retry.addThemeVariants(ButtonVariant.LUMO_TERTIARY);
+        state.add(retry);
+        return state;
     }
 
     @Override
@@ -150,6 +191,8 @@ public class ScheduleView extends VerticalLayout {
     }
 
     private void showDetails(ScheduleDto schedule) {
+        selectedSchedule = schedule;
+        renderScheduleList();
         detail.removeAll();
         HorizontalLayout actions = new HorizontalLayout();
         if (schedule.status() == ScheduleStatus.DRAFT) {
@@ -335,44 +378,57 @@ public class ScheduleView extends VerticalLayout {
     }
 
     private Component assignmentGrid(ScheduleDto schedule) {
-        Grid<ScheduleAssignmentDto> grid = new Grid<>(ScheduleAssignmentDto.class, false);
-        grid.addColumn(value -> value.firstName() + " " + value.lastName())
-                .setHeader(I18n.t("schedule.grid.employee")).setAutoWidth(true);
-        grid.addColumn(ScheduleAssignmentDto::workDate)
-                .setHeader(I18n.t("schedule.assignment.date")).setAutoWidth(true);
-        grid.addColumn(ScheduleAssignmentDto::positionName)
-                .setHeader(I18n.t("schedule.grid.position")).setAutoWidth(true);
-        grid.addColumn(ScheduleAssignmentDto::shiftName)
-                .setHeader(I18n.t("schedule.assignment.shift")).setAutoWidth(true);
-        grid.addColumn(value -> value.startAt() + " – " + value.endAt())
-                .setHeader(I18n.t("schedule.assignment.time")).setAutoWidth(true);
-        grid.addComponentColumn(assignment -> {
+        Div list = WorkforceListCard.collection();
+        if (schedule.assignments().isEmpty()) {
+            list.add(WorkforceListCard.state(VaadinIcon.CALENDAR,
+                    I18n.t("workforce.common.empty.title"), I18n.t("workforce.common.empty.description"), false));
+            return list;
+        }
+        for (ScheduleAssignmentDto assignment : schedule.assignments()) {
+            String employeeName = (Objects.toString(assignment.firstName(), "") + " "
+                    + Objects.toString(assignment.lastName(), "")).trim();
+            WorkforceListCard card = new WorkforceListCard(employeeName)
+                    .addDetail(VaadinIcon.CALENDAR, I18n.t("schedule.assignment.date"),
+                            String.valueOf(assignment.workDate()))
+                    .addDetail(VaadinIcon.USER, I18n.t("schedule.grid.position"),
+                            assignment.positionName())
+                    .addDetail(VaadinIcon.CLOCK, I18n.t("schedule.assignment.shift"),
+                            assignment.shiftName())
+                    .addDetail(VaadinIcon.CLOCK, I18n.t("schedule.assignment.time"),
+                            assignment.startAt() + " – " + assignment.endAt());
+            boolean locked = assignment.locked();
+            card.addTag(WorkforceListCard.badge(
+                    I18n.t(locked ? "schedule.assignment.locked" : "schedule.assignment.unlocked"),
+                    locked ? WorkforceListCard.Tone.WARNING : WorkforceListCard.Tone.NEUTRAL));
             boolean canLock = schedule.status() == ScheduleStatus.GENERATED
                     || schedule.status() == ScheduleStatus.VALIDATED;
-            boolean locked = assignment.locked();
             Button edit = new Button(I18n.t("schedule.assignment.edit"),
                     VaadinIcon.EDIT.create(),
                     event -> new ScheduleAssignmentEditDialog(service, employees,
                             schedule, assignment, this::refresh).open());
+            edit.addThemeVariants(ButtonVariant.LUMO_TERTIARY_INLINE);
             edit.setEnabled(canLock && !locked);
             Button swap = new Button(I18n.t("schedule.assignment.swap"), VaadinIcon.EXCHANGE.create(),
                     event -> new ScheduleAssignmentSwapDialog(service, schedule, assignment, this::refresh).open());
+            swap.addThemeVariants(ButtonVariant.LUMO_TERTIARY_INLINE);
             swap.setEnabled(canLock && !locked && schedule.assignments().stream()
                     .anyMatch(value -> !Objects.equals(value.id(), assignment.id())
                             && !value.locked()));
             Button delete = new Button(I18n.t("schedule.assignment.delete"), VaadinIcon.TRASH.create(),
                     event -> confirmDeleteAssignment(schedule, assignment));
+            delete.addThemeVariants(ButtonVariant.LUMO_TERTIARY_INLINE, ButtonVariant.LUMO_ERROR);
             delete.setEnabled(canLock && !locked);
             Button toggle = new Button(I18n.t(locked
                     ? "schedule.assignment.unlock" : "schedule.assignment.lock"),
                     locked ? VaadinIcon.UNLOCK.create() : VaadinIcon.LOCK.create(),
                     event -> perform(() -> service.updateAssignmentLock(schedule.id(), assignment.id(),
                             new ScheduleAssignmentLockRequest(!locked))));
+            toggle.addThemeVariants(ButtonVariant.LUMO_TERTIARY_INLINE);
             toggle.setEnabled(canLock);
-            return new HorizontalLayout(edit, swap, delete, toggle);
-        }).setHeader("").setAutoWidth(true);
-        grid.setItems(schedule.assignments());
-        return grid;
+            card.addActions(edit, swap, delete, toggle);
+            list.add(card);
+        }
+        return list;
     }
 
     private void confirmDeleteAssignment(ScheduleDto schedule, ScheduleAssignmentDto assignment) {
@@ -387,11 +443,11 @@ public class ScheduleView extends VerticalLayout {
             try {
                 service.deleteAssignment(schedule.id(), assignment.id());
                 refresh();
-                Notification.show(I18n.t("schedule.assignment.delete.success"));
+                AppNotifications.success(I18n.t("schedule.assignment.delete.success"));
             } catch (RuntimeException exception) {
                 log.error("Failed to delete Workforce schedule {} assignment {}",
                         schedule.id(), assignment.id(), exception);
-                Notification.show(I18n.t("schedule.assignment.delete.error", exception.getMessage()));
+                AppNotifications.error(I18n.t("schedule.assignment.delete.error", exception.getMessage()));
             }
         });
         dialog.open();
@@ -412,9 +468,10 @@ public class ScheduleView extends VerticalLayout {
                 service.publish(schedule.id(), new SchedulePublishRequest(comment.getValue()));
                 dialog.close();
                 refresh();
+                AppNotifications.success(I18n.t("schedule.publication.success"));
             } catch (RuntimeException exception) {
                 log.error("Failed to publish Workforce schedule {}", schedule.id(), exception);
-                Notification.show(I18n.t("schedule.publication.error", exception.getMessage()));
+                AppNotifications.error(I18n.t("schedule.publication.error", exception.getMessage()));
             }
         });
         dialog.add(comment);
@@ -438,7 +495,7 @@ public class ScheduleView extends VerticalLayout {
             grid.setItems(response == null || response.getBody() == null ? List.of() : response.getBody());
         } catch (RuntimeException exception) {
             log.error("Failed to load publication history for schedule {}", schedule.id(), exception);
-            Notification.show(I18n.t("schedule.publication.history.error"));
+            AppNotifications.error(I18n.t("schedule.publication.history.error"));
         }
         grid.setWidth("70vw");
         grid.setHeight("24rem");
@@ -461,7 +518,7 @@ public class ScheduleView extends VerticalLayout {
             grid.setItems(response == null || response.getBody() == null ? List.of() : response.getBody());
         } catch (RuntimeException exception) {
             log.error("Failed to load assignment audit for schedule {}", schedule.id(), exception);
-            Notification.show(I18n.t("schedule.audit.error"));
+            AppNotifications.error(I18n.t("schedule.audit.error"));
         }
         grid.setWidth("80vw");
         grid.setHeight("24rem");
@@ -483,9 +540,10 @@ public class ScheduleView extends VerticalLayout {
                         start.getValue(), end.getValue(), null));
                 dialog.close();
                 refresh();
+                AppNotifications.success(I18n.t("schedule.reoptimization.success"));
             } catch (RuntimeException exception) {
                 log.error("Failed to reoptimize Workforce schedule {}", schedule.id(), exception);
-                Notification.show(I18n.t("schedule.reoptimization.error", exception.getMessage()));
+                AppNotifications.error(I18n.t("schedule.reoptimization.error", exception.getMessage()));
             }
         });
         dialog.add(new HorizontalLayout(start, end));
@@ -525,10 +583,10 @@ public class ScheduleView extends VerticalLayout {
                     throw new IllegalStateException("Plan Core returned no scenario job.");
                 }
                 dialog.close();
-                Notification.show(I18n.t("schedule.scenario.created", String.valueOf(response.getBody().jobId())));
+                AppNotifications.success(I18n.t("schedule.scenario.created", String.valueOf(response.getBody().jobId())));
             } catch (RuntimeException exception) {
                 log.error("Failed to create a Workforce scenario for schedule {}", schedule.id(), exception);
-                Notification.show(I18n.t("schedule.scenario.error", exception.getMessage()));
+                AppNotifications.error(I18n.t("schedule.scenario.error", exception.getMessage()));
             }
         });
         dialog.setWidth("36rem");
@@ -596,7 +654,7 @@ public class ScheduleView extends VerticalLayout {
         Button compare = new Button(I18n.t("schedule.compare.run"), event -> {
             if (left.getValue() == null || right.getValue() == null
                     || Objects.equals(left.getValue().jobId(), right.getValue().jobId())) {
-                Notification.show(I18n.t("schedule.compare.selectDifferent"));
+                AppNotifications.warning(I18n.t("schedule.compare.selectDifferent"));
                 return;
             }
             try {
@@ -629,7 +687,7 @@ public class ScheduleView extends VerticalLayout {
                 results.add(tiers);
             } catch (RuntimeException exception) {
                 log.error("Failed to compare Workforce scenarios for schedule {}", schedule.id(), exception);
-                Notification.show(I18n.t("schedule.compare.error"));
+                AppNotifications.error(I18n.t("schedule.compare.error"));
             }
         });
         dialog.add(new HorizontalLayout(left, right), results);
@@ -756,7 +814,7 @@ public class ScheduleView extends VerticalLayout {
             detail.add(row);
         } catch (RuntimeException exception) {
             log.error("Failed to calculate metrics for Workforce schedule {}", schedule.id(), exception);
-            Notification.show(I18n.t("schedule.metrics.error"));
+            AppNotifications.error(I18n.t("schedule.metrics.error"));
         }
     }
 
@@ -764,9 +822,10 @@ public class ScheduleView extends VerticalLayout {
         try {
             action.get();
             refresh();
+            AppNotifications.success(I18n.t("schedule.action.success"));
         } catch (RuntimeException exception) {
             log.error("Workforce schedule action failed", exception);
-            Notification.show(I18n.t("schedule.action.failed"));
+            AppNotifications.error(I18n.t("schedule.action.failed"));
         }
     }
 
