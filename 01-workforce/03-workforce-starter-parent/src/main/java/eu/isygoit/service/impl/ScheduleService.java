@@ -211,6 +211,31 @@ public class ScheduleService extends CodeAssignableTenantService<Long, Schedule,
         return toDto(schedule, tenant, currentFindings);
     }
 
+    /** How many attempt numbers are tried when Plan Core reports the client reference as already used. */
+    static final int MAX_REFERENCE_ATTEMPTS = 25;
+
+    /**
+     * Runs a Plan Core submission with a fresh client reference. The reference is built from the schedule and its
+     * attempt counter; a job created in Plan Core before a rolled-back Workforce transaction (or by a scenario) can
+     * already own the next number, which Plan Core answers with a 409. The next numbers are then tried, up to
+     * {@link #MAX_REFERENCE_ATTEMPTS}. The counter is advanced before every try, so on success it names the
+     * attempt that was submitted.
+     */
+    <T> T withFreshReference(Schedule schedule, java.util.function.Supplier<T> submission) {
+        for (int attempt = 1; ; attempt++) {
+            schedule.setGenerationAttempt(schedule.getGenerationAttempt() + 1);
+            try {
+                return submission.get();
+            } catch (feign.FeignException.Conflict conflict) {
+                if (attempt >= MAX_REFERENCE_ATTEMPTS) {
+                    throw conflict;
+                }
+                log.warn("Plan Core client reference of schedule {} attempt {} is already used; trying the next one",
+                        schedule.getId(), schedule.getGenerationAttempt());
+            }
+        }
+    }
+
     public ScheduleDto generate(String tenant, Long id) {
         Schedule schedule = requireScheduleForUpdate(tenant, id);
         ensureDraft(schedule);
@@ -219,9 +244,8 @@ public class ScheduleService extends CodeAssignableTenantService<Long, Schedule,
                 finding.getSeverity() == ScheduleFindingSeverity.BLOCKING)) {
             throw new BadRequestException("Generation is blocked by preflight findings.");
         }
-        schedule.setGenerationAttempt(schedule.getGenerationAttempt() + 1);
-        PlanningRequest request = buildRequest(tenant, schedule).request();
-        var response = planJobs.submit(request);
+        var response = withFreshReference(schedule,
+                () -> planJobs.submit(buildRequest(tenant, schedule).request()));
         if (response == null || response.getBody() == null || response.getBody().getId() == null) {
             throw new IllegalStateException("Plan Core accepted no job identifier.");
         }
@@ -593,8 +617,8 @@ public class ScheduleService extends CodeAssignableTenantService<Long, Schedule,
             if (report == null || !report.isValid()) {
                 throw new BadRequestException("Plan Core rejected the reoptimization request.");
             }
-            schedule.setGenerationAttempt(schedule.getGenerationAttempt() + 1);
-            var response = planJobs.submit(built.request());
+            var response = withFreshReference(schedule,
+                    () -> planJobs.submit(buildRequest(tenant, schedule).request()));
             if (response == null || response.getBody() == null || response.getBody().getId() == null) {
                 throw new IllegalStateException("Plan Core accepted no job identifier.");
             }
