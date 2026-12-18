@@ -4,9 +4,6 @@ import com.vaadin.flow.component.checkbox.Checkbox;
 import com.vaadin.flow.component.combobox.ComboBox;
 import com.vaadin.flow.component.html.Div;
 import com.vaadin.flow.component.html.Span;
-import com.vaadin.flow.component.orderedlayout.FlexComponent;
-import com.vaadin.flow.component.orderedlayout.FlexLayout;
-import com.vaadin.flow.component.orderedlayout.VerticalLayout;
 import com.vaadin.flow.component.textfield.IntegerField;
 import eu.isygoit.dto.data.ScheduleAssignmentDto;
 import eu.isygoit.dto.data.ScheduleDto;
@@ -33,25 +30,13 @@ import java.util.TreeMap;
  * what the colours mean (shift, team or origin), the visible hours, shift/team filters, the row
  * density and whether bars show employee names or codes. Settings live for the lifetime of the view.
  */
-class ScheduleGanttChart extends VerticalLayout {
-    private static final String LABEL_WIDTH = "11rem";
+class ScheduleGanttChart extends Div {
     private static final String PREFERENCES_KEY = "workforce.schedule.gantt.preferences";
-    private static final String HATCH = "repeating-linear-gradient(45deg, rgba(255,255,255,0.65) 0, "
-            + "rgba(255,255,255,0.65) 3px, rgba(0,0,0,0.25) 3px, rgba(0,0,0,0.25) 6px)";
-    private static final String HATCH_LEGEND = "repeating-linear-gradient(45deg, rgba(255,255,255,0.9) 0, "
-            + "rgba(255,255,255,0.9) 2px, rgba(0,0,0,0.35) 2px, rgba(0,0,0,0.35) 4px)";
 
     enum ColorBy { SHIFT, TEAM, ORIGIN }
 
-    enum Density {
-        COMPACT("1.25rem"), NORMAL("1.75rem"), COMFORTABLE("2.5rem");
-
-        private final String laneHeight;
-
-        Density(String laneHeight) {
-            this.laneHeight = laneHeight;
-        }
-    }
+    /** Row density; the lane height of each level is defined by the stylesheet. */
+    enum Density { COMPACT, NORMAL, COMFORTABLE }
 
     private record Choice(Long id, String name) {
     }
@@ -68,6 +53,7 @@ class ScheduleGanttChart extends VerticalLayout {
     private final ComboBox<Density> density = new ComboBox<>(I18n.t("schedule.gantt.density"));
     private final Checkbox showCodes = new Checkbox(I18n.t("schedule.gantt.showCodes"));
     private final Div content = new Div();
+    private final Div legendBox = new Div();
     private boolean applyingPreferences;
     private boolean breaksShown;
 
@@ -82,8 +68,7 @@ class ScheduleGanttChart extends VerticalLayout {
         this.serverLoader = serverLoader;
         this.serverSaver = serverSaver;
         this.zone = zoneOf(schedule.siteTimezone());
-        setPadding(false);
-        setSpacing(true);
+        addClassName("schedule-gantt");
         List<LocalDate> days = new ArrayList<>();
         for (LocalDate value = schedule.startDate(); !value.isAfter(schedule.endDate()); value = value.plusDays(1)) {
             days.add(value);
@@ -106,11 +91,6 @@ class ScheduleGanttChart extends VerticalLayout {
         configureFilter(shiftFilter, choices(schedule.assignments(), true));
         configureFilter(teamFilter, choices(schedule.assignments(), false));
         showCodes.setValue(false);
-        for (var component : List.of(day, groupBy, colorBy, shiftFilter, teamFilter, density)) {
-            component.getElement().getStyle().set("min-width", "9rem");
-        }
-        fromHour.setWidth("7rem");
-        toHour.setWidth("7rem");
         day.addValueChangeListener(event -> changed());
         groupBy.addValueChangeListener(event -> changed());
         colorBy.addValueChangeListener(event -> changed());
@@ -120,13 +100,11 @@ class ScheduleGanttChart extends VerticalLayout {
         fromHour.addValueChangeListener(event -> changed());
         toHour.addValueChangeListener(event -> changed());
         showCodes.addValueChangeListener(event -> changed());
-        content.getStyle().set("overflow-x", "auto").set("width", "100%");
-        FlexLayout controls = new FlexLayout(day, groupBy, colorBy, fromHour, toHour, shiftFilter, teamFilter,
-                density, showCodes);
-        controls.setFlexWrap(FlexLayout.FlexWrap.WRAP);
-        controls.setAlignItems(FlexComponent.Alignment.END);
-        controls.getStyle().set("gap", "var(--lumo-space-s)");
-        add(controls, content);
+        content.addClassName("schedule-gantt__scroll");
+        legendBox.addClassName("schedule-gantt__legend");
+        Div controls = new Div(day, groupBy, colorBy, fromHour, toHour, shiftFilter, teamFilter, density, showCodes);
+        controls.addClassName("schedule-gantt__controls");
+        add(controls, content, legendBox);
         render();
     }
 
@@ -245,6 +223,10 @@ class ScheduleGanttChart extends VerticalLayout {
                 || density.getValue() == null) {
             return;
         }
+        for (Density value : Density.values()) {
+            getElement().getClassList().set("schedule-gantt--" + value.name().toLowerCase(Locale.ROOT),
+                    value == density.getValue() && value != Density.NORMAL);
+        }
         Options options = new Options(groupBy.getValue(),
                 fromHour.getValue() == null ? 0 : fromHour.getValue(),
                 toHour.getValue() == null ? 24 : toHour.getValue(),
@@ -253,75 +235,71 @@ class ScheduleGanttChart extends VerticalLayout {
                 showCodes.getValue());
         List<Row> rows = ScheduleGanttModel.build(schedule.assignments(), day.getValue(), zone, options);
         if (rows.isEmpty()) {
-            content.add(new Span(I18n.t("schedule.gantt.empty")));
+            Div empty = new Div(new Span(I18n.t("schedule.gantt.empty")));
+            empty.addClassName("schedule-gantt__empty");
+            content.add(empty);
             return;
         }
         Div chart = new Div();
-        chart.getStyle().set("min-width", "56rem");
+        chart.addClassName("schedule-gantt__chart");
         chart.add(axis(options));
         breaksShown = false;
-        Map<String, String> legend = new LinkedHashMap<>();
+        Map<String, Integer> legend = new LinkedHashMap<>();
         for (Row row : rows) {
             chart.add(rowComponent(row, options, legend));
         }
-        chart.add(legend(legend));
         content.add(chart);
+        legendBox.removeAll();
+        fillLegend(legend);
     }
 
     private Div axis(Options options) {
         Div track = new Div();
-        track.getStyle().set("position", "relative").set("flex", "1").set("height", "1.25rem");
+        track.addClassNames("schedule-gantt__track", "schedule-gantt__track--axis");
         int span = options.endHour() - options.startHour();
         int step = span <= 8 ? 1 : 2;
         for (int hour = options.startHour(); hour <= options.endHour(); hour += step) {
-            double left = (hour - options.startHour()) * 100.0 / span;
             Span tick = new Span(String.format("%02d", hour));
-            tick.getStyle().set("position", "absolute").set("left", left + "%")
-                    .set("transform", hour == options.startHour() ? "none"
-                            : hour == options.endHour() ? "translateX(-100%)" : "translateX(-50%)")
-                    .set("font-size", "var(--lumo-font-size-xxs)")
-                    .set("color", "var(--lumo-secondary-text-color)");
+            tick.addClassName("schedule-gantt__tick");
+            if (hour == options.startHour()) {
+                tick.addClassName("schedule-gantt__tick--first");
+            } else if (hour == options.endHour()) {
+                tick.addClassName("schedule-gantt__tick--last");
+            }
+            tick.getStyle().set("--left", ((hour - options.startHour()) * 100.0 / span) + "%");
             track.add(tick);
         }
         return line(new Div(), track);
     }
 
-    private Div rowComponent(Row row, Options options, Map<String, String> legend) {
-        String laneHeight = density.getValue().laneHeight;
-        int span = options.endHour() - options.startHour();
+    private Div rowComponent(Row row, Options options, Map<String, Integer> legend) {
         Div track = new Div();
-        track.getStyle().set("position", "relative").set("flex", "1")
-                .set("height", "calc(" + row.lanes().size() + " * " + laneHeight + ")")
-                .set("background", "repeating-linear-gradient(to right, var(--lumo-contrast-10pct) 0, "
-                        + "var(--lumo-contrast-10pct) 1px, transparent 1px, transparent calc(100% / " + span + "))")
-                .set("border-bottom", "1px solid var(--lumo-contrast-10pct)");
+        track.addClassName("schedule-gantt__track");
+        // geometry that depends on the data is handed to the stylesheet as custom properties
+        track.getStyle().set("--lanes", String.valueOf(row.lanes().size()))
+                .set("--hours", String.valueOf(options.endHour() - options.startHour()));
         for (int lane = 0; lane < row.lanes().size(); lane++) {
             for (Bar bar : row.lanes().get(lane)) {
-                String key = colorKey(bar);
-                String color = color(key);
-                legend.putIfAbsent(legendLabel(bar), color);
+                int hue = hue(colorKey(bar));
+                legend.putIfAbsent(legendLabel(bar), hue);
                 Span text = new Span(bar.label());
-                text.getStyle().set("position", "relative").set("z-index", "1");
+                text.addClassName("schedule-gantt__bar-text");
                 Div block = new Div(text);
-                addBreakHatching(block, bar);
+                block.addClassName("schedule-gantt__bar");
+                if (bar.locked()) {
+                    block.addClassName("schedule-gantt__bar--locked");
+                }
+                block.getStyle().set("--lane", String.valueOf(lane)).set("--hue", String.valueOf(hue))
+                        .set("--left", bar.leftPercent() + "%").set("--width", bar.widthPercent() + "%");
                 block.getElement().setAttribute("title", bar.tooltip() + (bar.locked()
                         ? " · " + I18n.t("schedule.gantt.locked") : ""));
-                block.getStyle().set("position", "absolute")
-                        .set("top", "calc(" + lane + " * " + laneHeight + " + 2px)")
-                        .set("height", "calc(" + laneHeight + " - 4px)")
-                        .set("left", bar.leftPercent() + "%").set("width", bar.widthPercent() + "%")
-                        .set("box-sizing", "border-box").set("padding", "0 0.35rem")
-                        .set("background", color).set("color", "white").set("border-radius", "4px")
-                        .set("font-size", "var(--lumo-font-size-xs)")
-                        .set("line-height", "calc(" + laneHeight + " - 6px)")
-                        .set("white-space", "nowrap").set("overflow", "hidden").set("text-overflow", "ellipsis")
-                        .set("border", bar.locked() ? "2px dashed white" : "1px solid rgba(0,0,0,0.15)");
+                addBreakHatching(block, bar);
                 track.add(block);
             }
         }
-        Span label = new Span(row.label());
-        label.getStyle().set("font-weight", "600").set("font-size", "var(--lumo-font-size-s)");
-        return line(new Div(label), track);
+        Div label = new Div(new Span(row.label()));
+        label.getElement().setAttribute("title", row.label());
+        return line(label, track);
     }
 
     private String colorKey(Bar bar) {
@@ -344,50 +322,42 @@ class ScheduleGanttChart extends VerticalLayout {
     private void addBreakHatching(Div block, Bar bar) {
         for (ScheduleGanttModel.BreakSegment segment : bar.breaks()) {
             Div hatch = new Div();
-            hatch.getStyle().set("position", "absolute").set("top", "0").set("bottom", "0")
-                    .set("left", segment.leftPercent() + "%").set("width", segment.widthPercent() + "%")
-                    .set("background", HATCH).set("pointer-events", "none")
-                    .set("border-left", "1px dashed rgba(255,255,255,0.85)")
-                    .set("border-right", "1px dashed rgba(255,255,255,0.85)").set("box-sizing", "border-box");
+            hatch.addClassName("schedule-gantt__hatch");
+            hatch.getStyle().set("--left", segment.leftPercent() + "%").set("--width", segment.widthPercent() + "%");
             block.add(hatch);
             breaksShown = true;
         }
     }
 
-    private Div legend(Map<String, String> legend) {
-        Div box = new Div();
-        box.getStyle().set("display", "flex").set("gap", "1rem").set("flex-wrap", "wrap")
-                .set("margin-top", "0.75rem").set("padding-left", LABEL_WIDTH);
+    private void fillLegend(Map<String, Integer> legend) {
         if (breaksShown) {
-            Span swatch = new Span();
-            swatch.getStyle().set("display", "inline-block").set("width", "0.8rem").set("height", "0.8rem")
-                    .set("border-radius", "3px").set("margin-right", "0.35rem")
-                    .set("border", "1px solid var(--lumo-contrast-30pct)").set("background", HATCH_LEGEND);
-            Span item = new Span(swatch, new Span(I18n.t("schedule.gantt.legend.break")));
-            item.getStyle().set("font-size", "var(--lumo-font-size-xs)");
-            box.add(item);
+            legendBox.add(legendItem(I18n.t("schedule.gantt.legend.break"), null));
         }
-        legend.forEach((name, color) -> {
-            Span swatch = new Span();
-            swatch.getStyle().set("display", "inline-block").set("width", "0.8rem").set("height", "0.8rem")
-                    .set("border-radius", "3px").set("background", color).set("margin-right", "0.35rem");
-            Span item = new Span(swatch, new Span(name));
-            item.getStyle().set("font-size", "var(--lumo-font-size-xs)");
-            box.add(item);
-        });
-        return box;
+        legend.forEach((name, hue) -> legendBox.add(legendItem(name, hue)));
+    }
+
+    private Span legendItem(String name, Integer hue) {
+        Span swatch = new Span();
+        swatch.addClassName("schedule-gantt__swatch");
+        if (hue == null) {
+            swatch.addClassName("schedule-gantt__swatch--break");
+        } else {
+            swatch.getStyle().set("--hue", String.valueOf(hue));
+        }
+        Span item = new Span(swatch, new Span(name));
+        item.addClassName("schedule-gantt__legend-item");
+        return item;
     }
 
     private Div line(Div labelCell, Div track) {
-        labelCell.getStyle().set("width", LABEL_WIDTH).set("flex", "none").set("padding-right", "0.5rem")
-                .set("align-self", "center");
+        labelCell.addClassName("schedule-gantt__label");
         Div line = new Div(labelCell, track);
-        line.getStyle().set("display", "flex").set("align-items", "stretch");
+        line.addClassName("schedule-gantt__line");
         return line;
     }
 
-    private static String color(String key) {
-        long hue = Math.floorMod(key.hashCode() * 67L, 360L);
-        return "hsl(" + hue + ", 55%, 38%)";
+    /** Stable colour of a legend key, as a hue (the stylesheet fixes saturation and lightness). */
+    private static int hue(String key) {
+        return (int) Math.floorMod(key.hashCode() * 67L, 360L);
     }
 }

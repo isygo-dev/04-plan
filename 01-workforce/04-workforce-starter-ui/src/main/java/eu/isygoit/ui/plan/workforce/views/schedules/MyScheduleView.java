@@ -4,10 +4,7 @@ import com.vaadin.flow.component.button.Button;
 import com.vaadin.flow.component.button.ButtonVariant;
 import com.vaadin.flow.component.html.Anchor;
 import com.vaadin.flow.component.html.Div;
-import com.vaadin.flow.component.html.H3;
 import com.vaadin.flow.component.icon.VaadinIcon;
-import com.vaadin.flow.component.orderedlayout.HorizontalLayout;
-import com.vaadin.flow.component.orderedlayout.VerticalLayout;
 import com.vaadin.flow.router.Route;
 import com.vaadin.flow.server.StreamResource;
 import com.vaadin.flow.spring.annotation.RouteScope;
@@ -36,7 +33,7 @@ import java.util.Objects;
 @Route(value = "workforce/my-schedule", layout = WorkforceMainLayout.class)
 @PermitAll
 @Slf4j
-public class MyScheduleView extends VerticalLayout {
+public class MyScheduleView extends Div {
 
     private final ScheduleFeignService service;
     private final Div schedules = WorkforceListCard.collection();
@@ -48,11 +45,7 @@ public class MyScheduleView extends VerticalLayout {
     @Autowired
     public MyScheduleView(ScheduleFeignService service) {
         this.service = service;
-        setSizeFull();
-        setPadding(false);
-        setSpacing(false);
-        addClassName("management-view");
-        addClassName("administration-view");
+        addClassNames("management-view", "administration-view", "schedule-view");
 
         StreamResource calendar = new StreamResource("my-workforce-schedule.ics", () -> {
             ResponseEntity<byte[]> response = service.exportMyCalendar();
@@ -66,19 +59,18 @@ public class MyScheduleView extends VerticalLayout {
         Button refresh = new Button(I18n.t("schedule.view.refresh"), VaadinIcon.REFRESH.create(),
                 event -> refresh());
         refresh.addThemeVariants(ButtonVariant.LUMO_TERTIARY);
-        HorizontalLayout headerActions = new HorizontalLayout(refresh, export);
-        headerActions.setAlignItems(Alignment.CENTER);
+        export.addClassName("schedule-actions__export");
+        Div headerActions = new Div(refresh, export);
+        headerActions.addClassName("schedule-actions__group");
         add(new PageHeader("schedule.mine.title", "schedule.mine.subtitle").withAction(headerActions));
 
-        VerticalLayout panel = new VerticalLayout(
-                new H3(I18n.t("schedule.mine.schedules")), schedules,
-                new H3(I18n.t("schedule.mine.assignments")), assignments,
-                new H3(I18n.t("schedule.notification.title")), notifications);
-        panel.setPadding(false);
-        panel.setSpacing(true);
-        panel.setWidthFull();
-        panel.addClassName("admin-panel");
-        add(panel);
+        // Notifications first (they are what an employee came for), then the schedules, then the assignments.
+        Div mine = new Div(
+                ScheduleWidgets.panel(I18n.t("schedule.notification.title"), null, notifications),
+                ScheduleWidgets.panel(I18n.t("schedule.mine.schedules"), null, schedules),
+                ScheduleWidgets.panel(I18n.t("schedule.mine.assignments"), null, assignments));
+        mine.addClassName("schedule-mine");
+        add(mine);
         showSelectionPrompt();
         refresh();
     }

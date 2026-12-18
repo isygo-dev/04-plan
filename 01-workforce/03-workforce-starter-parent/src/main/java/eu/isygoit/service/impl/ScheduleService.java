@@ -524,16 +524,7 @@ public class ScheduleService extends CodeAssignableTenantService<Long, Schedule,
                     "Independent Workforce verification rejected the Plan Core result: "
                             + violations.get(0).code() + ".");
         }
-        if (schedule.getReoptimizationStartDate() == null) {
-            assignments.deleteByTenantIgnoreCaseAndScheduleIdAndLockedFalse(tenant, schedule.getId());
-        } else {
-            List<ScheduleAssignment> replaceable = assignments.findByTenantIgnoreCaseAndScheduleId(
-                    tenant, schedule.getId()).stream()
-                    .filter(value -> !Boolean.TRUE.equals(value.getLocked()))
-                    .filter(value -> !fixedOutsideReoptimization(schedule, value))
-                    .toList();
-            assignments.deleteAll(replaceable);
-        }
+        deleteReplaceableAssignments(tenant, schedule);
         if (schedule.getBreakCoveragePolicy() == BreakCoveragePolicy.STAGGER) {
             staggerBreaks(schedule, assignmentsToVerify);
         }
@@ -544,6 +535,25 @@ public class ScheduleService extends CodeAssignableTenantService<Long, Schedule,
         schedule.setPlanJobStatus(status.status().name());
         schedules.save(schedule);
         return toDto(schedule, tenant);
+    }
+
+    /**
+     * Removes the assignments an import replaces (all unlocked ones, or those inside the reoptimisation window) and
+     * sends the deletions to the database at once. Hibernate runs inserts before deletes when it flushes, so without
+     * this a new row for the same task and employee would collide with the unique key of the row being replaced.
+     */
+    void deleteReplaceableAssignments(String tenant, Schedule schedule) {
+        if (schedule.getReoptimizationStartDate() == null) {
+            assignments.deleteByTenantIgnoreCaseAndScheduleIdAndLockedFalse(tenant, schedule.getId());
+        } else {
+            List<ScheduleAssignment> replaceable = assignments.findByTenantIgnoreCaseAndScheduleId(
+                    tenant, schedule.getId()).stream()
+                    .filter(value -> !Boolean.TRUE.equals(value.getLocked()))
+                    .filter(value -> !fixedOutsideReoptimization(schedule, value))
+                    .toList();
+            assignments.deleteAll(replaceable);
+        }
+        assignments.flush();
     }
 
     public ScheduleDto validate(String tenant, Long id) {

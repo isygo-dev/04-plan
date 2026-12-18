@@ -1,0 +1,809 @@
+// Workforce schedule screens (planning list, detail workspace, Gantt diagram, employee "my schedule").
+// Every visual rule of these screens lives here: the Java views only add class names, and pass geometry that
+// depends on data (bar position, lane count, colour hue...) as CSS custom properties (--left, --width, --lane...).
+// Mobile first: the base rules are the small-screen layout, wider screens are enhanced with min-width queries.
+
+$schedule-tablet: 768px;
+$schedule-desktop: 1100px;
+
+// ---------------------------------------------------------------------------------------------------------------
+// Page shell
+// ---------------------------------------------------------------------------------------------------------------
+
+.schedule-view {
+  display: flex;
+  flex-direction: column;
+  gap: var(--lumo-space-m);
+  min-width: 0;
+  width: 100%;
+  box-sizing: border-box;
+}
+
+.schedule-workspace {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--lumo-space-m);
+  align-items: start;
+  min-width: 0;
+
+  @media (min-width: $schedule-desktop) {
+    grid-template-columns: minmax(17rem, 22rem) minmax(0, 1fr);
+    gap: var(--lumo-space-l);
+  }
+}
+
+.schedule-main {
+  display: flex;
+  flex-direction: column;
+  gap: var(--lumo-space-m);
+  min-width: 0;
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Sidebar: the schedules to choose from (a swipeable strip on small screens, a sticky list on desktop)
+// ---------------------------------------------------------------------------------------------------------------
+
+.schedule-sidebar {
+  display: flex;
+  flex-direction: column;
+  gap: var(--lumo-space-s);
+  min-width: 0;
+
+  @media (min-width: $schedule-desktop) {
+    position: sticky;
+    top: var(--lumo-space-m);
+    max-height: calc(100vh - 7rem);
+  }
+
+  &__title {
+    margin: 0;
+    color: var(--lumo-secondary-text-color);
+    font-size: var(--lumo-font-size-xs);
+    font-weight: 600;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+  }
+
+  &__list {
+    min-width: 0;
+
+    // The shared card collection is a multi-column grid; here it is a strip (mobile) or a single column (desktop).
+    .workforce-card-list {
+      display: flex;
+      gap: var(--lumo-space-s);
+      padding-bottom: var(--lumo-space-xs);
+      overflow-x: auto;
+      scroll-snap-type: x proximity;
+      -webkit-overflow-scrolling: touch;
+
+      > * {
+        flex: 0 0 min(82%, 18rem);
+        scroll-snap-align: start;
+      }
+
+      @media (min-width: $schedule-desktop) {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr);
+        max-height: calc(100vh - 10rem);
+        overflow: hidden auto;
+
+        > * {
+          flex: none;
+        }
+      }
+    }
+  }
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Hero card: identity of the selected schedule, its status and where it stands in the lifecycle
+// ---------------------------------------------------------------------------------------------------------------
+
+.schedule-hero {
+  display: flex;
+  flex-direction: column;
+  gap: var(--lumo-space-m);
+  min-width: 0;
+  padding: var(--lumo-space-m);
+  border: 1px solid var(--lumo-contrast-10pct);
+  border-radius: var(--lumo-border-radius-l);
+  background: linear-gradient(135deg, var(--lumo-base-color) 0%, var(--lumo-primary-color-10pct) 160%);
+  box-shadow: var(--lumo-box-shadow-xs);
+
+  @media (min-width: $schedule-tablet) {
+    padding: var(--lumo-space-l);
+  }
+
+  &__top {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--lumo-space-s) var(--lumo-space-m);
+  }
+
+  &__title {
+    margin: 0;
+    color: var(--lumo-header-text-color);
+    font-size: var(--lumo-font-size-xl);
+    font-weight: 700;
+    line-height: 1.2;
+    overflow-wrap: anywhere;
+  }
+
+  &__meta {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--lumo-space-xs) var(--lumo-space-m);
+    color: var(--lumo-secondary-text-color);
+    font-size: var(--lumo-font-size-s);
+  }
+
+  &__meta-item {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--lumo-space-xs);
+    min-width: 0;
+
+    vaadin-icon {
+      width: 1rem;
+      height: 1rem;
+      color: var(--lumo-primary-color);
+    }
+  }
+}
+
+// Status pill: one tone per lifecycle status
+.schedule-status {
+  --schedule-status-fg: var(--lumo-secondary-text-color);
+  --schedule-status-bg: var(--lumo-contrast-10pct);
+
+  display: inline-flex;
+  align-items: center;
+  gap: var(--lumo-space-xs);
+  padding: 0.25rem 0.75rem;
+  border-radius: var(--lumo-border-radius-pill);
+  background: var(--schedule-status-bg);
+  color: var(--schedule-status-fg);
+  font-size: var(--lumo-font-size-s);
+  font-weight: 600;
+  white-space: nowrap;
+
+  &::before {
+    content: "";
+    width: 0.5rem;
+    height: 0.5rem;
+    border-radius: 50%;
+    background: currentColor;
+  }
+
+  &--generating {
+    --schedule-status-fg: var(--lumo-primary-text-color);
+    --schedule-status-bg: var(--lumo-primary-color-10pct);
+
+    &::before {
+      animation: schedule-pulse 1.2s ease-in-out infinite;
+    }
+  }
+
+  &--generated {
+    --schedule-status-fg: #4338ca;
+    --schedule-status-bg: #eef2ff;
+  }
+
+  &--validated {
+    --schedule-status-fg: var(--lumo-success-text-color);
+    --schedule-status-bg: var(--lumo-success-color-10pct);
+  }
+
+  &--published {
+    --schedule-status-fg: #0f766e;
+    --schedule-status-bg: #ccfbf1;
+  }
+}
+
+@keyframes schedule-pulse {
+  0%,
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+
+  50% {
+    opacity: 0.35;
+    transform: scale(0.7);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .schedule-status--generating::before {
+    animation: none;
+  }
+}
+
+// Lifecycle stepper: draft -> generating -> generated -> validated -> published
+.schedule-stepper {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+
+  &__step {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: var(--lumo-space-xs);
+    min-width: 0;
+    color: var(--lumo-tertiary-text-color);
+    font-size: var(--lumo-font-size-xs);
+    text-align: center;
+
+    // connector towards the previous step
+    &:not(:first-child)::before {
+      content: "";
+      position: absolute;
+      top: 0.7rem;
+      right: 50%;
+      width: 100%;
+      height: 2px;
+      background: var(--lumo-contrast-20pct);
+    }
+
+    &--done::before,
+    &--current::before {
+      background: var(--lumo-primary-color) !important;
+    }
+
+    &--done,
+    &--current {
+      color: var(--lumo-header-text-color);
+    }
+  }
+
+  &__dot {
+    z-index: 1;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 1.5rem;
+    height: 1.5rem;
+    border: 2px solid var(--lumo-contrast-30pct);
+    border-radius: 50%;
+    background: var(--lumo-base-color);
+    font-size: var(--lumo-font-size-xxs);
+    font-weight: 700;
+  }
+
+  &__step--done &__dot {
+    border-color: var(--lumo-primary-color);
+    background: var(--lumo-primary-color);
+    color: var(--lumo-primary-contrast-color);
+  }
+
+  &__step--current &__dot {
+    border-color: var(--lumo-primary-color);
+    box-shadow: 0 0 0 4px var(--lumo-primary-color-10pct);
+    color: var(--lumo-primary-text-color);
+  }
+
+  &__label {
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+
+    // small screens: only the current step keeps its label
+    display: none;
+
+    @media (min-width: $schedule-tablet) {
+      display: block;
+    }
+  }
+
+  &__step--current &__label {
+    display: block;
+    font-weight: 600;
+  }
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Actions: one primary action, a few secondary ones, the rest in a "more" menu
+// ---------------------------------------------------------------------------------------------------------------
+
+.schedule-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--lumo-space-s);
+  min-width: 0;
+
+  &__spacer {
+    flex: 1 1 auto;
+  }
+
+  // phones: the primary action takes the whole line, the others share the next one
+  @media (max-width: ($schedule-tablet - 1px)) {
+    > vaadin-button,
+    > .schedule-actions__group {
+      flex: 1 1 auto;
+    }
+
+    > .schedule-actions__primary {
+      flex-basis: 100%;
+    }
+  }
+
+  &__group {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--lumo-space-s);
+  }
+
+  &__export {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--lumo-space-xs);
+    padding: 0 var(--lumo-space-s);
+    color: var(--lumo-primary-text-color);
+    font-size: var(--lumo-font-size-s);
+    font-weight: 500;
+    text-decoration: none;
+
+    &:hover {
+      text-decoration: underline;
+    }
+  }
+}
+
+.schedule-menu__danger {
+  color: var(--lumo-error-text-color);
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Panels (cards that group one topic) and tabs
+// ---------------------------------------------------------------------------------------------------------------
+
+.schedule-panel {
+  display: flex;
+  flex-direction: column;
+  gap: var(--lumo-space-s);
+  min-width: 0;
+  padding: var(--lumo-space-m);
+  border: 1px solid var(--lumo-contrast-10pct);
+  border-radius: var(--lumo-border-radius-l);
+  background: var(--lumo-base-color);
+  box-shadow: var(--lumo-box-shadow-xs);
+
+  &__header {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: var(--lumo-space-xs) var(--lumo-space-m);
+  }
+
+  &__title {
+    margin: 0;
+    color: var(--lumo-header-text-color);
+    font-size: var(--lumo-font-size-l);
+    font-weight: 600;
+  }
+
+  &__hint {
+    margin: 0;
+    color: var(--lumo-secondary-text-color);
+    font-size: var(--lumo-font-size-s);
+  }
+}
+
+.schedule-tabs {
+  min-width: 0;
+
+  &::part(content) {
+    padding: var(--lumo-space-m) 0 0;
+  }
+
+  vaadin-tab {
+    gap: var(--lumo-space-xs);
+  }
+}
+
+.schedule-tab__count {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 1.25rem;
+  padding: 0 0.4rem;
+  border-radius: var(--lumo-border-radius-pill);
+  background: var(--lumo-contrast-10pct);
+  color: var(--lumo-secondary-text-color);
+  font-size: var(--lumo-font-size-xxs);
+  font-weight: 700;
+
+  &--alert {
+    background: var(--lumo-error-color-10pct);
+    color: var(--lumo-error-text-color);
+  }
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// KPI tiles
+// ---------------------------------------------------------------------------------------------------------------
+
+.schedule-kpis {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 10.5rem), 1fr));
+  gap: var(--lumo-space-s);
+  min-width: 0;
+}
+
+.schedule-kpi {
+  --kpi-accent: var(--lumo-contrast-30pct);
+
+  display: flex;
+  flex-direction: column;
+  gap: 0.125rem;
+  min-width: 0;
+  padding: var(--lumo-space-s) var(--lumo-space-m);
+  border: 1px solid var(--lumo-contrast-10pct);
+  border-left: 4px solid var(--kpi-accent);
+  border-radius: var(--lumo-border-radius-m);
+  background: var(--lumo-base-color);
+
+  &__value {
+    color: var(--lumo-header-text-color);
+    font-size: var(--lumo-font-size-xl);
+    font-weight: 700;
+    line-height: 1.15;
+  }
+
+  &__label {
+    color: var(--lumo-secondary-text-color);
+    font-size: var(--lumo-font-size-xs);
+  }
+
+  &--good {
+    --kpi-accent: var(--lumo-success-color);
+  }
+
+  &--warn {
+    --kpi-accent: var(--lumo-warning-color);
+  }
+
+  &--bad {
+    --kpi-accent: var(--lumo-error-color);
+  }
+
+  &--info {
+    --kpi-accent: var(--lumo-primary-color);
+  }
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Callouts, findings and tables
+// ---------------------------------------------------------------------------------------------------------------
+
+.schedule-callout {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--lumo-space-s);
+  padding: var(--lumo-space-s) var(--lumo-space-m);
+  border-radius: var(--lumo-border-radius-m);
+  background: var(--lumo-contrast-5pct);
+  color: var(--lumo-body-text-color);
+  font-size: var(--lumo-font-size-s);
+
+  vaadin-icon {
+    flex: none;
+    width: 1.125rem;
+    height: 1.125rem;
+  }
+
+  &--blocking {
+    background: var(--lumo-error-color-10pct);
+    color: var(--lumo-error-text-color);
+  }
+
+  &--warning {
+    background: var(--lumo-warning-color-10pct);
+    color: var(--lumo-warning-text-color);
+  }
+
+  &--ok {
+    background: var(--lumo-success-color-10pct);
+    color: var(--lumo-success-text-color);
+  }
+
+  &--info {
+    background: var(--lumo-primary-color-10pct);
+    color: var(--lumo-primary-text-color);
+  }
+}
+
+.schedule-grid {
+  min-width: 0;
+  width: 100%;
+  border: 1px solid var(--lumo-contrast-10pct);
+  border-radius: var(--lumo-border-radius-m);
+
+  &--dialog {
+    width: min(80vw, 70rem);
+    height: 24rem;
+    max-width: 100%;
+  }
+
+  &--dialog-small {
+    width: min(70vw, 56rem);
+    height: 24rem;
+    max-width: 100%;
+  }
+
+  &--alerts {
+    height: 18rem;
+  }
+
+  &--findings-scroll {
+    height: 24rem;
+  }
+}
+
+.schedule-comment {
+  width: 100%;
+}
+
+.schedule-dialog {
+  &--wide::part(overlay) {
+    width: min(80vw, 72rem);
+    max-width: 100%;
+  }
+
+  &--form::part(overlay) {
+    width: min(36rem, 100%);
+  }
+
+  @media (max-width: ($schedule-tablet - 1px)) {
+    &--wide::part(overlay),
+    &--form::part(overlay) {
+      width: 100%;
+      max-width: 100%;
+      max-height: 100%;
+      border-radius: 0;
+    }
+  }
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Gantt diagram
+// ---------------------------------------------------------------------------------------------------------------
+
+.schedule-gantt {
+  --gantt-label-width: 7rem;
+  --gantt-lane-height: 1.75rem;
+  --gantt-line: var(--lumo-contrast-10pct);
+
+  display: flex;
+  flex-direction: column;
+  gap: var(--lumo-space-s);
+  min-width: 0;
+
+  @media (min-width: $schedule-tablet) {
+    --gantt-label-width: 11rem;
+  }
+
+  &--compact {
+    --gantt-lane-height: 1.25rem;
+  }
+
+  &--comfortable {
+    --gantt-lane-height: 2.5rem;
+  }
+
+  &__controls {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 10rem), 1fr));
+    align-items: end;
+    gap: var(--lumo-space-s);
+    padding: var(--lumo-space-s);
+    border-radius: var(--lumo-border-radius-m);
+    background: var(--lumo-contrast-5pct);
+
+    > * {
+      min-width: 0;
+    }
+  }
+
+  &__scroll {
+    min-width: 0;
+    overflow-x: auto;
+    border: 1px solid var(--gantt-line);
+    border-radius: var(--lumo-border-radius-m);
+    background: var(--lumo-base-color);
+  }
+
+  &__chart {
+    min-width: 40rem;
+    padding: var(--lumo-space-xs) var(--lumo-space-s) var(--lumo-space-s) 0;
+
+    @media (min-width: $schedule-tablet) {
+      min-width: 56rem;
+    }
+  }
+
+  &__line {
+    display: flex;
+    align-items: stretch;
+  }
+
+  // The row label stays visible while the chart scrolls sideways on small screens.
+  &__label {
+    position: sticky;
+    left: 0;
+    z-index: 2;
+    flex: none;
+    box-sizing: border-box;
+    align-self: center;
+    width: var(--gantt-label-width);
+    padding: 0 var(--lumo-space-s);
+    overflow: hidden;
+    background: var(--lumo-base-color);
+    color: var(--lumo-header-text-color);
+    font-size: var(--lumo-font-size-s);
+    font-weight: 600;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  &__track {
+    position: relative;
+    flex: 1;
+    height: calc(var(--lanes, 1) * var(--gantt-lane-height));
+    border-bottom: 1px solid var(--gantt-line);
+    // one vertical line per visible hour (--hours is set by the view)
+    background: repeating-linear-gradient(
+        to right,
+        var(--gantt-line) 0,
+        var(--gantt-line) 1px,
+        transparent 1px,
+        transparent calc(100% / var(--hours, 24))
+    );
+
+    &--axis {
+      height: 1.25rem;
+      border-bottom: 0;
+      background: none;
+    }
+  }
+
+  &__tick {
+    position: absolute;
+    left: var(--left, 0%);
+    color: var(--lumo-secondary-text-color);
+    font-size: var(--lumo-font-size-xxs);
+    transform: translateX(-50%);
+
+    &--first {
+      transform: none;
+    }
+
+    &--last {
+      transform: translateX(-100%);
+    }
+  }
+
+  &__bar {
+    position: absolute;
+    top: calc(var(--lane, 0) * var(--gantt-lane-height) + 2px);
+    left: var(--left, 0%);
+    box-sizing: border-box;
+    width: var(--width, 0%);
+    height: calc(var(--gantt-lane-height) - 4px);
+    padding: 0 0.35rem;
+    overflow: hidden;
+    border: 1px solid rgba(0, 0, 0, 0.15);
+    border-radius: 4px;
+    background: hsl(var(--hue, 220), 55%, 38%);
+    color: #fff;
+    font-size: var(--lumo-font-size-xs);
+    line-height: calc(var(--gantt-lane-height) - 6px);
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    transition: filter 120ms ease, transform 120ms ease;
+
+    &:hover {
+      z-index: 3;
+      filter: brightness(1.12);
+      transform: translateY(-1px);
+    }
+
+    &--locked {
+      border: 2px dashed #fff;
+    }
+  }
+
+  &__bar-text {
+    position: relative;
+    z-index: 1;
+  }
+
+  // a break drawn as diagonal hatching inside a bar (the person is on break)
+  &__hatch {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    left: var(--left, 0%);
+    box-sizing: border-box;
+    width: var(--width, 0%);
+    border-right: 1px dashed rgba(255, 255, 255, 0.85);
+    border-left: 1px dashed rgba(255, 255, 255, 0.85);
+    background: repeating-linear-gradient(
+        45deg,
+        rgba(255, 255, 255, 0.65) 0,
+        rgba(255, 255, 255, 0.65) 3px,
+        rgba(0, 0, 0, 0.25) 3px,
+        rgba(0, 0, 0, 0.25) 6px
+    );
+    pointer-events: none;
+  }
+
+  &__legend {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--lumo-space-xs) var(--lumo-space-m);
+    font-size: var(--lumo-font-size-xs);
+  }
+
+  &__legend-item {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.35rem;
+  }
+
+  &__swatch {
+    display: inline-block;
+    width: 0.8rem;
+    height: 0.8rem;
+    border-radius: 3px;
+    background: hsl(var(--hue, 220), 55%, 38%);
+
+    &--break {
+      border: 1px solid var(--lumo-contrast-30pct);
+      background: repeating-linear-gradient(
+          45deg,
+          rgba(255, 255, 255, 0.9) 0,
+          rgba(255, 255, 255, 0.9) 2px,
+          rgba(0, 0, 0, 0.35) 2px,
+          rgba(0, 0, 0, 0.35) 4px
+      );
+    }
+  }
+
+  &__empty {
+    padding: var(--lumo-space-l);
+    color: var(--lumo-secondary-text-color);
+    text-align: center;
+  }
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Employee "my schedule" screen
+// ---------------------------------------------------------------------------------------------------------------
+
+.schedule-mine {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--lumo-space-m);
+  min-width: 0;
+
+  @media (min-width: $schedule-desktop) {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  &__wide {
+    @media (min-width: $schedule-desktop) {
+      grid-column: 1 / -1;
+    }
+  }
+}

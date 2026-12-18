@@ -15,11 +15,17 @@ import com.vaadin.flow.component.confirmdialog.ConfirmDialog;
 import com.vaadin.flow.component.grid.Grid;
 import com.vaadin.flow.component.html.Anchor;
 import com.vaadin.flow.component.html.Div;
+import com.vaadin.flow.component.html.H2;
 import com.vaadin.flow.component.html.H3;
 import com.vaadin.flow.component.html.Span;
+import com.vaadin.flow.component.contextmenu.MenuItem;
 import com.vaadin.flow.component.icon.VaadinIcon;
+import com.vaadin.flow.component.menubar.MenuBar;
+import com.vaadin.flow.component.menubar.MenuBarVariant;
 import com.vaadin.flow.component.orderedlayout.HorizontalLayout;
 import com.vaadin.flow.component.orderedlayout.VerticalLayout;
+import com.vaadin.flow.component.tabs.Tab;
+import com.vaadin.flow.component.tabs.TabSheet;
 import com.vaadin.flow.router.Route;
 import com.vaadin.flow.server.StreamResource;
 import com.vaadin.flow.spring.annotation.RouteScope;
@@ -55,13 +61,13 @@ import java.util.stream.Collectors;
 @Route(value = "workforce/schedules", layout = WorkforceMainLayout.class)
 @PermitAll
 @Slf4j
-public class ScheduleView extends VerticalLayout {
+public class ScheduleView extends Div {
     private final ScheduleFeignService service;
     private final SiteFeignService sites;
     private final RuleSetFeignService ruleSets;
     private final EmployeeFeignService employees;
     private final Div scheduleList = WorkforceListCard.collection();
-    private final VerticalLayout detail = new VerticalLayout();
+    private final Div detail = new Div();
     private List<ScheduleDto> scheduleItems = new ArrayList<>();
     private ScheduleDto selectedSchedule;
 
@@ -72,30 +78,29 @@ public class ScheduleView extends VerticalLayout {
         this.sites = sites;
         this.ruleSets = ruleSets;
         this.employees = employees;
-        setSizeFull();
-        setPadding(false);
-        setSpacing(false);
-        addClassName("management-view");
-        addClassName("administration-view");
-        addClassName("paginated-view");
+        addClassNames("management-view", "administration-view", "schedule-view");
         Button create = new Button(I18n.t("schedule.view.create"), VaadinIcon.PLUS.create(),
                 event -> createDialog().open());
         create.addThemeVariants(ButtonVariant.LUMO_PRIMARY);
         Button refresh = new Button(I18n.t("schedule.view.refresh"), VaadinIcon.REFRESH.create(),
                 event -> refresh());
         refresh.addThemeVariants(ButtonVariant.LUMO_TERTIARY);
-        HorizontalLayout headerActions = new HorizontalLayout(create, refresh);
-        headerActions.setAlignItems(HorizontalLayout.Alignment.CENTER);
+        Div headerActions = ScheduleWidgets.box("schedule-actions__group");
+        headerActions.add(create, refresh);
         add(new PageHeader("schedule.view.title", "schedule.view.subtitle").withAction(headerActions));
-        detail.setWidthFull();
-        detail.setPadding(false);
-        detail.setSpacing(false);
-        VerticalLayout panel = new VerticalLayout(scheduleList, detail);
-        panel.setPadding(false);
-        panel.setSpacing(false);
-        panel.setWidthFull();
-        panel.addClassName("admin-panel");
-        add(panel);
+
+        // Workspace: the schedules to choose from on the side (a swipeable strip on small screens), the selected
+        // schedule's hero, actions and tabs in the main area.
+        Span sidebarTitle = new Span(I18n.t("schedule.view.sidebar"));
+        sidebarTitle.addClassName("schedule-sidebar__title");
+        Div sidebarList = ScheduleWidgets.box("schedule-sidebar__list");
+        sidebarList.add(scheduleList);
+        Div sidebar = ScheduleWidgets.box("schedule-sidebar");
+        sidebar.add(sidebarTitle, sidebarList);
+        detail.addClassName("schedule-main");
+        Div workspace = ScheduleWidgets.box("schedule-workspace");
+        workspace.add(sidebar, detail);
+        add(workspace);
         refresh();
     }
 
@@ -195,150 +200,322 @@ public class ScheduleView extends VerticalLayout {
         selectedSchedule = schedule;
         renderScheduleList();
         detail.removeAll();
-        HorizontalLayout actions = new HorizontalLayout();
-        if (schedule.status() == ScheduleStatus.DRAFT) {
-            actions.add(new Button(I18n.t("schedule.action.options"), VaadinIcon.SLIDERS.create(),
-                            event -> optionsDialog(schedule).open()),
-                    new Button(I18n.t("schedule.action.preflight"), VaadinIcon.CLIPBOARD_CHECK.create(),
-                            event -> perform(() -> service.preflight(schedule.id()))),
-                    new Button(I18n.t("schedule.action.generate"), VaadinIcon.PLAY.create(),
-                            event -> perform(() -> service.generate(schedule.id()))));
-        } else if (schedule.status() == ScheduleStatus.GENERATED) {
-            // A finished Plan Core job must be imported before there is anything to validate.
-            Button validate = new Button(I18n.t("schedule.action.validate"), VaadinIcon.CHECK.create(),
-                    event -> perform(() -> service.validate(schedule.id())));
-            if (schedule.assignments().isEmpty()) {
-                validate.setEnabled(false);
-                validate.setTooltipText(I18n.t("schedule.action.validate.importFirst"));
+        detail.add(hero(schedule), actionBar(schedule));
+        boolean hasResult = !schedule.assignments().isEmpty();
+        if (!hasResult) {
+            detail.add(overview(schedule));
+            return;
+        }
+        // The result is organised in tabs: overview (figures and findings), diagram, tables, assignments.
+        TabSheet tabs = new TabSheet();
+        tabs.addClassName("schedule-tabs");
+        long blocking = schedule.findings().stream()
+                .filter(value -> value.severity() == ScheduleFindingSeverity.BLOCKING).count();
+        tabs.add(tab("schedule.tab.overview", blocking, true), overview(schedule));
+        tabs.add(tab("schedule.tab.gantt", 0, false), ganttPanel(schedule));
+        tabs.add(tab("schedule.tab.tables", 0, false), tablesPanel(schedule));
+        tabs.add(tab("schedule.tab.assignments", schedule.assignments().size(), false),
+                ScheduleWidgets.panel(I18n.t("schedule.tab.assignments"), null, assignmentGrid(schedule)));
+        detail.add(tabs);
+    }
+
+    /** A tab label with an optional counter (red when it counts something to act on). */
+    private Tab tab(String labelKey, long count, boolean alert) {
+        Tab tab = new Tab(new Span(I18n.t(labelKey)));
+        if (count > 0) {
+            Span badge = new Span(String.valueOf(count));
+            badge.addClassName("schedule-tab__count");
+            if (alert) {
+                badge.addClassName("schedule-tab__count--alert");
             }
-            actions.add(validate,
-                    new Button(I18n.t("schedule.action.reoptimize"), VaadinIcon.REFRESH.create(),
-                            event -> reoptimizationDialog(schedule).open()),
-                    new Button(I18n.t("schedule.action.scenario"), VaadinIcon.COPY.create(),
-                            event -> scenarioDialog(schedule).open()));
-        } else if (schedule.status() == ScheduleStatus.VALIDATED) {
-            actions.add(new Button(I18n.t("schedule.action.publish"), VaadinIcon.PAPERPLANE.create(),
-                    event -> publicationDialog(schedule).open()),
-                    new Button(I18n.t("schedule.action.reoptimize"), VaadinIcon.REFRESH.create(),
-                            event -> reoptimizationDialog(schedule).open()),
-                    new Button(I18n.t("schedule.action.scenario"), VaadinIcon.COPY.create(),
-                            event -> scenarioDialog(schedule).open()));
-        } else if (schedule.status() == ScheduleStatus.PUBLISHED) {
-            actions.add(new Button(I18n.t("schedule.action.publicationHistory"), VaadinIcon.CLOCK.create(),
-                            event -> publicationHistoryDialog(schedule).open()),
-                    new Button(I18n.t("schedule.action.scenario"), VaadinIcon.COPY.create(),
-                            event -> scenarioDialog(schedule).open()),
-                    new Button(I18n.t("schedule.action.reopen"), VaadinIcon.EDIT.create(),
-                            event -> perform(() -> service.reopenForRevision(schedule.id()))));
+            tab.add(badge);
         }
-        if (schedule.status() == ScheduleStatus.GENERATED || schedule.status() == ScheduleStatus.VALIDATED) {
-            Button reset = new Button(I18n.t("schedule.action.resetToDraft"), VaadinIcon.ROTATE_LEFT.create(),
-                    event -> confirmResetToDraft(schedule));
-            reset.addThemeVariants(ButtonVariant.LUMO_ERROR, ButtonVariant.LUMO_TERTIARY);
-            actions.add(reset);
+        return tab;
+    }
+
+    /** Identity of the schedule: code, status, site, period, rule set, engine and lifecycle position. */
+    private Component hero(ScheduleDto schedule) {
+        String title = StringUtils.hasText(schedule.code()) ? schedule.code() : I18n.t("schedule.view.untitled");
+        H2 heading = new H2(title);
+        heading.addClassName("schedule-hero__title");
+        Div top = ScheduleWidgets.box("schedule-hero__top");
+        top.add(heading, ScheduleWidgets.statusPill(schedule.status()));
+        Div meta = ScheduleWidgets.box("schedule-hero__meta");
+        meta.add(ScheduleWidgets.metaItem(VaadinIcon.MAP_MARKER, Objects.toString(schedule.siteName(), "—")),
+                ScheduleWidgets.metaItem(VaadinIcon.CALENDAR, schedule.startDate() + " – " + schedule.endDate()),
+                ScheduleWidgets.metaItem(VaadinIcon.SLIDERS, Objects.toString(schedule.ruleSetName(), "—")),
+                ScheduleWidgets.metaItem(VaadinIcon.COG, Objects.toString(schedule.engine(), "—")));
+        if (StringUtils.hasText(schedule.planJobStatus())) {
+            meta.add(ScheduleWidgets.metaItem(VaadinIcon.CLOUD, schedule.planJobStatus()));
         }
-        if (!schedule.assignments().isEmpty()) {
-            actions.add(new Button(I18n.t("schedule.action.audit"), VaadinIcon.LIST.create(),
-                    event -> assignmentAuditDialog(schedule).open()));
-        }
-        if (schedule.status() == ScheduleStatus.GENERATING) {
-            actions.add(new Button(I18n.t("schedule.action.refreshJob"), VaadinIcon.REFRESH.create(),
-                            event -> perform(() -> service.refreshJob(schedule.id()))),
-                    new Button(I18n.t("schedule.action.stop"), VaadinIcon.STOP.create(),
-                            event -> perform(() -> service.stop(schedule.id()))));
-            if ("CREATED".equals(schedule.planJobStatus()) || "ACCEPTED".equals(schedule.planJobStatus())) {
-                actions.add(new Button(I18n.t("schedule.action.cancel"), VaadinIcon.CLOSE.create(),
-                        event -> perform(() -> service.cancel(schedule.id()))));
+        Div hero = ScheduleWidgets.box("schedule-hero");
+        hero.add(top, meta, ScheduleWidgets.stepper(schedule.status()));
+        return hero;
+    }
+
+    private Button actionButton(String key, VaadinIcon icon, Runnable run) {
+        return new Button(I18n.t(key), icon.create(), event -> run.run());
+    }
+
+    /**
+     * One primary action (the natural next step), a few secondary ones, and the rest in a "more" menu, so the
+     * screen never shows more than a handful of buttons at once.
+     */
+    private Component actionBar(ScheduleDto schedule) {
+        Long id = schedule.id();
+        boolean hasResult = !schedule.assignments().isEmpty();
+        boolean jobDone = schedule.planJobId() != null && "SUCCEEDED".equals(schedule.planJobStatus());
+        Button primary = null;
+        List<Button> secondary = new ArrayList<>();
+        switch (schedule.status()) {
+            case DRAFT -> {
+                primary = actionButton("schedule.action.generate", VaadinIcon.PLAY,
+                        () -> perform(() -> service.generate(id)));
+                secondary.add(actionButton("schedule.action.preflight", VaadinIcon.CLIPBOARD_CHECK,
+                        () -> perform(() -> service.preflight(id))));
+                secondary.add(actionButton("schedule.action.options", VaadinIcon.SLIDERS,
+                        () -> optionsDialog(schedule).open()));
+            }
+            case GENERATING -> {
+                primary = actionButton("schedule.action.refreshJob", VaadinIcon.REFRESH,
+                        () -> perform(() -> service.refreshJob(id)));
+                secondary.add(actionButton("schedule.action.stop", VaadinIcon.STOP,
+                        () -> perform(() -> service.stop(id))));
+                if ("CREATED".equals(schedule.planJobStatus()) || "ACCEPTED".equals(schedule.planJobStatus())) {
+                    secondary.add(actionButton("schedule.action.cancel", VaadinIcon.CLOSE,
+                            () -> perform(() -> service.cancel(id))));
+                }
+            }
+            case GENERATED -> {
+                if (jobDone && !hasResult) {
+                    // A finished Plan Core job must be imported before there is anything to validate.
+                    primary = actionButton("schedule.action.import", VaadinIcon.DOWNLOAD,
+                            () -> perform(() -> service.importResult(id)));
+                } else {
+                    primary = actionButton("schedule.action.validate", VaadinIcon.CHECK,
+                            () -> perform(() -> service.validate(id)));
+                    if (!hasResult) {
+                        primary.setEnabled(false);
+                        primary.setTooltipText(I18n.t("schedule.action.validate.importFirst"));
+                    }
+                }
+                if (jobDone && hasResult) {
+                    secondary.add(actionButton("schedule.action.import", VaadinIcon.DOWNLOAD,
+                            () -> perform(() -> service.importResult(id))));
+                }
+                secondary.add(actionButton("schedule.action.reoptimize", VaadinIcon.REFRESH,
+                        () -> reoptimizationDialog(schedule).open()));
+                secondary.add(actionButton("schedule.action.scenario", VaadinIcon.COPY,
+                        () -> scenarioDialog(schedule).open()));
+            }
+            case VALIDATED -> {
+                primary = actionButton("schedule.action.publish", VaadinIcon.PAPERPLANE,
+                        () -> publicationDialog(schedule).open());
+                secondary.add(actionButton("schedule.action.reoptimize", VaadinIcon.REFRESH,
+                        () -> reoptimizationDialog(schedule).open()));
+                secondary.add(actionButton("schedule.action.scenario", VaadinIcon.COPY,
+                        () -> scenarioDialog(schedule).open()));
+            }
+            case PUBLISHED -> {
+                primary = actionButton("schedule.action.publicationHistory", VaadinIcon.CLOCK,
+                        () -> publicationHistoryDialog(schedule).open());
+                secondary.add(actionButton("schedule.action.scenario", VaadinIcon.COPY,
+                        () -> scenarioDialog(schedule).open()));
+                secondary.add(actionButton("schedule.action.reopen", VaadinIcon.EDIT,
+                        () -> perform(() -> service.reopenForRevision(id))));
             }
         }
-        if (schedule.planJobId() != null
-                && Set.of("INFEASIBLE", "FAILED", "UNKNOWN")
+        Div bar = ScheduleWidgets.box("schedule-actions");
+        if (primary != null) {
+            primary.addThemeVariants(ButtonVariant.LUMO_PRIMARY);
+            primary.addClassName("schedule-actions__primary");
+            bar.add(primary);
+        }
+        Div group = ScheduleWidgets.box("schedule-actions__group");
+        secondary.forEach(group::add);
+        if (!secondary.isEmpty()) {
+            bar.add(group);
+        }
+        bar.add(ScheduleWidgets.box("schedule-actions__spacer"));
+        if (hasResult) {
+            Anchor export = exportCsvLink(schedule);
+            export.addClassName("schedule-actions__export");
+            bar.add(export);
+        }
+        bar.add(moreMenu(schedule, hasResult));
+        return bar;
+    }
+
+    /** Rarely used actions: report, audit, explanation, scenario comparison and the destructive reset. */
+    private MenuBar moreMenu(ScheduleDto schedule, boolean hasResult) {
+        MenuBar menu = new MenuBar();
+        menu.addThemeVariants(MenuBarVariant.LUMO_TERTIARY);
+        MenuItem root = menu.addItem(VaadinIcon.ELLIPSIS_DOTS_V.create());
+        root.getElement().setAttribute("aria-label", I18n.t("schedule.action.more"));
+        root.getElement().setAttribute("title", I18n.t("schedule.action.more"));
+        root.getSubMenu().addItem(I18n.t("schedule.action.report"), event -> reportDialog(schedule).open());
+        if (hasResult) {
+            root.getSubMenu().addItem(I18n.t("schedule.action.audit"),
+                    event -> assignmentAuditDialog(schedule).open());
+        }
+        if (schedule.planJobId() != null && Set.of("INFEASIBLE", "FAILED", "UNKNOWN")
                 .contains(Objects.toString(schedule.planJobStatus(), "").toUpperCase(Locale.ROOT))) {
-            actions.add(new Button(I18n.t("schedule.action.explain"), VaadinIcon.QUESTION_CIRCLE.create(),
-                    event -> explanationDialog(schedule).open()));
+            root.getSubMenu().addItem(I18n.t("schedule.action.explain"),
+                    event -> explanationDialog(schedule).open());
         }
         if (schedule.planJobId() != null && !schedule.scenarioJobIds().isEmpty()) {
-            actions.add(new Button(I18n.t("schedule.action.compareScenario"), VaadinIcon.EXCHANGE.create(),
-                    event -> compareScenariosDialog(schedule).open()));
+            root.getSubMenu().addItem(I18n.t("schedule.action.compareScenario"),
+                    event -> compareScenariosDialog(schedule).open());
         }
-        actions.add(new Button(I18n.t("schedule.action.report"), VaadinIcon.FILE_TEXT_O.create(),
-                event -> reportDialog(schedule).open()));
-        if (schedule.planJobId() != null && "SUCCEEDED".equals(schedule.planJobStatus())) {
-            Button importButton = new Button(I18n.t("schedule.action.import"), VaadinIcon.DOWNLOAD.create(),
-                    event -> perform(() -> service.importResult(schedule.id())));
-            if (schedule.assignments().isEmpty()) {
-                importButton.addThemeVariants(ButtonVariant.LUMO_PRIMARY);
-            }
-            actions.add(importButton);
+        if (schedule.status() == ScheduleStatus.GENERATED || schedule.status() == ScheduleStatus.VALIDATED) {
+            MenuItem reset = root.getSubMenu().addItem(I18n.t("schedule.action.resetToDraft"),
+                    event -> confirmResetToDraft(schedule));
+            reset.addClassName("schedule-menu__danger");
         }
-        if (!schedule.assignments().isEmpty()) {
-            actions.add(exportCsvLink(schedule));
-        }
-        detail.add(actions);
+        return menu;
+    }
+
+    /** Next-step guidance, the key figures and the findings. */
+    private Component overview(ScheduleDto schedule) {
+        Div overview = ScheduleWidgets.box("schedule-main");
+        overview.add(nextStepHint(schedule));
         if (schedule.status() == ScheduleStatus.GENERATED || schedule.status() == ScheduleStatus.VALIDATED
                 || schedule.status() == ScheduleStatus.PUBLISHED) {
-            addMetrics(schedule);
+            Component kpis = kpiPanel(schedule);
+            if (kpis != null) {
+                overview.add(kpis);
+            }
         }
         if (!schedule.findings().isEmpty()) {
-            detail.add(new H3(I18n.t("schedule.section.findings")));
-            Grid<ScheduleFindingDto> findingGrid = new Grid<>(ScheduleFindingDto.class, false);
-            findingGrid.addComponentColumn(value -> {
-                        Span badge = new Span(I18n.t("schedule.finding.severity."
-                                + value.severity().name().toLowerCase(Locale.ROOT)));
-                        badge.getElement().getThemeList().add(value.severity() == ScheduleFindingSeverity.BLOCKING
-                                ? "badge error" : "badge warning");
-                        return badge;
-                    })
-                    .setHeader(I18n.t("schedule.finding.severity")).setAutoWidth(true).setFlexGrow(0)
-                    .setComparator(value -> value.severity());
-            findingGrid.addColumn(ScheduleFindingDto::code).setHeader(I18n.t("schedule.finding.code"))
-                    .setAutoWidth(true).setFlexGrow(0).setResizable(true);
-            // The message may be cut by the column width: the full text is always available as a tooltip.
-            findingGrid.addColumn(ScheduleFindingDto::message).setHeader(I18n.t("schedule.finding.message"))
-                    .setTooltipGenerator(ScheduleFindingDto::message).setFlexGrow(4).setResizable(true)
-                    .setWidth("26rem");
-            findingGrid.addColumn(value -> findingObjectTypeLabel(value.objectType()))
-                    .setHeader(I18n.t("schedule.finding.objectType"))
-                    .setTooltipGenerator(value -> findingObjectTypeLabel(value.objectType()))
-                    .setAutoWidth(true).setFlexGrow(0).setResizable(true);
-            findingGrid.addColumn(value -> Objects.toString(value.objectLabel(), value.objectId()))
-                    .setHeader(I18n.t("schedule.finding.objectId"))
-                    .setTooltipGenerator(value -> Objects.toString(value.objectLabel(), value.objectId()))
-                    .setFlexGrow(2).setResizable(true).setWidth("16rem");
-            findingGrid.setItems(schedule.findings().stream()
-                    .sorted(Comparator.comparing(ScheduleFindingDto::severity)
-                            .thenComparing(ScheduleFindingDto::code, Comparator.nullsLast(String::compareTo)))
-                    .toList());
-            if (schedule.findings().size() <= 10) {
-                findingGrid.setAllRowsVisible(true);
-            } else {
-                findingGrid.setHeight("24rem");
-            }
-            detail.add(findingGrid);
-            long blockingCount = schedule.findings().stream()
-                    .filter(value -> value.severity() == ScheduleFindingSeverity.BLOCKING).count();
-            detail.add(new Span(I18n.t("schedule.finding.summary", String.valueOf(blockingCount))));
+            overview.add(findingsPanel(schedule));
         }
-        if (!schedule.assignments().isEmpty()) {
-            detail.add(new H3(I18n.t("schedule.section.gantt")));
-            detail.add(new ScheduleGanttChart(schedule,
-                    () -> {
-                        ResponseEntity<UserPreferenceDto> response = service.myGanttPreferences();
-                        return response == null || response.getBody() == null ? null : response.getBody().value();
-                    },
-                    value -> service.saveMyGanttPreferences(new UserPreferenceDto(value))));
-            if (schedule.assignments().stream().anyMatch(value -> value.machineId() != null)) {
-                detail.add(new H3(I18n.t("schedule.section.machineGrid")));
-                detail.add(machineScheduleGrid(schedule));
+        return overview;
+    }
+
+    private Component nextStepHint(ScheduleDto schedule) {
+        boolean hasResult = !schedule.assignments().isEmpty();
+        return switch (schedule.status()) {
+            case DRAFT -> ScheduleWidgets.callout(VaadinIcon.INFO_CIRCLE_O, "info", I18n.t("schedule.hint.draft"));
+            case GENERATING -> ScheduleWidgets.callout(VaadinIcon.HOURGLASS, "info",
+                    I18n.t("schedule.hint.generating"));
+            case GENERATED -> hasResult
+                    ? ScheduleWidgets.callout(VaadinIcon.INFO_CIRCLE_O, "info", I18n.t("schedule.hint.validate"))
+                    : ScheduleWidgets.callout(VaadinIcon.DOWNLOAD, "warning", I18n.t("schedule.hint.import"));
+            case VALIDATED -> ScheduleWidgets.callout(VaadinIcon.CHECK_CIRCLE_O, "ok",
+                    I18n.t("schedule.hint.publish"));
+            case PUBLISHED -> ScheduleWidgets.callout(VaadinIcon.CHECK_CIRCLE_O, "ok",
+                    I18n.t("schedule.hint.published"));
+        };
+    }
+
+    /** The key figures of the schedule as tiles (null when they cannot be computed). */
+    private Component kpiPanel(ScheduleDto schedule) {
+        try {
+            ResponseEntity<ScheduleMetricsDto> response = service.metrics(schedule.id());
+            if (response == null || response.getBody() == null) {
+                throw new IllegalStateException("No schedule metrics were returned.");
             }
-            detail.add(new H3(I18n.t("schedule.section.grid")));
-            detail.add(employeeDayGrid(schedule));
-            if (schedule.assignments().stream().anyMatch(value -> value.positionId() != null)) {
-                detail.add(new H3(I18n.t("schedule.section.positionGrid")));
-                detail.add(positionDayGrid(schedule));
+            ScheduleMetricsDto metrics = response.getBody();
+            Div tiles = ScheduleWidgets.box("schedule-kpis");
+            tiles.add(ScheduleWidgets.kpi(I18n.t("schedule.kpi.coverage"),
+                    String.format(Locale.ROOT, "%.1f %%", metrics.coveragePercent()),
+                    ScheduleWidgets.coverageTone(metrics.coveragePercent())));
+            if (metrics.requiredMachineOperatorSlots() > 0) {
+                tiles.add(ScheduleWidgets.kpi(I18n.t("schedule.kpi.machineCoverage"),
+                        String.format(Locale.ROOT, "%.1f %%", metrics.machineCoveragePercent()),
+                        ScheduleWidgets.coverageTone(metrics.machineCoveragePercent())));
+                tiles.add(ScheduleWidgets.kpi(I18n.t("schedule.kpi.machineSlots"),
+                        metrics.filledMachineOperatorSlots() + " / " + metrics.requiredMachineOperatorSlots(),
+                        ScheduleWidgets.Tone.INFO));
             }
-            detail.add(assignmentGrid(schedule));
+            tiles.add(ScheduleWidgets.kpi(I18n.t("schedule.kpi.plannedHours"),
+                    String.format(Locale.ROOT, "%.1f h", metrics.plannedHours()), ScheduleWidgets.Tone.NEUTRAL));
+            tiles.add(ScheduleWidgets.kpi(I18n.t("schedule.kpi.overtime"),
+                    String.format(Locale.ROOT, "%.1f h", metrics.contractOvertimeHours()),
+                    metrics.contractOvertimeHours() > 0 ? ScheduleWidgets.Tone.WARN : ScheduleWidgets.Tone.GOOD));
+            tiles.add(ScheduleWidgets.kpi(I18n.t("schedule.kpi.employees"),
+                    String.valueOf(metrics.employeeCount()), ScheduleWidgets.Tone.NEUTRAL));
+            tiles.add(ScheduleWidgets.kpi(I18n.t("schedule.kpi.nightShifts"),
+                    String.valueOf(metrics.nightShifts()), ScheduleWidgets.Tone.NEUTRAL));
+            tiles.add(ScheduleWidgets.kpi(I18n.t("schedule.kpi.weekendShifts"),
+                    String.valueOf(metrics.weekendShifts()), ScheduleWidgets.Tone.NEUTRAL));
+            tiles.add(ScheduleWidgets.kpi(I18n.t("schedule.kpi.cost"),
+                    String.format(Locale.ROOT, "%.0f", metrics.estimatedCost()), ScheduleWidgets.Tone.NEUTRAL));
+            return ScheduleWidgets.panel(I18n.t("schedule.panel.kpis"), null, tiles);
+        } catch (RuntimeException exception) {
+            log.error("Failed to calculate metrics for Workforce schedule {}", schedule.id(), exception);
+            AppNotifications.error(I18n.t("schedule.metrics.error"));
+            return null;
         }
+    }
+
+    /** The findings of the preflight check or the validation, blocking ones first. */
+    private Component findingsPanel(ScheduleDto schedule) {
+        Grid<ScheduleFindingDto> findingGrid = new Grid<>(ScheduleFindingDto.class, false);
+        findingGrid.addClassName("schedule-grid");
+        findingGrid.addComponentColumn(value -> {
+                    Span badge = new Span(I18n.t("schedule.finding.severity."
+                            + value.severity().name().toLowerCase(Locale.ROOT)));
+                    badge.getElement().getThemeList().add(value.severity() == ScheduleFindingSeverity.BLOCKING
+                            ? "badge error" : "badge warning");
+                    return badge;
+                })
+                .setHeader(I18n.t("schedule.finding.severity")).setAutoWidth(true).setFlexGrow(0)
+                .setComparator(value -> value.severity());
+        findingGrid.addColumn(ScheduleFindingDto::code).setHeader(I18n.t("schedule.finding.code"))
+                .setAutoWidth(true).setFlexGrow(0).setResizable(true);
+        // The message may be cut by the column width: the full text is always available as a tooltip.
+        findingGrid.addColumn(ScheduleFindingDto::message).setHeader(I18n.t("schedule.finding.message"))
+                .setTooltipGenerator(ScheduleFindingDto::message).setFlexGrow(4).setResizable(true);
+        findingGrid.addColumn(value -> findingObjectTypeLabel(value.objectType()))
+                .setHeader(I18n.t("schedule.finding.objectType"))
+                .setTooltipGenerator(value -> findingObjectTypeLabel(value.objectType()))
+                .setAutoWidth(true).setFlexGrow(0).setResizable(true);
+        findingGrid.addColumn(value -> Objects.toString(value.objectLabel(), value.objectId()))
+                .setHeader(I18n.t("schedule.finding.objectId"))
+                .setTooltipGenerator(value -> Objects.toString(value.objectLabel(), value.objectId()))
+                .setFlexGrow(2).setResizable(true);
+        findingGrid.setItems(schedule.findings().stream()
+                .sorted(Comparator.comparing(ScheduleFindingDto::severity)
+                        .thenComparing(ScheduleFindingDto::code, Comparator.nullsLast(String::compareTo)))
+                .toList());
+        if (schedule.findings().size() <= 10) {
+            findingGrid.setAllRowsVisible(true);
+        } else {
+            findingGrid.addClassName("schedule-grid--findings-scroll");
+        }
+        long blockingCount = schedule.findings().stream()
+                .filter(value -> value.severity() == ScheduleFindingSeverity.BLOCKING).count();
+        Div summary = blockingCount > 0
+                ? ScheduleWidgets.callout(VaadinIcon.WARNING, "blocking",
+                I18n.t("schedule.finding.summary", String.valueOf(blockingCount)))
+                : ScheduleWidgets.callout(VaadinIcon.INFO_CIRCLE_O, "warning",
+                I18n.t("schedule.finding.summary.noBlocking"));
+        return ScheduleWidgets.panel(I18n.t("schedule.section.findings"), null, summary, findingGrid);
+    }
+
+    private Component ganttPanel(ScheduleDto schedule) {
+        return ScheduleWidgets.panel(I18n.t("schedule.section.gantt"), null, new ScheduleGanttChart(schedule,
+                () -> {
+                    ResponseEntity<UserPreferenceDto> response = service.myGanttPreferences();
+                    return response == null || response.getBody() == null ? null : response.getBody().value();
+                },
+                value -> service.saveMyGanttPreferences(new UserPreferenceDto(value))));
+    }
+
+    /** The grids: machine operations, employees per day and positions per day. */
+    private Component tablesPanel(ScheduleDto schedule) {
+        Div tables = ScheduleWidgets.box("schedule-main");
+        if (schedule.assignments().stream().anyMatch(value -> value.machineId() != null)) {
+            tables.add(ScheduleWidgets.panel(I18n.t("schedule.section.machineGrid"), null,
+                    machineScheduleGrid(schedule)));
+        }
+        tables.add(ScheduleWidgets.panel(I18n.t("schedule.section.grid"), null, employeeDayGrid(schedule)));
+        if (schedule.assignments().stream().anyMatch(value -> value.positionId() != null)) {
+            tables.add(ScheduleWidgets.panel(I18n.t("schedule.section.positionGrid"), null,
+                    positionDayGrid(schedule)));
+        }
+        return tables;
     }
 
     /** Localised name of the kind of object a finding refers to; unknown kinds are shown as received. */
@@ -361,6 +538,7 @@ public class ScheduleView extends VerticalLayout {
                     .add(assignment);
         }
         Grid<EmployeeScheduleRow> grid = new Grid<>(EmployeeScheduleRow.class, false);
+        grid.addClassName("schedule-grid");
         grid.addColumn(EmployeeScheduleRow::label).setHeader(I18n.t("schedule.grid.employee")).setFrozen(true);
         for (LocalDate day = schedule.startDate(); !day.isAfter(schedule.endDate()); day = day.plusDays(1)) {
             LocalDate columnDate = day;
@@ -387,6 +565,7 @@ public class ScheduleView extends VerticalLayout {
                         ignored -> new MachineScheduleRow(assignment)).add(assignment));
 
         Grid<MachineScheduleRow> grid = new Grid<>(MachineScheduleRow.class, false);
+        grid.addClassName("schedule-grid");
         grid.addColumn(MachineScheduleRow::date).setHeader(I18n.t("schedule.assignment.date")).setAutoWidth(true);
         grid.addColumn(MachineScheduleRow::shift).setHeader(I18n.t("schedule.assignment.shift")).setAutoWidth(true);
         grid.addColumn(MachineScheduleRow::machine).setHeader(I18n.t("schedule.assignment.machine")).setAutoWidth(true);
@@ -469,6 +648,7 @@ public class ScheduleView extends VerticalLayout {
                     .add(assignment);
         }
         Grid<PositionScheduleRow> grid = new Grid<>(PositionScheduleRow.class, false);
+        grid.addClassName("schedule-grid");
         grid.addColumn(PositionScheduleRow::label).setHeader(I18n.t("schedule.grid.position")).setFrozen(true);
         for (LocalDate day = schedule.startDate(); !day.isAfter(schedule.endDate()); day = day.plusDays(1)) {
             LocalDate columnDate = day;
@@ -582,7 +762,7 @@ public class ScheduleView extends VerticalLayout {
         dialog.setHeaderTitle(I18n.t("schedule.publication.title"));
         TextArea comment = new TextArea(I18n.t("schedule.publication.comment"));
         comment.setMaxLength(1000);
-        comment.setWidthFull();
+        comment.addClassName("schedule-comment");
         Button publish = new Button(I18n.t("schedule.action.publish"), event -> {
             try {
                 service.publish(schedule.id(), new SchedulePublishRequest(comment.getValue()));
@@ -617,8 +797,7 @@ public class ScheduleView extends VerticalLayout {
             log.error("Failed to load publication history for schedule {}", schedule.id(), exception);
             AppNotifications.error(I18n.t("schedule.publication.history.error"));
         }
-        grid.setWidth("70vw");
-        grid.setHeight("24rem");
+        grid.addClassNames("schedule-grid", "schedule-grid--dialog-small");
         dialog.add(grid);
         dialog.getFooter().add(new Button(I18n.t("schedule.assignment.delete.cancel"), event -> dialog.close()));
         return dialog;
@@ -640,8 +819,7 @@ public class ScheduleView extends VerticalLayout {
             log.error("Failed to load assignment audit for schedule {}", schedule.id(), exception);
             AppNotifications.error(I18n.t("schedule.audit.error"));
         }
-        grid.setWidth("80vw");
-        grid.setHeight("24rem");
+        grid.addClassNames("schedule-grid", "schedule-grid--dialog");
         dialog.add(grid);
         dialog.getFooter().add(new Button(I18n.t("schedule.assignment.delete.cancel"), event -> dialog.close()));
         return dialog;
@@ -711,7 +889,7 @@ public class ScheduleView extends VerticalLayout {
                 AppNotifications.error(I18n.t("schedule.scenario.error", exception.getMessage()));
             }
         });
-        dialog.setWidth("36rem");
+        dialog.addClassName("schedule-dialog--form");
         dialog.add(name, seed, preferenceWeight, loadBalanceWeight, planStabilityWeight, overtimeWeight,
                 relaxedRules, relaxationPenalty);
         dialog.getFooter().add(new Button(I18n.t("schedule.assignment.delete.cancel"), event -> dialog.close()), create);
@@ -744,8 +922,7 @@ public class ScheduleView extends VerticalLayout {
             grid.addColumn(ScheduleExplanationDto.Item::suggestedAction)
                     .setHeader(I18n.t("schedule.explanation.suggestion"));
             grid.setItems(explanation.items());
-            grid.setWidth("80vw");
-            grid.setHeight("24rem");
+            grid.addClassNames("schedule-grid", "schedule-grid--dialog");
             dialog.add(grid);
         } catch (RuntimeException exception) {
             log.error("Failed to load infeasibility explanation for Workforce schedule {}", schedule.id(), exception);
@@ -848,7 +1025,7 @@ public class ScheduleView extends VerticalLayout {
             alertGrid.addColumn(ScheduleQualificationAlertDto::daysUntilExpiry)
                     .setHeader(I18n.t("schedule.report.daysRemaining"));
             alertGrid.setItems(alerts);
-            alertGrid.setHeight("18rem");
+            alertGrid.addClassNames("schedule-grid", "schedule-grid--alerts");
             String filename = "workforce-report-" + schedule.code().replaceAll("[^A-Za-z0-9._-]", "_") + ".csv";
             StreamResource resource = new StreamResource(filename, () -> new ByteArrayInputStream(
                     buildReportCsv(schedule, metrics, alerts).getBytes(StandardCharsets.UTF_8)));
@@ -863,7 +1040,7 @@ public class ScheduleView extends VerticalLayout {
             log.error("Failed to build Workforce report for schedule {}", schedule.id(), exception);
             dialog.add(new Span(I18n.t("schedule.report.error")));
         }
-        dialog.setWidth("80vw");
+        dialog.addClassName("schedule-dialog--wide");
         dialog.getFooter().add(new Button(I18n.t("schedule.assignment.delete.cancel"), event -> dialog.close()));
         return dialog;
     }
@@ -915,37 +1092,6 @@ public class ScheduleView extends VerticalLayout {
                     alert.daysUntilExpiry());
         }
         return csv.toString();
-    }
-
-    private void addMetrics(ScheduleDto schedule) {
-        try {
-            ResponseEntity<ScheduleMetricsDto> response = service.metrics(schedule.id());
-            if (response == null || response.getBody() == null) {
-                throw new IllegalStateException("No schedule metrics were returned.");
-            }
-            ScheduleMetricsDto metrics = response.getBody();
-            HorizontalLayout row = new HorizontalLayout(
-                    new Span(I18n.t("schedule.metrics.coverage", String.format(Locale.ROOT,
-                            "%.1f", metrics.coveragePercent()))),
-                    new Span(I18n.t("schedule.metrics.machineCoverage", String.format(Locale.ROOT,
-                            "%.1f", metrics.machineCoveragePercent()))),
-                    new Span(I18n.t("schedule.metrics.machineCoverageSlots",
-                            String.valueOf(metrics.filledMachineOperatorSlots()),
-                            String.valueOf(metrics.requiredMachineOperatorSlots()))),
-                    new Span(I18n.t("schedule.metrics.plannedHours", String.format(Locale.ROOT,
-                            "%.2f", metrics.plannedHours()))),
-                    new Span(I18n.t("schedule.metrics.overtime", String.format(Locale.ROOT,
-                            "%.2f", metrics.contractOvertimeHours()))),
-                    new Span(I18n.t("schedule.metrics.employeeCount", String.valueOf(metrics.employeeCount()))),
-                    new Span(I18n.t("schedule.metrics.nightShifts", String.valueOf(metrics.nightShifts()))),
-                    new Span(I18n.t("schedule.metrics.weekendShifts", String.valueOf(metrics.weekendShifts()))),
-                    new Span(I18n.t("schedule.metrics.cost", String.format(Locale.ROOT,
-                            "%.2f", metrics.estimatedCost()))));
-            detail.add(row);
-        } catch (RuntimeException exception) {
-            log.error("Failed to calculate metrics for Workforce schedule {}", schedule.id(), exception);
-            AppNotifications.error(I18n.t("schedule.metrics.error"));
-        }
     }
 
     private void perform(java.util.function.Supplier<ResponseEntity<ScheduleDto>> action) {
