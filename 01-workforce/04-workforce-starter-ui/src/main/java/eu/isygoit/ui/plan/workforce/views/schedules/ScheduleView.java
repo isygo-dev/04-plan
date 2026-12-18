@@ -367,6 +367,11 @@ public class ScheduleView extends Div {
             root.getSubMenu().addItem(I18n.t("schedule.action.compareScenario"),
                     event -> compareScenariosDialog(schedule).open());
         }
+        if (schedule.status() == ScheduleStatus.GENERATED || schedule.status() == ScheduleStatus.VALIDATED) {
+            // After a modification the published versions stay available, read only.
+            root.getSubMenu().addItem(I18n.t("schedule.action.publicationHistory"),
+                    event -> publicationHistoryDialog(schedule).open());
+        }
         if (schedule.status() == ScheduleStatus.PUBLISHED) {
             MenuItem archive = root.getSubMenu().addItem(I18n.t("schedule.action.archive"),
                     event -> confirmArchive(schedule));
@@ -819,6 +824,15 @@ public class ScheduleView extends Div {
                 String.valueOf(value.addedCount()), String.valueOf(value.removedCount()),
                 String.valueOf(value.changedCount())))
                 .setHeader(I18n.t("schedule.publication.changes"));
+        // A published version is consulted read only, as it was published, even after the schedule was modified.
+        grid.addComponentColumn(value -> {
+            Button open = new Button(I18n.t("schedule.version.view"), VaadinIcon.EYE.create(),
+                    event -> new SchedulePublishedVersionDialog(service, schedule, value).open());
+            open.addThemeVariants(ButtonVariant.LUMO_TERTIARY);
+            return open;
+        }).setHeader(I18n.t("schedule.version.view")).setAutoWidth(true).setFlexGrow(0);
+        grid.addItemDoubleClickListener(event -> new SchedulePublishedVersionDialog(service, schedule,
+                event.getItem()).open());
         try {
             ResponseEntity<List<SchedulePublicationDto>> response = service.publicationHistory(schedule.id());
             grid.setItems(response == null || response.getBody() == null ? List.of() : response.getBody());
