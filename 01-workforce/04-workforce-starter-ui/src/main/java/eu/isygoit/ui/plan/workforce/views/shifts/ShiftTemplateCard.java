@@ -44,6 +44,18 @@ public final class ShiftTemplateCard extends BaseCard<ShiftTemplateView, Void> {
                 WorkforceCardContent.detail(I18n.t("shiftTemplate.card.hours",
                         String.valueOf(item.getStartTime()), String.valueOf(item.getEndTime()))),
                 WorkforceCardContent.detail(I18n.t("shiftTemplate.card.netDuration",
-                        String.valueOf(item.getNetDurationMinutes()))));
+                        String.valueOf(item.getNetDurationMinutes()))),
+                WorkforceCardContent.detail(breaksSummary()));
+    }
+
+    /** Example: "10:00–10:15, 12:00–12:30"; the total pause when no break is scheduled. */
+    private String breaksSummary() {
+        if (item.getBreaks() == null || item.getBreaks().isEmpty()) {
+            return I18n.t("shiftTemplate.card.pause", String.valueOf(
+                    item.getPauseMinutes() == null ? 0 : item.getPauseMinutes()));
+        }
+        return I18n.t("shiftTemplate.card.breaks", item.getBreaks().stream()
+                .map(value -> value.getStartTime() + "–" + value.getEndTime())
+                .collect(java.util.stream.Collectors.joining(", ")));
     }
 }

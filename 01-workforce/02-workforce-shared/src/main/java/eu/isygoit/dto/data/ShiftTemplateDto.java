@@ -21,5 +21,6 @@ public class ShiftTemplateDto extends AuditableIdAssignableDto<Long> {
     @NotNull private LocalTime endTime;
     @NotNull @Min(0) @lombok.Builder.Default private Integer pauseMinutes = 0;
     private Integer netDurationMinutes;
+    @Valid @lombok.Builder.Default private java.util.List<ShiftBreakDto> breaks = new java.util.ArrayList<>();
     @NotNull @lombok.Builder.Default private Boolean active = true;
 }

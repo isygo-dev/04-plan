@@ -204,8 +204,14 @@ public class ScheduleView extends VerticalLayout {
                     new Button(I18n.t("schedule.action.generate"), VaadinIcon.PLAY.create(),
                             event -> perform(() -> service.generate(schedule.id()))));
         } else if (schedule.status() == ScheduleStatus.GENERATED) {
-            actions.add(new Button(I18n.t("schedule.action.validate"), VaadinIcon.CHECK.create(),
-                    event -> perform(() -> service.validate(schedule.id()))),
+            // A finished Plan Core job must be imported before there is anything to validate.
+            Button validate = new Button(I18n.t("schedule.action.validate"), VaadinIcon.CHECK.create(),
+                    event -> perform(() -> service.validate(schedule.id())));
+            if (schedule.assignments().isEmpty()) {
+                validate.setEnabled(false);
+                validate.setTooltipText(I18n.t("schedule.action.validate.importFirst"));
+            }
+            actions.add(validate,
                     new Button(I18n.t("schedule.action.reoptimize"), VaadinIcon.REFRESH.create(),
                             event -> reoptimizationDialog(schedule).open()),
                     new Button(I18n.t("schedule.action.scenario"), VaadinIcon.COPY.create(),
@@ -252,8 +258,12 @@ public class ScheduleView extends VerticalLayout {
         actions.add(new Button(I18n.t("schedule.action.report"), VaadinIcon.FILE_TEXT_O.create(),
                 event -> reportDialog(schedule).open()));
         if (schedule.planJobId() != null && "SUCCEEDED".equals(schedule.planJobStatus())) {
-            actions.add(new Button(I18n.t("schedule.action.import"), VaadinIcon.DOWNLOAD.create(),
-                    event -> perform(() -> service.importResult(schedule.id()))));
+            Button importButton = new Button(I18n.t("schedule.action.import"), VaadinIcon.DOWNLOAD.create(),
+                    event -> perform(() -> service.importResult(schedule.id())));
+            if (schedule.assignments().isEmpty()) {
+                importButton.addThemeVariants(ButtonVariant.LUMO_PRIMARY);
+            }
+            actions.add(importButton);
         }
         if (!schedule.assignments().isEmpty()) {
             actions.add(exportCsvLink(schedule));

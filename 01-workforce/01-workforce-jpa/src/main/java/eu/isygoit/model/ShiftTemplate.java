@@ -12,6 +12,8 @@ import lombok.experimental.SuperBuilder;
 import org.hibernate.annotations.ColumnDefault;
 
 import java.time.LocalTime;
+import java.util.ArrayList;
+import java.util.List;
 
 @Data
 @SuperBuilder
@@ -52,6 +54,17 @@ public class ShiftTemplate extends AuditableEntity<Long> implements ITenantAssig
     @ColumnDefault("0")
     @Builder.Default
     private Integer pauseMinutes = 0;
+
+    /**
+     * Scheduled breaks (start and end time inside the shift). When present, {@code pauseMinutes} is their total.
+     */
+    @ElementCollection
+    @CollectionTable(name = "T_SHIFT_TEMPLATE_BREAK",
+            joinColumns = @JoinColumn(name = "shift_template_id",
+                    foreignKey = @ForeignKey(name = "FK_SHIFT_TEMPLATE_BREAK_REF_SHIFT")))
+    @OrderColumn(name = "order_index")
+    @Builder.Default
+    private List<ShiftBreak> breaks = new ArrayList<>();
 
     @Column(name = "active", nullable = false)
     @ColumnDefault("true")

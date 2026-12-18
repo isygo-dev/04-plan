@@ -680,9 +680,9 @@ public class PlanningRequestBuilder {
             if (type != null) {
                 result.add(new Constraint("workforce-" + rule.getType().name().toLowerCase(Locale.ROOT),
                         type, IEnumEnforcement.Types.STRICTLY_REQUIRED,
-                        rule.getType() == WorkforceRuleType.H08_MIN_WEEKLY_REST_HOURS
-                                || rule.getType() == WorkforceRuleType.MAX_NIGHT_SHIFTS_PER_WEEK
-                                ? new ConstraintScope("resourceType", "employee") : ConstraintScope.all(), params,
+                        // Rules are about people: machines and teams are resources too (and not unary), so they
+                        // must never fall inside a rule's scope.
+                        new ConstraintScope("resourceType", "employee"), params,
                         null, 0, null));
             }
         }

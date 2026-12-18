@@ -1,12 +1,19 @@
 package eu.isygoit.ui.plan.workforce.views.shifts;
 
+import com.vaadin.flow.component.button.Button;
 import com.vaadin.flow.component.checkbox.Checkbox;
 import com.vaadin.flow.component.combobox.ComboBox;
 import com.vaadin.flow.component.formlayout.FormLayout;
+import com.vaadin.flow.component.html.Span;
+import com.vaadin.flow.component.icon.VaadinIcon;
+import com.vaadin.flow.component.orderedlayout.FlexComponent;
+import com.vaadin.flow.component.orderedlayout.HorizontalLayout;
+import com.vaadin.flow.component.orderedlayout.VerticalLayout;
 import com.vaadin.flow.component.timepicker.TimePicker;
 import com.vaadin.flow.component.textfield.IntegerField;
 import com.vaadin.flow.component.textfield.TextField;
 import eu.isygoit.dto.common.PaginatedResponseDto;
+import eu.isygoit.dto.data.ShiftBreakDto;
 import eu.isygoit.dto.data.ShiftTemplateDto;
 import eu.isygoit.dto.data.SiteDto;
 import eu.isygoit.enums.ShiftCategory;
@@ -21,6 +28,7 @@ import org.springframework.http.ResponseEntity;
 
 import java.time.Duration;
 import java.time.LocalTime;
+import java.util.ArrayList;
 import java.util.List;
 
 @Slf4j
@@ -35,6 +43,9 @@ final class ShiftTemplateFormDialog extends AbstractEditionDialog {
     private final TimePicker end = new TimePicker();
     private final IntegerField pause = new IntegerField();
     private final Checkbox active = new Checkbox();
+    private final VerticalLayout breaksBox = new VerticalLayout();
+    private final Button addBreak = new Button();
+    private final List<BreakRow> breakRows = new ArrayList<>();
     private boolean referencesLoaded;
 
     ShiftTemplateFormDialog(ShiftTemplateView parent, ShiftTemplateFeignService service, SiteFeignService sites,
@@ -72,9 +83,66 @@ final class ShiftTemplateFormDialog extends AbstractEditionDialog {
         pause.setStepButtonsVisible(true);
         active.setLabel(I18n.t("shiftTemplate.field.active"));
         active.setTooltipText(I18n.t("workforce.dialog.tooltip.active"));
+        addBreak.setText(I18n.t("shiftTemplate.breaks.add"));
+        addBreak.setIcon(VaadinIcon.PLUS.create());
+        addBreak.addClickListener(event -> addBreakRow(null, null));
+        Span breaksLabel = new Span(I18n.t("shiftTemplate.field.breaks"));
+        breaksLabel.getStyle().set("font-weight", "600");
+        Span breaksHint = new Span(I18n.t("shiftTemplate.breaks.hint"));
+        breaksHint.getStyle().set("font-size", "var(--lumo-font-size-s)")
+                .set("color", "var(--lumo-secondary-text-color)");
+        breaksBox.setPadding(false);
+        breaksBox.setSpacing(false);
         FormLayout form = WorkforceDialogLayout.responsiveForm();
         form.add(name, site, category, start, end, pause, active);
+        VerticalLayout breaksSection = new VerticalLayout(breaksLabel, breaksHint, breaksBox, addBreak);
+        breaksSection.setPadding(false);
+        breaksSection.setSpacing(false);
+        form.add(breaksSection);
+        form.setColspan(breaksSection, 2);
         return form;
+    }
+
+    /** Adds an editable break row (start time, end time, remove button). */
+    private void addBreakRow(LocalTime from, LocalTime to) {
+        TimePicker breakStart = new TimePicker(I18n.t("shiftTemplate.breaks.start"));
+        TimePicker breakEnd = new TimePicker(I18n.t("shiftTemplate.breaks.end"));
+        breakStart.setValue(from);
+        breakEnd.setValue(to);
+        breakStart.addValueChangeListener(event -> refreshPauseFromBreaks());
+        breakEnd.addValueChangeListener(event -> refreshPauseFromBreaks());
+        Button remove = new Button(VaadinIcon.TRASH.create());
+        remove.setTooltipText(I18n.t("shiftTemplate.breaks.remove"));
+        HorizontalLayout row = new HorizontalLayout(breakStart, breakEnd, remove);
+        row.setDefaultVerticalComponentAlignment(FlexComponent.Alignment.END);
+        BreakRow entry = new BreakRow(breakStart, breakEnd, row);
+        remove.addClickListener(event -> {
+            breakRows.remove(entry);
+            breaksBox.remove(row);
+            refreshPauseFromBreaks();
+        });
+        breakRows.add(entry);
+        breaksBox.add(row);
+        refreshPauseFromBreaks();
+    }
+
+    /** With scheduled breaks the pause is their total (read-only); otherwise it is typed as a duration. */
+    private void refreshPauseFromBreaks() {
+        boolean scheduled = !breakRows.isEmpty();
+        pause.setReadOnly(scheduled);
+        if (scheduled) {
+            int total = 0;
+            for (BreakRow row : breakRows) {
+                if (row.start().getValue() != null && row.end().getValue() != null) {
+                    int minutes = (int) Duration.between(row.start().getValue(), row.end().getValue()).toMinutes();
+                    total += minutes < 0 ? minutes + 24 * 60 : minutes;
+                }
+            }
+            pause.setValue(total);
+        }
+    }
+
+    private record BreakRow(TimePicker start, TimePicker end, HorizontalLayout row) {
     }
 
     private void loadSites(SiteFeignService siteService) {
@@ -104,6 +172,9 @@ final class ShiftTemplateFormDialog extends AbstractEditionDialog {
         start.setValue(original.getStartTime());
         end.setValue(original.getEndTime());
         pause.setValue(original.getPauseMinutes() == null ? 0 : original.getPauseMinutes());
+        if (original.getBreaks() != null) {
+            original.getBreaks().forEach(value -> addBreakRow(value.getStartTime(), value.getEndTime()));
+        }
         active.setValue(Boolean.TRUE.equals(original.getActive()));
     }
 
@@ -128,6 +199,15 @@ final class ShiftTemplateFormDialog extends AbstractEditionDialog {
         dto.setStartTime(start.getValue());
         dto.setEndTime(end.getValue());
         dto.setPauseMinutes(pauseMinutes);
+        List<ShiftBreakDto> breaks = new ArrayList<>();
+        for (BreakRow row : breakRows) {
+            if (row.start().getValue() == null || row.end().getValue() == null) {
+                append(I18n.t("shiftTemplate.error.breaks"));
+                return false;
+            }
+            breaks.add(new ShiftBreakDto(row.start().getValue(), row.end().getValue()));
+        }
+        dto.setBreaks(breaks);
         dto.setNetDurationMinutes(gross - pauseMinutes);
         dto.setActive(active.getValue());
         parent.showLoading(true);

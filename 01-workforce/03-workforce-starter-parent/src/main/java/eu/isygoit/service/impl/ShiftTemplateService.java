@@ -4,6 +4,7 @@ import eu.isygoit.annotation.InjectRepository;
 import eu.isygoit.com.rest.service.tenancy.CrudTenantService;
 import eu.isygoit.exception.BadRequestException;
 import eu.isygoit.exception.ObjectNotFoundException;
+import eu.isygoit.model.ShiftBreakRules;
 import eu.isygoit.model.ShiftTemplate;
 import eu.isygoit.model.Site;
 import eu.isygoit.repository.ShiftTemplateRepository;
@@ -52,7 +53,10 @@ public class ShiftTemplateService extends CrudTenantService<Long, ShiftTemplate,
                 .orElseThrow(() -> new BadRequestException("The selected site is unavailable for this tenant."));
         shift.setSite(site);
         try {
-            shift.setPauseMinutes(shift.getPauseMinutes() == null ? 0 : shift.getPauseMinutes());
+            shift.setPauseMinutes(ShiftBreakRules.resolvePauseMinutes(shift));
+            if (shift.getBreaks() != null && !shift.getBreaks().isEmpty()) {
+                shift.setBreaks(new java.util.ArrayList<>(ShiftBreakRules.sorted(shift)));
+            }
             shift.getNetDurationMinutes();
         } catch (IllegalArgumentException ex) {
             throw new BadRequestException(ex.getMessage());

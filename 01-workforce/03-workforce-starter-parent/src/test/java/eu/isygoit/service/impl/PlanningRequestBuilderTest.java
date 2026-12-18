@@ -418,4 +418,42 @@ class PlanningRequestBuilderTest {
                 value.startsWith("NO_AVAILABLE_EMPLOYEE:5:2026-09-07")
                         || value.startsWith("NO_QUALIFIED_EMPLOYEE:5:2026-09-07")));
     }
+
+    @Test
+    void workforceRulesOnlyTargetEmployeeResourcesWhenMachinesAndTeamsAreResources() {
+        LocalDate day = LocalDate.of(2026, 9, 7);
+        Site site = Site.builder().id(10L).name("Test site").timezone("UTC").active(true).build();
+        List<WorkforceRule> rules = new java.util.ArrayList<>();
+        for (WorkforceRuleType type : WorkforceRuleType.values()) {
+            rules.add(WorkforceRule.builder().type(type).value(8).build());
+        }
+        Schedule schedule = Schedule.builder().id(80L).site(site).ruleSet(RuleSet.builder().rules(rules).build())
+                .startDate(day).endDate(day).engine("cp_sat").maxTimeSeconds(30).seed(0L).build();
+        ShiftTemplate shift = ShiftTemplate.builder().id(4L).site(site).name("Day")
+                .startTime(LocalTime.of(8, 0)).endTime(LocalTime.of(16, 0)).pauseMinutes(0).build();
+        Machine machine = Machine.builder().id(6L).site(site).active(true).build();
+        MachineShiftRequirement requirement = MachineShiftRequirement.builder().id(8L).machine(machine)
+                .shiftTemplate(shift).dayType(CoverageDayType.EVERY_DAY).operatorCount(2).active(true).build();
+        Employee first = employee(1L, site, IEnumEmployeeStatus.Types.ACTIVE, "FIRST", day);
+        Employee second = employee(2L, site, IEnumEmployeeStatus.Types.ACTIVE, "SECOND", day);
+        Team team = Team.builder().id(9L).site(site).active(true).members(List.of(
+                new TeamMembership(first, day, null), new TeamMembership(second, day, null))).build();
+        List<EmployeeContract> contracts = List.of(
+                EmployeeContract.builder().employee(first).active(true).startDate(day).build(),
+                EmployeeContract.builder().employee(second).active(true).startDate(day).build());
+
+        PlanningRequest request = builder.build(schedule, List.of(first, second), List.of(),
+                List.of(requirement), List.of(team), List.of(), List.of(), List.of(), contracts,
+                List.of(), List.of(), List.of()).request();
+
+        List<eu.isygoit.dto.request.Constraint> ruleConstraints = request.constraints().stream()
+                .filter(value -> value.id().startsWith("workforce-")
+                        && !value.id().equals("workforce-team-membership")
+                        && !value.id().equals("workforce-machine-exclusivity")).toList();
+        assertFalse(ruleConstraints.isEmpty());
+        assertTrue(ruleConstraints.stream().allMatch(value ->
+                        "resourceType".equals(value.scope().kind()) && "employee".equals(value.scope().value())),
+                "every rule must be scoped to employees, found: " + ruleConstraints.stream()
+                        .map(value -> value.id() + "=" + value.scope()).toList());
+    }
 }

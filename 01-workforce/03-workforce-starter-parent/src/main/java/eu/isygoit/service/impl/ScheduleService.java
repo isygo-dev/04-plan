@@ -460,7 +460,7 @@ public class ScheduleService extends CodeAssignableTenantService<Long, Schedule,
         List<ScheduleVerifier.Violation> violations;
         if (currentAssignments.isEmpty()) {
             violations = List.of(new ScheduleVerifier.Violation("NO_ASSIGNMENTS", "Schedule",
-                    String.valueOf(schedule.getId()), "The schedule has no assignments to validate."));
+                    String.valueOf(schedule.getId()), "The schedule has no assignments to validate. Import the completed Plan Core result first (Import button)."));
         } else {
             violations = verifyAssignments(tenant, schedule, currentAssignments);
         }
