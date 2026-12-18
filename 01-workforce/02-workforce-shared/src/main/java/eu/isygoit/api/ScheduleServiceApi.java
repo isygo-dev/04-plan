@@ -48,6 +48,9 @@ public interface ScheduleServiceApi {
     @PostMapping("/{id}/stop")
     ResponseEntity<ScheduleDto> stop(@PathVariable("id") Long id);
 
+    @PostMapping("/{id}/reset")
+    ResponseEntity<ScheduleDto> resetToDraft(@PathVariable("id") Long id);
+
     @PostMapping("/{id}/cancel")
     ResponseEntity<ScheduleDto> cancel(@PathVariable("id") Long id);
 

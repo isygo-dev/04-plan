@@ -231,6 +231,12 @@ public class ScheduleView extends VerticalLayout {
                     new Button(I18n.t("schedule.action.reopen"), VaadinIcon.EDIT.create(),
                             event -> perform(() -> service.reopenForRevision(schedule.id()))));
         }
+        if (schedule.status() == ScheduleStatus.GENERATED || schedule.status() == ScheduleStatus.VALIDATED) {
+            Button reset = new Button(I18n.t("schedule.action.resetToDraft"), VaadinIcon.ROTATE_LEFT.create(),
+                    event -> confirmResetToDraft(schedule));
+            reset.addThemeVariants(ButtonVariant.LUMO_ERROR, ButtonVariant.LUMO_TERTIARY);
+            actions.add(reset);
+        }
         if (!schedule.assignments().isEmpty()) {
             actions.add(new Button(I18n.t("schedule.action.audit"), VaadinIcon.LIST.create(),
                     event -> assignmentAuditDialog(schedule).open()));
@@ -551,6 +557,19 @@ public class ScheduleView extends VerticalLayout {
                 AppNotifications.error(I18n.t("schedule.assignment.delete.error", exception.getMessage()));
             }
         });
+        dialog.open();
+    }
+
+    /** Asks for confirmation, then sends the schedule back to draft (all its assignments are deleted). */
+    private void confirmResetToDraft(ScheduleDto schedule) {
+        ConfirmDialog dialog = new ConfirmDialog();
+        dialog.setHeader(I18n.t("schedule.reset.title"));
+        dialog.setText(I18n.t("schedule.reset.confirm", String.valueOf(schedule.assignments().size())));
+        dialog.setCancelable(true);
+        dialog.setCancelText(I18n.t("schedule.assignment.delete.cancel"));
+        dialog.setConfirmText(I18n.t("schedule.reset.action"));
+        dialog.setConfirmButtonTheme("error primary");
+        dialog.addConfirmListener(event -> perform(() -> service.resetToDraft(schedule.id())));
         dialog.open();
     }
 

@@ -90,6 +90,12 @@ public class ScheduleController extends ControllerUtils implements ScheduleServi
     }
 
     @Override
+    public ResponseEntity<ScheduleDto> resetToDraft(Long id) {
+        return ResponseEntity.ok(schedules.resetToDraft(
+                requestContextService().getCurrentContext().getSenderTenant(), id));
+    }
+
+    @Override
     public ResponseEntity<ScheduleDto> cancel(Long id) {
         return ResponseEntity.ok(schedules.cancel(requestContextService().getCurrentContext().getSenderTenant(), id));
     }

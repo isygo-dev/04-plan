@@ -11,4 +11,6 @@ public interface ScheduleAssignmentRepository
     List<ScheduleAssignment> findByTenantIgnoreCaseAndScheduleId(String tenant, Long scheduleId);
     boolean existsByTenantIgnoreCaseAndScheduleIdAndSourceJobId(String tenant, Long scheduleId, Long sourceJobId);
     void deleteByTenantIgnoreCaseAndScheduleIdAndLockedFalse(String tenant, Long scheduleId);
+
+    void deleteByTenantIgnoreCaseAndScheduleId(String tenant, Long scheduleId);
 }
