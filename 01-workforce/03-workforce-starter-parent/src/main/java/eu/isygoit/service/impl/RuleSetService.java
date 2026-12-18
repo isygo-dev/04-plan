@@ -38,6 +38,8 @@ public class RuleSetService extends CodeAssignableTenantService<Long, RuleSet, R
     @Override
     public RuleSet create(String tenant, RuleSet ruleSet) {
         validateRules(ruleSet);
+        validateBreakSettings(ruleSet);
+        applyBreakDefaults(ruleSet);
         ruleSet.setVersion(1);
         ruleSet.setLocked(false);
         return super.create(tenant, ruleSet);
@@ -51,6 +53,7 @@ public class RuleSetService extends CodeAssignableTenantService<Long, RuleSet, R
         RuleSet current = ruleSetRepository.findByTenantIgnoreCaseAndId(tenant, ruleSet.getId())
                 .orElseThrow(() -> new ObjectNotFoundException("Rule set not found with id: " + ruleSet.getId()));
         validateRules(ruleSet);
+        validateBreakSettings(ruleSet);
         Boolean active = ruleSet.getActive() == null ? current.getActive() : ruleSet.getActive();
         current.setLocked(true);
         current.setActive(false);
@@ -63,12 +66,48 @@ public class RuleSetService extends CodeAssignableTenantService<Long, RuleSet, R
                 .indicative(ruleSet.getIndicative() == null ? current.getIndicative() : ruleSet.getIndicative())
                 .locked(false)
                 .active(active)
+                .breakLoadMode(ruleSet.getBreakLoadMode() == null ? current.getBreakLoadMode()
+                        : ruleSet.getBreakLoadMode())
+                .breakCoveragePolicy(ruleSet.getBreakCoveragePolicy() == null ? current.getBreakCoveragePolicy()
+                        : ruleSet.getBreakCoveragePolicy())
+                .breakStaggerWindowMinutes(ruleSet.getBreakStaggerWindowMinutes() == null
+                        ? current.getBreakStaggerWindowMinutes() : ruleSet.getBreakStaggerWindowMinutes())
+                .breakMinPresentPercent(ruleSet.getBreakMinPresentPercent() == null
+                        ? current.getBreakMinPresentPercent() : ruleSet.getBreakMinPresentPercent())
                 .rules(ruleSet.getRules().stream().map(rule -> WorkforceRule.builder()
                         .type(rule.getType())
                         .value(rule.getValue())
                         .build()).toList())
                 .build();
         return super.create(tenant, nextVersion);
+    }
+
+    /** Break settings must stay in their documented ranges (stagger window 0-180 minutes, presence 0-100 %). */
+    static void validateBreakSettings(RuleSet ruleSet) {
+        Integer window = ruleSet.getBreakStaggerWindowMinutes();
+        if (window != null && (window < 0 || window > 180)) {
+            throw new BadRequestException("The break stagger window must be between 0 and 180 minutes.");
+        }
+        Integer percent = ruleSet.getBreakMinPresentPercent();
+        if (percent != null && (percent < 0 || percent > 100)) {
+            throw new BadRequestException("The share of operators that stay present must be between 0 and 100 percent.");
+        }
+    }
+
+    /** Fills the settings the caller left empty with the historic behaviour. */
+    static void applyBreakDefaults(RuleSet ruleSet) {
+        if (ruleSet.getBreakLoadMode() == null) {
+            ruleSet.setBreakLoadMode(eu.isygoit.enums.BreakLoadMode.IGNORE);
+        }
+        if (ruleSet.getBreakCoveragePolicy() == null) {
+            ruleSet.setBreakCoveragePolicy(eu.isygoit.enums.BreakCoveragePolicy.MACHINE_STOPS);
+        }
+        if (ruleSet.getBreakStaggerWindowMinutes() == null) {
+            ruleSet.setBreakStaggerWindowMinutes(30);
+        }
+        if (ruleSet.getBreakMinPresentPercent() == null) {
+            ruleSet.setBreakMinPresentPercent(50);
+        }
     }
 
     static int nextVersion(Integer currentVersion) {

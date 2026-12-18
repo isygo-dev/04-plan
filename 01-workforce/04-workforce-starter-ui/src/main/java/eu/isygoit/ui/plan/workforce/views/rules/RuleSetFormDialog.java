@@ -13,12 +13,15 @@ import com.vaadin.flow.component.textfield.IntegerField;
 import com.vaadin.flow.component.textfield.TextField;
 import eu.isygoit.dto.data.RuleSetDto;
 import eu.isygoit.dto.data.WorkforceRuleDto;
+import eu.isygoit.enums.BreakCoveragePolicy;
+import eu.isygoit.enums.BreakLoadMode;
 import eu.isygoit.enums.WorkforceRuleType;
 import eu.isygoit.i18n.I18n;
 import eu.isygoit.plan.feign.workforce.RuleSetFeignService;
 import eu.isygoit.ui.common.dialog.AbstractEditionDialog;
 import eu.isygoit.ui.common.notification.AppNotifications;
 import eu.isygoit.ui.plan.workforce.views.common.WorkforceDialogLayout;
+import eu.isygoit.ui.plan.workforce.views.common.WorkforceFieldHelp;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.ResponseEntity;
 import org.springframework.util.StringUtils;
@@ -38,6 +41,10 @@ final class RuleSetFormDialog extends AbstractEditionDialog {
     private final Checkbox indicative = new Checkbox();
     private final Checkbox active = new Checkbox();
     private final VerticalLayout ruleRows = new VerticalLayout();
+    private final ComboBox<BreakLoadMode> breakLoadMode = new ComboBox<>();
+    private final ComboBox<BreakCoveragePolicy> breakCoveragePolicy = new ComboBox<>();
+    private final IntegerField breakStaggerWindow = new IntegerField();
+    private final IntegerField breakMinPresent = new IntegerField();
     private Button addRule;
 
     RuleSetFormDialog(RuleSetView parent, RuleSetFeignService service, RuleSetDto original, Runnable onSuccess) {
@@ -54,6 +61,10 @@ final class RuleSetFormDialog extends AbstractEditionDialog {
                 name.setReadOnly(true);
                 indicative.setReadOnly(true);
                 active.setReadOnly(true);
+                breakLoadMode.setReadOnly(true);
+                breakCoveragePolicy.setReadOnly(true);
+                breakStaggerWindow.setReadOnly(true);
+                breakMinPresent.setReadOnly(true);
                 ruleRows.getChildren().forEach(component -> {
                     if (component instanceof HorizontalLayout row) {
                         ((ComboBox<?>) row.getComponentAt(0)).setReadOnly(true);
@@ -86,15 +97,60 @@ final class RuleSetFormDialog extends AbstractEditionDialog {
         addRule = new Button(I18n.t("ruleSet.rule.add"), VaadinIcon.PLUS.create(),
                 event -> addRuleRow(null));
         addRule.addThemeVariants(ButtonVariant.LUMO_TERTIARY);
-        VerticalLayout content = new VerticalLayout(form, new H4(I18n.t("ruleSet.rule.section")), addRule, ruleRows);
+        FormLayout breakForm = WorkforceDialogLayout.responsiveForm();
+        configureBreakFields();
+        breakForm.add(WorkforceFieldHelp.of(breakLoadMode, I18n.t("schedule.help.breakLoadMode")),
+                WorkforceFieldHelp.of(breakCoveragePolicy, I18n.t("schedule.help.breakCoveragePolicy")),
+                WorkforceFieldHelp.of(breakStaggerWindow, I18n.t("schedule.help.breakStaggerWindow")),
+                WorkforceFieldHelp.of(breakMinPresent, I18n.t("schedule.help.breakMinPresent")));
+        VerticalLayout content = new VerticalLayout(form, new H4(I18n.t("ruleSet.rule.section")), addRule, ruleRows,
+                new H4(I18n.t("ruleSet.breaks.section")), new com.vaadin.flow.component.html.Span(I18n.t("ruleSet.breaks.hint")),
+                breakForm);
         content.setPadding(false);
         return content;
+    }
+
+    private void configureBreakFields() {
+        breakLoadMode.setLabel(I18n.t("schedule.options.breakLoadMode"));
+        breakLoadMode.setItems(BreakLoadMode.values());
+        breakLoadMode.setItemLabelGenerator(value -> I18n.t("schedule.options.breakLoadMode." + value.name().toLowerCase()));
+        breakLoadMode.setAllowCustomValue(false);
+        breakLoadMode.setClearButtonVisible(false);
+        breakLoadMode.setValue(BreakLoadMode.IGNORE);
+        breakCoveragePolicy.setLabel(I18n.t("schedule.options.breakCoveragePolicy"));
+        breakCoveragePolicy.setItems(BreakCoveragePolicy.values());
+        breakCoveragePolicy.setItemLabelGenerator(value -> I18n.t("schedule.options.breakCoveragePolicy." + value.name().toLowerCase()));
+        breakCoveragePolicy.setAllowCustomValue(false);
+        breakCoveragePolicy.setClearButtonVisible(false);
+        breakCoveragePolicy.setValue(BreakCoveragePolicy.MACHINE_STOPS);
+        breakStaggerWindow.setLabel(I18n.t("schedule.options.breakStaggerWindow"));
+        breakStaggerWindow.setMin(0);
+        breakStaggerWindow.setMax(180);
+        breakStaggerWindow.setStepButtonsVisible(true);
+        breakStaggerWindow.setValue(30);
+        breakMinPresent.setLabel(I18n.t("schedule.options.breakMinPresent"));
+        breakMinPresent.setMin(0);
+        breakMinPresent.setMax(100);
+        breakMinPresent.setStepButtonsVisible(true);
+        breakMinPresent.setValue(50);
     }
 
     private void fillForm() {
         name.setValue(valueOrEmpty(original.getName()));
         indicative.setValue(Boolean.TRUE.equals(original.getIndicative()));
         active.setValue(Boolean.TRUE.equals(original.getActive()));
+        if (original.getBreakLoadMode() != null) {
+            breakLoadMode.setValue(original.getBreakLoadMode());
+        }
+        if (original.getBreakCoveragePolicy() != null) {
+            breakCoveragePolicy.setValue(original.getBreakCoveragePolicy());
+        }
+        if (original.getBreakStaggerWindowMinutes() != null) {
+            breakStaggerWindow.setValue(original.getBreakStaggerWindowMinutes());
+        }
+        if (original.getBreakMinPresentPercent() != null) {
+            breakMinPresent.setValue(original.getBreakMinPresentPercent());
+        }
         if (original.getRules() != null) {
             original.getRules().forEach(this::addRuleRow);
         }
@@ -182,6 +238,10 @@ final class RuleSetFormDialog extends AbstractEditionDialog {
         dto.setIndicative(indicative.getValue());
         dto.setActive(active.getValue());
         dto.setRules(rules);
+        dto.setBreakLoadMode(breakLoadMode.getValue());
+        dto.setBreakCoveragePolicy(breakCoveragePolicy.getValue());
+        dto.setBreakStaggerWindowMinutes(breakStaggerWindow.getValue());
+        dto.setBreakMinPresentPercent(breakMinPresent.getValue());
         parent.showLoading(true);
         try {
             ResponseEntity<RuleSetDto> response = original == null

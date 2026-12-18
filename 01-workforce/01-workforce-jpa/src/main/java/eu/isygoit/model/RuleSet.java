@@ -2,6 +2,8 @@ package eu.isygoit.model;
 
 import eu.isygoit.annotation.Criteria;
 import eu.isygoit.constants.TenantConstants;
+import eu.isygoit.enums.BreakCoveragePolicy;
+import eu.isygoit.enums.BreakLoadMode;
 import eu.isygoit.model.jakarta.AuditableEntity;
 import eu.isygoit.model.schema.SchemaColumnConstantName;
 import eu.isygoit.model.schema.SchemaConstantSize;
@@ -12,6 +14,8 @@ import jakarta.persistence.CollectionTable;
 import jakarta.persistence.Column;
 import jakarta.persistence.ElementCollection;
 import jakarta.persistence.Entity;
+import jakarta.persistence.EnumType;
+import jakarta.persistence.Enumerated;
 import jakarta.persistence.FetchType;
 import jakarta.persistence.GeneratedValue;
 import jakarta.persistence.GenerationType;
@@ -84,6 +88,32 @@ public class RuleSet extends AuditableEntity<Long> implements ITenantAssignable,
     @ColumnDefault("true")
     @Column(name = SchemaColumnConstantName.C_ACTIVE, nullable = false)
     private Boolean active = true;
+
+    /** Default break handling in the hour limits (levels 1 and 2) of the schedules built with this rule set. */
+    @Enumerated(EnumType.STRING)
+    @Column(name = "break_load_mode", length = 30)
+    @ColumnDefault("'IGNORE'")
+    @Builder.Default
+    private BreakLoadMode breakLoadMode = BreakLoadMode.IGNORE;
+
+    /** Default machine coverage policy during breaks (level 3) of the schedules built with this rule set. */
+    @Enumerated(EnumType.STRING)
+    @Column(name = "break_coverage_policy", length = 30)
+    @ColumnDefault("'MACHINE_STOPS'")
+    @Builder.Default
+    private BreakCoveragePolicy breakCoveragePolicy = BreakCoveragePolicy.MACHINE_STOPS;
+
+    /** Default half-width in minutes of the window in which breaks can be moved (STAGGER). */
+    @Column(name = "break_stagger_window_minutes")
+    @ColumnDefault("30")
+    @Builder.Default
+    private Integer breakStaggerWindowMinutes = 30;
+
+    /** Default share (percent) of a machine's operators that must stay present during breaks. */
+    @Column(name = "break_min_present_percent")
+    @ColumnDefault("50")
+    @Builder.Default
+    private Integer breakMinPresentPercent = 50;
 
     @Builder.Default
     @ElementCollection(fetch = FetchType.LAZY)

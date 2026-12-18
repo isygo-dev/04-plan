@@ -100,6 +100,25 @@ public class ScheduleService extends CodeAssignableTenantService<Long, Schedule,
         this.maximumWeeks = maximumWeeks;
     }
 
+    /** A new schedule starts with the break settings configured on its rule set (the options can override them). */
+    static void applyRuleSetBreakDefaults(Schedule schedule, RuleSet ruleSet) {
+        if (ruleSet == null) {
+            return;
+        }
+        if (ruleSet.getBreakLoadMode() != null) {
+            schedule.setBreakLoadMode(ruleSet.getBreakLoadMode());
+        }
+        if (ruleSet.getBreakCoveragePolicy() != null) {
+            schedule.setBreakCoveragePolicy(ruleSet.getBreakCoveragePolicy());
+        }
+        if (ruleSet.getBreakStaggerWindowMinutes() != null) {
+            schedule.setBreakStaggerWindowMinutes(ruleSet.getBreakStaggerWindowMinutes());
+        }
+        if (ruleSet.getBreakMinPresentPercent() != null) {
+            schedule.setBreakMinPresentPercent(ruleSet.getBreakMinPresentPercent());
+        }
+    }
+
     public ScheduleDto create(String tenant, ScheduleCreateRequest request) {
         if (request == null || request.siteId() == null || request.ruleSetId() == null
                 || request.startDate() == null || request.endDate() == null) {
@@ -124,6 +143,7 @@ public class ScheduleService extends CodeAssignableTenantService<Long, Schedule,
                 .status(ScheduleStatus.DRAFT).engine(SolverOptions.ENGINE_CP_SAT)
                 .maxTimeSeconds(SolverOptions.DEFAULT_MAX_TIME_SECONDS).seed(SolverOptions.DEFAULT_SEED)
                 .build();
+        applyRuleSetBreakDefaults(schedule, ruleSet);
         return toDto(super.create(tenant, schedule), tenant);
     }
 
@@ -261,6 +281,36 @@ public class ScheduleService extends CodeAssignableTenantService<Long, Schedule,
         } else {
             throw new BadRequestException("The Plan Core job is no longer running.");
         }
+        return toDto(schedules.save(schedule), tenant);
+    }
+
+    /**
+     * Sends a generated or validated schedule back to DRAFT so it can be regenerated without being recreated: every
+     * assignment (locked ones included), finding, imported job, scenario and manual-change audit entry is removed.
+     * The generation counter is kept so the next run gets a new Plan Core reference. A published schedule must be
+     * reopened for revision first, and a running generation must be stopped first.
+     */
+    public ScheduleDto resetToDraft(String tenant, Long id) {
+        Schedule schedule = requireScheduleForUpdate(tenant, id);
+        if (schedule.getStatus() != ScheduleStatus.GENERATED && schedule.getStatus() != ScheduleStatus.VALIDATED) {
+            throw new BadRequestException("Only a generated or validated schedule can be sent back to draft.");
+        }
+        assignments.deleteByTenantIgnoreCaseAndScheduleId(tenant, schedule.getId());
+        findings.deleteByTenantIgnoreCaseAndScheduleId(tenant, schedule.getId());
+        schedule.setPlanJobId(null);
+        schedule.setPlanJobStatus(null);
+        if (schedule.getImportedJobIds() != null) {
+            schedule.getImportedJobIds().clear();
+        }
+        if (schedule.getScenarioJobIds() != null) {
+            schedule.getScenarioJobIds().clear();
+        }
+        if (schedule.getAssignmentAudit() != null) {
+            schedule.getAssignmentAudit().clear();
+        }
+        clearReoptimizationWindow(schedule);
+        schedule.setStatus(ScheduleStatus.DRAFT);
+        log.info("Workforce schedule {} sent back to draft", id);
         return toDto(schedules.save(schedule), tenant);
     }
 
