@@ -896,6 +896,7 @@ $gantt-divider: #e6eef8;
     vaadin-select::part(input-field),
     vaadin-date-picker::part(input-field),
     vaadin-text-field::part(input-field) {
+      box-sizing: border-box;
       min-height: 2.375rem;
       height: 2.375rem;
       padding: 0 0.625rem;
@@ -941,7 +942,7 @@ $gantt-divider: #e6eef8;
   }
 
   // Date navigation: previous day | date picker | next day.
-  // Bottom-aligned so arrows land on the input row, NOT on the label + input block.
+  // Bottom-aligned so arrows land on the date-picker INPUT ROW, not on label + input.
   &__day-nav {
     display: grid;
     grid-template-columns: 2.375rem minmax(8.75rem, 1fr) 2.375rem;
@@ -951,21 +952,26 @@ $gantt-divider: #e6eef8;
     min-width: 0;
     width: 100%;
 
-    // Any child (arrow, picker, label wrapper) is pushed to the bottom of its cell
+    // Every child is pinned to the bottom of its cell
     > * {
       align-self: end;
     }
 
+    // IMPORTANT: do NOT force host height here.
+    // The host may contain the field label above the input; forcing a fixed
+    // height causes the input-field to overflow downward and misaligns arrows.
     > vaadin-date-picker,
     > vaadin-combo-box {
       display: flex;
-      align-items: flex-end;
+      flex-direction: column;
+      justify-content: flex-end;
+      align-self: end;
       box-sizing: border-box;
       min-width: 0;
       width: 100%;
-      height: 2.375rem;
-      min-height: 2.375rem;
-      max-height: 2.375rem;
+      height: auto;
+      min-height: 0;
+      max-height: none;
       margin: 0;
       padding: 0;
     }
@@ -1067,6 +1073,12 @@ $gantt-divider: #e6eef8;
       font-weight: 600;
       font-variant-numeric: tabular-nums;
       line-height: 1;
+    }
+
+    // If the field has no label, the host is just the input; if it has one,
+    // keep the label above and let the input sit at the very bottom.
+    &::part(label) {
+      margin-bottom: 0.25rem;
     }
   }
 
