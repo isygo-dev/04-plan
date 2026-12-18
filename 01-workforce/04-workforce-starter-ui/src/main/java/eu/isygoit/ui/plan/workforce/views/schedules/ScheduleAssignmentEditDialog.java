@@ -50,6 +50,10 @@ final class ScheduleAssignmentEditDialog extends AbstractEditionDialog {
         workDate.setValue(assignment.workDate());
         workDate.setMin(schedule.startDate());
         workDate.setMax(schedule.endDate());
+        if (assignment.machineId() != null) {
+            workDate.setReadOnly(true);
+            workDate.setTooltipText(I18n.t("schedule.assignment.edit.machine.date"));
+        }
         FormLayout form = WorkforceDialogLayout.responsiveForm();
         form.add(employee, workDate);
         addContent(form);

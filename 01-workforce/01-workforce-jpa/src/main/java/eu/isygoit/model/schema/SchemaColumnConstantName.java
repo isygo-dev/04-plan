@@ -542,6 +542,9 @@ public interface SchemaColumnConstantName extends ComSchemaColumnConstantName {
     String C_GRADE = "GRADE";
     String C_SITE = "SITE";
     String C_POSITION_ID = "POSITION_ID";
+    String C_MACHINE_ID = "MACHINE_ID";
+    String C_MACHINE_SHIFT_REQUIREMENT_ID = "MACHINE_SHIFT_REQUIREMENT_ID";
+    String C_OPERATOR_COUNT = "OPERATOR_COUNT";
     String C_SKILL_ID = "SKILL_ID";
     String C_QUALIFICATION_ID = "QUALIFICATION_ID";
     String C_LEVEL = "LEVEL";

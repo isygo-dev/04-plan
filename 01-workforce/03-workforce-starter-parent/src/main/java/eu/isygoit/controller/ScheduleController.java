@@ -7,6 +7,7 @@ import eu.isygoit.dto.data.ScheduleAssignmentLockRequest;
 import eu.isygoit.dto.data.ScheduleAssignmentUpdateRequest;
 import eu.isygoit.dto.data.ScheduleCreateRequest;
 import eu.isygoit.dto.data.ScheduleDto;
+import eu.isygoit.dto.data.UserPreferenceDto;
 import eu.isygoit.dto.data.ScheduleOptionsDto;
 import eu.isygoit.dto.data.ScheduleReoptimizationRequest;
 import eu.isygoit.dto.data.ScheduleAssignmentAuditDto;
@@ -22,6 +23,7 @@ import eu.isygoit.dto.data.ScheduleExplanationDto;
 import eu.isygoit.dto.data.SchedulePublicationNotificationDto;
 import eu.isygoit.service.impl.ScheduleService;
 import eu.isygoit.service.impl.SchedulePublicationService;
+import eu.isygoit.service.impl.UserPreferenceService;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
@@ -38,10 +40,13 @@ import java.util.List;
 public class ScheduleController extends ControllerUtils implements ScheduleServiceApi {
     private final ScheduleService schedules;
     private final SchedulePublicationService publications;
+    private final UserPreferenceService userPreferences;
 
-    public ScheduleController(ScheduleService schedules, SchedulePublicationService publications) {
+    public ScheduleController(ScheduleService schedules, SchedulePublicationService publications,
+                              UserPreferenceService userPreferences) {
         this.schedules = schedules;
         this.publications = publications;
+        this.userPreferences = userPreferences;
     }
 
     @Override
@@ -159,6 +164,19 @@ public class ScheduleController extends ControllerUtils implements ScheduleServi
     public ResponseEntity<List<SchedulePublicationNotificationDto>> myNotifications() {
         return ResponseEntity.ok(publications.myNotifications(
                 requestContextService().getCurrentContext().getSenderTenant(), authenticatedUsername()));
+    }
+
+    @Override
+    public ResponseEntity<UserPreferenceDto> myGanttPreferences() {
+        return ResponseEntity.ok(new UserPreferenceDto(userPreferences.getGanttPreferences(
+                requestContextService().getCurrentContext().getSenderTenant(), authenticatedUsername())));
+    }
+
+    @Override
+    public ResponseEntity<UserPreferenceDto> saveMyGanttPreferences(UserPreferenceDto preferences) {
+        return ResponseEntity.ok(new UserPreferenceDto(userPreferences.saveGanttPreferences(
+                requestContextService().getCurrentContext().getSenderTenant(), authenticatedUsername(),
+                preferences == null ? null : preferences.value())));
     }
 
     @Override

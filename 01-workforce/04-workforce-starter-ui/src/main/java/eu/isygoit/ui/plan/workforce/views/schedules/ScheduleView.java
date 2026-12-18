@@ -266,24 +266,76 @@ public class ScheduleView extends VerticalLayout {
         if (!schedule.findings().isEmpty()) {
             detail.add(new H3(I18n.t("schedule.section.findings")));
             Grid<ScheduleFindingDto> findingGrid = new Grid<>(ScheduleFindingDto.class, false);
-            findingGrid.addColumn(ScheduleFindingDto::code).setHeader(I18n.t("schedule.finding.code"));
-            findingGrid.addColumn(value -> I18n.t("schedule.finding.severity."
-                            + value.severity().name().toLowerCase(Locale.ROOT)))
-                    .setHeader(I18n.t("schedule.finding.severity"));
-            findingGrid.addColumn(ScheduleFindingDto::message).setHeader(I18n.t("schedule.finding.message"));
-            findingGrid.setItems(schedule.findings());
+            findingGrid.addComponentColumn(value -> {
+                        Span badge = new Span(I18n.t("schedule.finding.severity."
+                                + value.severity().name().toLowerCase(Locale.ROOT)));
+                        badge.getElement().getThemeList().add(value.severity() == ScheduleFindingSeverity.BLOCKING
+                                ? "badge error" : "badge warning");
+                        return badge;
+                    })
+                    .setHeader(I18n.t("schedule.finding.severity")).setAutoWidth(true).setFlexGrow(0)
+                    .setComparator(value -> value.severity());
+            findingGrid.addColumn(ScheduleFindingDto::code).setHeader(I18n.t("schedule.finding.code"))
+                    .setAutoWidth(true).setFlexGrow(0).setResizable(true);
+            // The message may be cut by the column width: the full text is always available as a tooltip.
+            findingGrid.addColumn(ScheduleFindingDto::message).setHeader(I18n.t("schedule.finding.message"))
+                    .setTooltipGenerator(ScheduleFindingDto::message).setFlexGrow(4).setResizable(true)
+                    .setWidth("26rem");
+            findingGrid.addColumn(value -> findingObjectTypeLabel(value.objectType()))
+                    .setHeader(I18n.t("schedule.finding.objectType"))
+                    .setTooltipGenerator(value -> findingObjectTypeLabel(value.objectType()))
+                    .setAutoWidth(true).setFlexGrow(0).setResizable(true);
+            findingGrid.addColumn(value -> Objects.toString(value.objectLabel(), value.objectId()))
+                    .setHeader(I18n.t("schedule.finding.objectId"))
+                    .setTooltipGenerator(value -> Objects.toString(value.objectLabel(), value.objectId()))
+                    .setFlexGrow(2).setResizable(true).setWidth("16rem");
+            findingGrid.setItems(schedule.findings().stream()
+                    .sorted(Comparator.comparing(ScheduleFindingDto::severity)
+                            .thenComparing(ScheduleFindingDto::code, Comparator.nullsLast(String::compareTo)))
+                    .toList());
+            if (schedule.findings().size() <= 10) {
+                findingGrid.setAllRowsVisible(true);
+            } else {
+                findingGrid.setHeight("24rem");
+            }
             detail.add(findingGrid);
             long blockingCount = schedule.findings().stream()
                     .filter(value -> value.severity() == ScheduleFindingSeverity.BLOCKING).count();
             detail.add(new Span(I18n.t("schedule.finding.summary", String.valueOf(blockingCount))));
         }
         if (!schedule.assignments().isEmpty()) {
+            detail.add(new H3(I18n.t("schedule.section.gantt")));
+            detail.add(new ScheduleGanttChart(schedule,
+                    () -> {
+                        ResponseEntity<UserPreferenceDto> response = service.myGanttPreferences();
+                        return response == null || response.getBody() == null ? null : response.getBody().value();
+                    },
+                    value -> service.saveMyGanttPreferences(new UserPreferenceDto(value))));
+            if (schedule.assignments().stream().anyMatch(value -> value.machineId() != null)) {
+                detail.add(new H3(I18n.t("schedule.section.machineGrid")));
+                detail.add(machineScheduleGrid(schedule));
+            }
             detail.add(new H3(I18n.t("schedule.section.grid")));
             detail.add(employeeDayGrid(schedule));
-            detail.add(new H3(I18n.t("schedule.section.positionGrid")));
-            detail.add(positionDayGrid(schedule));
+            if (schedule.assignments().stream().anyMatch(value -> value.positionId() != null)) {
+                detail.add(new H3(I18n.t("schedule.section.positionGrid")));
+                detail.add(positionDayGrid(schedule));
+            }
             detail.add(assignmentGrid(schedule));
         }
+    }
+
+    /** Localised name of the kind of object a finding refers to; unknown kinds are shown as received. */
+    private String findingObjectTypeLabel(String objectType) {
+        if (objectType == null || objectType.isBlank()) {
+            return "";
+        }
+        return switch (objectType) {
+            case "Schedule", "ScheduleAssignment", "Employee", "EmployeeContract", "Machine",
+                 "MachineShiftRequirement", "CoverageRequirement", "PlanningInput" ->
+                    I18n.t("schedule.finding.objectType." + objectType.toLowerCase(Locale.ROOT));
+            default -> objectType;
+        };
     }
 
     private Component employeeDayGrid(ScheduleDto schedule) {
@@ -304,6 +356,33 @@ public class ScheduleView extends VerticalLayout {
         return grid;
     }
 
+    private Component machineScheduleGrid(ScheduleDto schedule) {
+        Map<MachineShiftKey, MachineScheduleRow> grouped = new LinkedHashMap<>();
+        schedule.assignments().stream()
+                .filter(value -> value.machineId() != null)
+                .sorted(Comparator.comparing(ScheduleAssignmentDto::workDate)
+                        .thenComparing(ScheduleAssignmentDto::shiftName,
+                                Comparator.nullsFirst(String::compareTo))
+                        .thenComparing(ScheduleAssignmentDto::machineName,
+                                Comparator.nullsFirst(String::compareTo))
+                        .thenComparing(ScheduleAssignmentDto::startAt))
+                .forEach(assignment -> grouped.computeIfAbsent(new MachineShiftKey(
+                                assignment.workDate(), assignment.shiftTemplateId(), assignment.machineId()),
+                        ignored -> new MachineScheduleRow(assignment)).add(assignment));
+
+        Grid<MachineScheduleRow> grid = new Grid<>(MachineScheduleRow.class, false);
+        grid.addColumn(MachineScheduleRow::date).setHeader(I18n.t("schedule.assignment.date")).setAutoWidth(true);
+        grid.addColumn(MachineScheduleRow::shift).setHeader(I18n.t("schedule.assignment.shift")).setAutoWidth(true);
+        grid.addColumn(MachineScheduleRow::machine).setHeader(I18n.t("schedule.assignment.machine")).setAutoWidth(true);
+        grid.addColumn(MachineScheduleRow::teams).setHeader(I18n.t("schedule.assignment.team")).setAutoWidth(true);
+        grid.addColumn(MachineScheduleRow::operators)
+                .setHeader(I18n.t("schedule.machineGrid.operators")).setAutoWidth(true);
+        grid.addColumn(MachineScheduleRow::timeRange)
+                .setHeader(I18n.t("schedule.assignment.time")).setAutoWidth(true);
+        grid.setItems(grouped.values());
+        return grid;
+    }
+
     private Anchor exportCsvLink(ScheduleDto schedule) {
         String fileName = "workforce-" + schedule.code().replaceAll("[^A-Za-z0-9._-]", "_") + ".csv";
         String csv = buildCsv(schedule);
@@ -319,6 +398,7 @@ public class ScheduleView extends VerticalLayout {
         StringBuilder csv = new StringBuilder("\uFEFF");
         appendCsvRow(csv, I18n.t("schedule.export.employeeCode"), I18n.t("schedule.grid.employee"),
                 I18n.t("schedule.grid.position"), I18n.t("schedule.assignment.shift"),
+                I18n.t("schedule.assignment.machine"), I18n.t("schedule.assignment.team"),
                 I18n.t("schedule.assignment.date"), I18n.t("schedule.assignment.time"),
                 I18n.t("schedule.export.paidMinutes"), I18n.t("schedule.assignment.lock"),
                 I18n.t("schedule.export.origin"));
@@ -327,7 +407,8 @@ public class ScheduleView extends VerticalLayout {
                         .thenComparing(ScheduleAssignmentDto::startAt))
                 .forEach(assignment -> appendCsvRow(csv, assignment.employeeCode(),
                         assignment.firstName() + " " + assignment.lastName(), assignment.positionName(),
-                        assignment.shiftName(), assignment.workDate(), assignment.startAt() + " – "
+                        assignment.shiftName(), assignment.machineName(), assignment.teamName(),
+                        assignment.workDate(), assignment.startAt() + " – "
                                 + assignment.endAt(), assignment.paidMinutes(), assignment.locked(),
                         assignmentOriginLabel(assignment.origin())));
 
@@ -365,6 +446,9 @@ public class ScheduleView extends VerticalLayout {
     private Component positionDayGrid(ScheduleDto schedule) {
         Map<Long, PositionScheduleRow> grouped = new LinkedHashMap<>();
         for (ScheduleAssignmentDto assignment : schedule.assignments()) {
+            if (assignment.positionId() == null) {
+                continue;
+            }
             grouped.computeIfAbsent(assignment.positionId(), ignored -> new PositionScheduleRow(assignment))
                     .add(assignment);
         }
@@ -397,6 +481,14 @@ public class ScheduleView extends VerticalLayout {
                             assignment.shiftName())
                     .addDetail(VaadinIcon.CLOCK, I18n.t("schedule.assignment.time"),
                             assignment.startAt() + " – " + assignment.endAt());
+            if (assignment.machineName() != null) {
+                card.addDetail(VaadinIcon.COG, I18n.t("schedule.assignment.machine"),
+                        assignment.machineName());
+            }
+            if (assignment.teamName() != null) {
+                card.addDetail(VaadinIcon.USERS, I18n.t("schedule.assignment.team"),
+                        assignment.teamName());
+            }
             boolean locked = assignment.locked();
             card.addTag(WorkforceListCard.badge(
                     I18n.t(locked ? "schedule.assignment.locked" : "schedule.assignment.unlocked"),
@@ -559,6 +651,7 @@ public class ScheduleView extends VerticalLayout {
         IntegerField preferenceWeight = scenarioWeightField("schedule.scenario.preferenceWeight");
         IntegerField loadBalanceWeight = scenarioWeightField("schedule.scenario.loadBalanceWeight");
         IntegerField planStabilityWeight = scenarioWeightField("schedule.scenario.stabilityWeight");
+        IntegerField overtimeWeight = scenarioWeightField("schedule.scenario.overtimeWeight");
         CheckboxGroup<WorkforceRuleType> relaxedRules = new CheckboxGroup<>();
         relaxedRules.setLabel(I18n.t("schedule.scenario.relaxedRules"));
         relaxedRules.setItems(WorkforceRuleType.H05_MIN_REST_HOURS,
@@ -577,7 +670,8 @@ public class ScheduleView extends VerticalLayout {
                         service.createScenario(schedule.id(), new ScheduleScenarioRequest(name.getValue(),
                                 schedule.maxTimeSeconds(), seedValue, preferenceWeight.getValue(),
                                 loadBalanceWeight.getValue(), planStabilityWeight.getValue(),
-                                relaxedRules.getValue().stream().toList(), relaxationPenalty.getValue()));
+                                relaxedRules.getValue().stream().toList(), relaxationPenalty.getValue(),
+                                overtimeWeight.getValue()));
                 if (response == null || response.getBody() == null) {
                     throw new IllegalStateException("Plan Core returned no scenario job.");
                 }
@@ -589,7 +683,7 @@ public class ScheduleView extends VerticalLayout {
             }
         });
         dialog.setWidth("36rem");
-        dialog.add(name, seed, preferenceWeight, loadBalanceWeight, planStabilityWeight,
+        dialog.add(name, seed, preferenceWeight, loadBalanceWeight, planStabilityWeight, overtimeWeight,
                 relaxedRules, relaxationPenalty);
         dialog.getFooter().add(new Button(I18n.t("schedule.assignment.delete.cancel"), event -> dialog.close()), create);
         return dialog;
@@ -750,6 +844,9 @@ public class ScheduleView extends VerticalLayout {
                 new ReportMetric(I18n.t("schedule.metrics.coverage",
                         String.format(Locale.ROOT, "%.1f", metrics.coveragePercent())),
                         metrics.filledCoverageSlots() + " / " + metrics.requiredCoverageSlots()),
+                new ReportMetric(I18n.t("schedule.metrics.machineCoverage",
+                        String.format(Locale.ROOT, "%.1f", metrics.machineCoveragePercent())),
+                        metrics.filledMachineOperatorSlots() + " / " + metrics.requiredMachineOperatorSlots()),
                 new ReportMetric(I18n.t("schedule.metrics.plannedHours",
                         String.format(Locale.ROOT, "%.2f", metrics.plannedHours())),
                         String.format(Locale.ROOT, "%.2f", metrics.plannedHours())),
@@ -801,6 +898,11 @@ public class ScheduleView extends VerticalLayout {
             HorizontalLayout row = new HorizontalLayout(
                     new Span(I18n.t("schedule.metrics.coverage", String.format(Locale.ROOT,
                             "%.1f", metrics.coveragePercent()))),
+                    new Span(I18n.t("schedule.metrics.machineCoverage", String.format(Locale.ROOT,
+                            "%.1f", metrics.machineCoveragePercent()))),
+                    new Span(I18n.t("schedule.metrics.machineCoverageSlots",
+                            String.valueOf(metrics.filledMachineOperatorSlots()),
+                            String.valueOf(metrics.requiredMachineOperatorSlots()))),
                     new Span(I18n.t("schedule.metrics.plannedHours", String.format(Locale.ROOT,
                             "%.2f", metrics.plannedHours()))),
                     new Span(I18n.t("schedule.metrics.overtime", String.format(Locale.ROOT,
@@ -859,7 +961,8 @@ public class ScheduleView extends VerticalLayout {
         private String text(LocalDate date) {
             return days.getOrDefault(date, List.of()).stream()
                     .sorted(Comparator.comparing(ScheduleAssignmentDto::startAt))
-                    .map(value -> value.shiftName() + " · " + value.positionName())
+                    .map(value -> value.shiftName() + " · "
+                            + Objects.toString(value.positionName(), value.machineName()))
                     .collect(Collectors.joining("\n"));
         }
 
@@ -867,6 +970,58 @@ public class ScheduleView extends VerticalLayout {
             int minutes = days.values().stream().flatMap(List::stream)
                     .mapToInt(ScheduleAssignmentDto::paidMinutes).sum();
             return String.format(Locale.ROOT, "%.2f", minutes / 60.0);
+        }
+    }
+
+    private record MachineShiftKey(LocalDate workDate, Long shiftTemplateId, Long machineId) {
+    }
+
+    private static final class MachineScheduleRow {
+        private final LocalDate workDate;
+        private final String shiftName;
+        private final String machineName;
+        private final List<ScheduleAssignmentDto> assignments = new ArrayList<>();
+
+        private MachineScheduleRow(ScheduleAssignmentDto assignment) {
+            workDate = assignment.workDate();
+            shiftName = assignment.shiftName();
+            machineName = assignment.machineName();
+        }
+
+        private void add(ScheduleAssignmentDto assignment) {
+            assignments.add(assignment);
+        }
+
+        private String date() {
+            return String.valueOf(workDate);
+        }
+
+        private String shift() {
+            return Objects.toString(shiftName, "");
+        }
+
+        private String machine() {
+            return Objects.toString(machineName, "");
+        }
+
+        private String teams() {
+            return assignments.stream().map(ScheduleAssignmentDto::teamName)
+                    .filter(Objects::nonNull).distinct().collect(Collectors.joining(", "));
+        }
+
+        private String operators() {
+            return assignments.stream().map(value -> (Objects.toString(value.firstName(), "") + " "
+                            + Objects.toString(value.lastName(), "")).trim())
+                    .filter(value -> !value.isBlank()).distinct().collect(Collectors.joining(", "))
+                    + " (" + assignments.stream().map(ScheduleAssignmentDto::employeeId).distinct().count() + ")";
+        }
+
+        private String timeRange() {
+            ScheduleAssignmentDto first = assignments.stream()
+                    .min(Comparator.comparing(ScheduleAssignmentDto::startAt)).orElseThrow();
+            ScheduleAssignmentDto last = assignments.stream()
+                    .max(Comparator.comparing(ScheduleAssignmentDto::endAt)).orElseThrow();
+            return first.startAt() + " – " + last.endAt();
         }
     }
 

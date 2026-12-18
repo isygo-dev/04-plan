@@ -35,6 +35,10 @@ public final class WorkforceNavRegistry implements INavRegistry {
                     VaadinIcon.CLOCK, "workforce", WorkforceSection.SETUP.labelKey, null),
             new NavTarget("plan.workforce.nav.coverage-needs", "workforce/coverage-needs",
                     VaadinIcon.GROUP, "workforce", WorkforceSection.SETUP.labelKey, null),
+            new NavTarget("plan.workforce.nav.machines", "workforce/machines",
+                    VaadinIcon.COG, "workforce", WorkforceSection.SETUP.labelKey, null),
+            new NavTarget("plan.workforce.nav.machine-shift-needs", "workforce/machine-shift-needs",
+                    VaadinIcon.CLOCK, "workforce", WorkforceSection.SETUP.labelKey, null),
             new NavTarget("plan.workforce.nav.rule-sets", "workforce/rule-sets",
                     VaadinIcon.CLIPBOARD_CHECK, "workforce", WorkforceSection.SETUP.labelKey, null)
     );

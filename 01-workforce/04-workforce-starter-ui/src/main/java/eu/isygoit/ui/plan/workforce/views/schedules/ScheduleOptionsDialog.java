@@ -16,6 +16,8 @@ public class ScheduleOptionsDialog extends AbstractEditionDialog {
     private final ComboBox<String> engine = new ComboBox<>(I18n.t("schedule.options.engine"));
     private final NumberField seconds = new NumberField(I18n.t("schedule.options.maxTime"));
     private final TextField seed = new TextField(I18n.t("schedule.options.seed"));
+    private final com.vaadin.flow.component.checkbox.Checkbox allowUncovered =
+            new com.vaadin.flow.component.checkbox.Checkbox(I18n.t("schedule.options.allowUncovered"));
 
     public ScheduleOptionsDialog(ScheduleFeignService service, ScheduleDto schedule, Runnable onSuccess) {
         super(I18n.t("schedule.options.title"), onSuccess);
@@ -35,7 +37,9 @@ public class ScheduleOptionsDialog extends AbstractEditionDialog {
         seed.setTooltipText(I18n.t("schedule.dialog.tooltip.seed"));
         seed.setValue(String.valueOf(schedule.seed()));
         var form = DialogLayout.responsiveForm();
-        form.add(engine, seconds, seed);
+        allowUncovered.setTooltipText(I18n.t("schedule.dialog.tooltip.allowUncovered"));
+        allowUncovered.setValue(Boolean.TRUE.equals(schedule.allowUncoveredNeeds()));
+        form.add(engine, seconds, seed, allowUncovered);
         addContent(form);
     }
 
@@ -49,7 +53,7 @@ public class ScheduleOptionsDialog extends AbstractEditionDialog {
             }
             long seedValue = Long.parseLong(seed.getValue());
             service.updateOptions(schedule.id(), new ScheduleOptionsDto(engine.getValue(),
-                    seconds.getValue().intValue(), seedValue));
+                    seconds.getValue().intValue(), seedValue, allowUncovered.getValue()));
             return true;
         } catch (RuntimeException exception) {
             append(I18n.t("schedule.action.failed"));

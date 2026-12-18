@@ -10,7 +10,7 @@ public record ScheduleScenarioRequest(@NotBlank @Size(max = 100) String name,
                                       Integer maxTimeSeconds, Long seed,
                                       Integer preferencePenaltyWeight, Integer loadBalanceWeight,
                                       Integer planStabilityWeight, List<WorkforceRuleType> relaxedRuleTypes,
-                                      Integer relaxationPenaltyWeight) {
+                                      Integer relaxationPenaltyWeight, Integer overtimeWeight) {
     public ScheduleScenarioRequest {
         relaxedRuleTypes = relaxedRuleTypes == null ? List.of() : List.copyOf(relaxedRuleTypes);
     }

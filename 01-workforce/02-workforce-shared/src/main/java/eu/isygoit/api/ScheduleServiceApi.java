@@ -4,6 +4,7 @@ import eu.isygoit.dto.data.ScheduleCreateRequest;
 import eu.isygoit.dto.data.ScheduleAssignmentLockRequest;
 import eu.isygoit.dto.data.ScheduleAssignmentUpdateRequest;
 import eu.isygoit.dto.data.ScheduleDto;
+import eu.isygoit.dto.data.UserPreferenceDto;
 import eu.isygoit.dto.data.ScheduleOptionsDto;
 import eu.isygoit.dto.data.ScheduleReoptimizationRequest;
 import eu.isygoit.dto.data.ScheduleAssignmentAuditDto;
@@ -90,6 +91,12 @@ public interface ScheduleServiceApi {
 
     @GetMapping(value = "/mine/ical", produces = "text/calendar")
     ResponseEntity<byte[]> exportMyCalendar();
+
+    @GetMapping("/mine/gantt-preferences")
+    ResponseEntity<UserPreferenceDto> myGanttPreferences();
+
+    @PutMapping("/mine/gantt-preferences")
+    ResponseEntity<UserPreferenceDto> saveMyGanttPreferences(@RequestBody UserPreferenceDto preferences);
 
     @GetMapping("/mine/notifications")
     ResponseEntity<List<SchedulePublicationNotificationDto>> myNotifications();

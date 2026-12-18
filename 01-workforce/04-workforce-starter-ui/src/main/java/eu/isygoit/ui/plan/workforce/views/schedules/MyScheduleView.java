@@ -176,6 +176,14 @@ public class MyScheduleView extends VerticalLayout {
                             assignment.shiftName())
                     .addDetail(VaadinIcon.CLOCK, I18n.t("schedule.assignment.time"),
                             assignment.startAt() + " – " + assignment.endAt());
+            if (assignment.machineName() != null) {
+                card.addDetail(VaadinIcon.COG, I18n.t("schedule.assignment.machine"),
+                        assignment.machineName());
+            }
+            if (assignment.teamName() != null) {
+                card.addDetail(VaadinIcon.USERS, I18n.t("schedule.assignment.team"),
+                        assignment.teamName());
+            }
             assignments.add(card);
         }
     }

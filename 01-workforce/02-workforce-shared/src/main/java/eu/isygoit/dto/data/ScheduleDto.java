@@ -8,7 +8,8 @@ public record ScheduleDto(Long id, String code, Long siteId, String siteName, Lo
                           LocalDate startDate, LocalDate endDate, ScheduleStatus status, String engine,
                           Integer maxTimeSeconds, Long seed, Long planJobId, String planJobStatus,
                           List<ScheduleFindingDto> findings, List<ScheduleAssignmentDto> assignments,
-                          List<Long> scenarioJobIds) {
+                          List<Long> scenarioJobIds, Boolean allowUncoveredNeeds,
+                          String siteTimezone) {
     public ScheduleDto {
         findings = findings == null ? List.of() : List.copyOf(findings);
         assignments = assignments == null ? List.of() : List.copyOf(assignments);

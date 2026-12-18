@@ -33,6 +33,8 @@ import java.util.regex.Pattern;
 public class ScheduleVerifier {
 
     private static final Pattern TASK_ID = Pattern.compile("^coverage-(\\d+)-\\d{4}-\\d{2}-\\d{2}-\\d+$");
+    private static final Pattern MACHINE_TASK_ID =
+            Pattern.compile("^machine-(\\d+)-(\\d{4}-\\d{2}-\\d{2})-(\\d+)$");
 
     public record Violation(String code, String objectType, String objectId, String message) {
     }
@@ -44,11 +46,27 @@ public class ScheduleVerifier {
                                   List<LeaveRequest> leaves,
                                   List<EmployeeContract> contracts,
                                   List<WorkforceCalendarEntry> calendarEntries) {
+        return verify(schedule, assignments, requirements, availabilities, blocks, leaves, contracts,
+                calendarEntries, List.of(), List.of());
+    }
+
+    public List<Violation> verify(Schedule schedule, List<ScheduleAssignment> assignments,
+                                  List<CoverageRequirement> requirements,
+                                  List<EmployeeAvailability> availabilities,
+                                  List<EmployeeAvailabilityBlock> blocks,
+                                  List<LeaveRequest> leaves,
+                                  List<EmployeeContract> contracts,
+                                  List<WorkforceCalendarEntry> calendarEntries,
+                                  List<MachineShiftRequirement> machineRequirements,
+                                  List<Team> teams) {
         ZoneId zone = ZoneId.of(schedule.getSite().getTimezone());
         List<Violation> violations = new ArrayList<>();
         Map<Long, CoverageRequirement> requirementsById = new HashMap<>();
         requirements.stream().filter(value -> value.getId() != null)
                 .forEach(value -> requirementsById.put(value.getId(), value));
+        Map<Long, MachineShiftRequirement> machineRequirementsById = new HashMap<>();
+        machineRequirements.stream().filter(value -> value.getId() != null)
+                .forEach(value -> machineRequirementsById.put(value.getId(), value));
         Map<Long, List<ScheduleAssignment>> byEmployee = new HashMap<>();
 
         for (ScheduleAssignment assignment : assignments) {
@@ -77,10 +95,22 @@ public class ScheduleVerifier {
                 add(violations, "MANDATORY_UNAVAILABILITY", "ScheduleAssignment", assignment.getId(),
                         "An assignment overlaps a mandatory unavailability.");
             }
+            if (!EmployeeAvailabilityPolicy.mandatoryAvailabilityCovers(employee, assignment.getStartAt(),
+                    assignment.getEndAt(), availabilities, blocks, zone)) {
+                add(violations, "MANDATORY_AVAILABILITY_WINDOW_VIOLATION", "ScheduleAssignment", assignment.getId(),
+                        "An assignment falls outside the employee's mandatory availability windows.");
+            }
             CoverageRequirement requirement = requirementFor(assignment, requirementsById);
             if (!hasRequiredSkills(employee, assignment, requirement)) {
                 add(violations, "REQUIRED_SKILL_MISSING", "ScheduleAssignment", assignment.getId(),
                         "An assigned employee does not have every required skill at the required level and validity dates.");
+            }
+            MachineShiftRequirement machineRequirement = machineRequirementFor(assignment, machineRequirementsById);
+            if (machineRequirement != null) {
+                verifyMachineAssignment(schedule, assignment, employee, machineRequirement, teams, zone, violations);
+            } else if (isMachineTask(assignment.getSourceTaskId())) {
+                add(violations, "MACHINE_REQUIREMENT_MISSING", "ScheduleAssignment", assignment.getId(),
+                        "A machine operation references an unknown machine shift requirement.");
             }
             if (!hasActiveContract(employee, workDate, contracts)) {
                 add(violations, "NO_ACTIVE_CONTRACT", "Employee", employee.getId(),
@@ -98,10 +128,199 @@ public class ScheduleVerifier {
             verifyContractHourBounds(schedule, employeeAssignments, contracts, violations);
         }
         verifyCoverage(schedule, assignments, requirements, calendarEntries, violations);
+        verifyMachineCoverage(schedule, assignments, machineRequirements, calendarEntries, violations);
+        verifyMachineOverlaps(assignments, violations);
         return violations.stream().distinct()
                 .sorted(Comparator.comparing(Violation::code).thenComparing(Violation::objectId,
                         Comparator.nullsFirst(Comparator.naturalOrder())))
                 .toList();
+    }
+
+    private void verifyMachineAssignment(Schedule schedule, ScheduleAssignment assignment, Employee employee,
+                                         MachineShiftRequirement requirement, List<Team> teams, ZoneId zone,
+                                         List<Violation> violations) {
+        Machine machine = requirement.getMachine();
+        if (machine == null || machine.getId() == null || assignment.getMachine() == null
+                || !Objects.equals(machine.getId(), assignment.getMachine().getId())
+                || machine.getSite() == null
+                || !Objects.equals(machine.getSite().getId(), schedule.getSite().getId())
+                || !Boolean.TRUE.equals(machine.getActive())) {
+            add(violations, "MACHINE_REFERENCE_INVALID", "ScheduleAssignment", assignment.getId(),
+                    "A machine operation must use its active machine at the schedule site.");
+        }
+        Team team = assignment.getTeam();
+        if (team == null || team.getId() == null || !teams.stream().anyMatch(value ->
+                Objects.equals(value.getId(), team.getId()) && Boolean.TRUE.equals(value.getActive())
+                        && value.getSite() != null
+                        && Objects.equals(value.getSite().getId(), schedule.getSite().getId()))) {
+            add(violations, "TEAM_REFERENCE_INVALID", "ScheduleAssignment", assignment.getId(),
+                    "A machine operator must belong to an active team at the schedule site.");
+        } else if (!isTeamMemberForShift(team, employee, assignment, zone)) {
+            add(violations, "TEAM_MEMBERSHIP_INVALID", "ScheduleAssignment", assignment.getId(),
+                    "The assigned employee is not an active member of the selected team for the full shift.");
+        }
+        if (requirement.getShiftTemplate() == null || assignment.getShiftTemplate() == null
+                || !Objects.equals(requirement.getShiftTemplate().getId(), assignment.getShiftTemplate().getId())) {
+            add(violations, "MACHINE_SHIFT_INVALID", "ScheduleAssignment", assignment.getId(),
+                    "A machine operation does not use the shift configured by its requirement.");
+            return;
+        }
+        if (!hasMachineQualifications(employee, requirement, assignment, zone)) {
+            add(violations, "MACHINE_QUALIFICATION_MISSING", "ScheduleAssignment", assignment.getId(),
+                    "The assigned employee lacks a required machine skill or qualification.");
+        }
+        Matcher parsed = MACHINE_TASK_ID.matcher(Objects.toString(assignment.getSourceTaskId(), ""));
+        if (!parsed.matches() || !Objects.equals(Long.valueOf(parsed.group(1)), requirement.getId())
+                || !Objects.equals(LocalDate.parse(parsed.group(2)), assignment.getWorkDate())) {
+            add(violations, "MACHINE_TASK_MAPPING_INVALID", "ScheduleAssignment", assignment.getId(),
+                    "A machine assignment does not match its deterministic task mapping.");
+        }
+        Instant expectedStart = assignment.getWorkDate()
+                .atTime(requirement.getShiftTemplate().getStartTime()).atZone(zone).toInstant();
+        LocalDate endDate = requirement.getShiftTemplate().getEndTime()
+                .isAfter(requirement.getShiftTemplate().getStartTime())
+                ? assignment.getWorkDate() : assignment.getWorkDate().plusDays(1);
+        Instant expectedEnd = endDate.atTime(requirement.getShiftTemplate().getEndTime()).atZone(zone).toInstant();
+        if (!expectedStart.equals(assignment.getStartAt()) || !expectedEnd.equals(assignment.getEndAt())) {
+            add(violations, "MACHINE_SHIFT_TIME_INVALID", "ScheduleAssignment", assignment.getId(),
+                    "A machine operation does not match the configured shift interval.");
+        }
+    }
+
+    private boolean hasMachineQualifications(Employee employee, MachineShiftRequirement requirement,
+                                              ScheduleAssignment assignment, ZoneId zone) {
+        LocalDate firstDate = assignment.getStartAt().atZone(zone).toLocalDate();
+        LocalDate lastDate = assignment.getEndAt().minusNanos(1).atZone(zone).toLocalDate();
+        if (requirement.getSkillNeeds() != null) {
+            for (CoverageSkillNeed need : requirement.getSkillNeeds()) {
+                if (need == null || need.getSkill() == null || employee.getSkills() == null
+                        || employee.getSkills().stream().noneMatch(value -> value.getSkill() != null
+                        && Objects.equals(value.getSkill().getId(), need.getSkill().getId())
+                        && value.getLevel() != null && need.getMinimumLevel() != null
+                        && value.getLevel() >= need.getMinimumLevel()
+                        && value.getValidFrom() != null && !value.getValidFrom().isAfter(firstDate)
+                        && (value.getValidTo() == null || !value.getValidTo().isBefore(lastDate)))) {
+                    return false;
+                }
+            }
+        }
+        if (requirement.getQualificationNeeds() != null) {
+            for (MachineQualificationNeed need : requirement.getQualificationNeeds()) {
+                if (need == null || need.getQualification() == null || employee.getQualifications() == null
+                        || employee.getQualifications().stream().noneMatch(value -> {
+                    if (value.getQualification() == null
+                            || !Objects.equals(value.getQualification().getId(), need.getQualification().getId())
+                            || value.getObtainedOn() == null || value.getObtainedOn().isAfter(firstDate)) {
+                        return false;
+                    }
+                    LocalDate expiresOn = value.getExpiresOn();
+                    if (expiresOn == null && value.getQualification().getValidityDays() != null) {
+                        expiresOn = value.getObtainedOn().plusDays(value.getQualification().getValidityDays());
+                    }
+                    return expiresOn == null || !expiresOn.isBefore(lastDate);
+                })) {
+                    return false;
+                }
+            }
+        }
+        return true;
+    }
+
+    private boolean isTeamMemberForShift(Team team, Employee employee, ScheduleAssignment assignment, ZoneId zone) {
+        LocalDate lastDate = assignment.getEndAt().minusNanos(1).atZone(zone).toLocalDate();
+        return team.getMembers() != null && team.getMembers().stream().anyMatch(membership ->
+                membership.getEmployee() != null
+                        && Objects.equals(membership.getEmployee().getId(), employee.getId())
+                        && membership.getStartDate() != null
+                        && !membership.getStartDate().isAfter(assignment.getWorkDate())
+                        && (membership.getEndDate() == null || !membership.getEndDate().isBefore(lastDate)));
+    }
+
+    private void verifyMachineCoverage(Schedule schedule, List<ScheduleAssignment> assignments,
+                                       List<MachineShiftRequirement> requirements,
+                                       List<WorkforceCalendarEntry> calendarEntries,
+                                       List<Violation> violations) {
+        for (MachineShiftRequirement requirement : requirements) {
+            if (!Boolean.TRUE.equals(requirement.getActive()) || requirement.getId() == null
+                    || requirement.getMachine() == null || requirement.getShiftTemplate() == null
+                    || requirement.getOperatorCount() == null || requirement.getMachine().getSite() == null
+                    || !Objects.equals(requirement.getMachine().getSite().getId(), schedule.getSite().getId())) {
+                continue;
+            }
+            LocalDate first = later(schedule.getStartDate(),
+                    requirement.getStartDate() == null ? schedule.getStartDate() : requirement.getStartDate());
+            LocalDate last = earlier(schedule.getEndDate(),
+                    requirement.getEndDate() == null ? schedule.getEndDate() : requirement.getEndDate());
+            for (LocalDate day = first; !day.isAfter(last); day = day.plusDays(1)) {
+                if (!matchesDay(requirement.getDayType(), day.getDayOfWeek())
+                        || isClosed(day, schedule, calendarEntries)) {
+                    continue;
+                }
+                LocalDate workDate = day;
+                List<ScheduleAssignment> matching = assignments.stream()
+                        .filter(value -> value.getSourceTaskId() != null
+                                && MACHINE_TASK_ID.matcher(value.getSourceTaskId()).matches())
+                        .filter(value -> {
+                            Matcher parsed = MACHINE_TASK_ID.matcher(value.getSourceTaskId());
+                            return parsed.matches() && Objects.equals(Long.valueOf(parsed.group(1)), requirement.getId())
+                                    && workDate.equals(value.getWorkDate());
+                        }).toList();
+                if (matching.size() < requirement.getOperatorCount()) {
+                    add(violations, "MACHINE_COVERAGE_NOT_MET", "MachineShiftRequirement", requirement.getId(),
+                            "Machine operator coverage is below the required count for " + day + ".");
+                } else if (matching.size() > requirement.getOperatorCount()) {
+                    add(violations, "MACHINE_COVERAGE_EXCEEDED", "MachineShiftRequirement", requirement.getId(),
+                            "Machine operator coverage exceeds the required count for " + day + ".");
+                }
+                long distinctEmployees = matching.stream().map(value -> value.getEmployee() == null
+                        ? null : value.getEmployee().getId()).filter(Objects::nonNull).distinct().count();
+                if (distinctEmployees != matching.size()) {
+                    add(violations, "MACHINE_OPERATOR_DUPLICATED", "MachineShiftRequirement", requirement.getId(),
+                            "One employee is assigned to multiple operator slots for the same machine shift.");
+                }
+            }
+        }
+    }
+
+    private void verifyMachineOverlaps(List<ScheduleAssignment> assignments, List<Violation> violations) {
+        List<ScheduleAssignment> machineAssignments = assignments.stream()
+                .filter(value -> value.getMachine() != null && value.getStartAt() != null && value.getEndAt() != null)
+                .sorted(Comparator.comparing(ScheduleAssignment::getStartAt)).toList();
+        for (int i = 0; i < machineAssignments.size(); i++) {
+            ScheduleAssignment first = machineAssignments.get(i);
+            for (int j = i + 1; j < machineAssignments.size(); j++) {
+                ScheduleAssignment second = machineAssignments.get(j);
+                if (!second.getStartAt().isBefore(first.getEndAt())) {
+                    break;
+                }
+                if (Objects.equals(first.getMachine().getId(), second.getMachine().getId())
+                        && !sameMachineOperation(first, second)) {
+                    add(violations, "MACHINE_OVERLAP", "Machine", first.getMachine().getId(),
+                            "A machine is assigned to overlapping operations.");
+                }
+            }
+        }
+    }
+
+    private boolean sameMachineOperation(ScheduleAssignment first, ScheduleAssignment second) {
+        Matcher firstTask = MACHINE_TASK_ID.matcher(Objects.toString(first.getSourceTaskId(), ""));
+        Matcher secondTask = MACHINE_TASK_ID.matcher(Objects.toString(second.getSourceTaskId(), ""));
+        return firstTask.matches() && secondTask.matches()
+                && firstTask.group(1).equals(secondTask.group(1))
+                && firstTask.group(2).equals(secondTask.group(2));
+    }
+
+    private boolean isMachineTask(String taskId) {
+        return taskId != null && MACHINE_TASK_ID.matcher(taskId).matches();
+    }
+
+    private MachineShiftRequirement machineRequirementFor(ScheduleAssignment assignment,
+                                                           Map<Long, MachineShiftRequirement> requirements) {
+        if (!isMachineTask(assignment.getSourceTaskId())) {
+            return null;
+        }
+        Matcher parsed = MACHINE_TASK_ID.matcher(assignment.getSourceTaskId());
+        return parsed.matches() ? requirements.get(Long.valueOf(parsed.group(1))) : null;
     }
 
     private void verifyOverlapAndRest(Schedule schedule, List<ScheduleAssignment> assignments,
@@ -180,15 +399,17 @@ public class ScheduleVerifier {
         if (minimumRest == null) {
             return;
         }
-        Map<LocalDate, List<ScheduleAssignment>> weeks = new HashMap<>();
-        assignments.forEach(value -> weeks.computeIfAbsent(
-                value.getWorkDate().with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY)),
-                ignored -> new ArrayList<>()).add(value));
-        for (Map.Entry<LocalDate, List<ScheduleAssignment>> entry : weeks.entrySet()) {
-            Instant start = entry.getKey().atStartOfDay(zone).toInstant();
-            Instant end = entry.getKey().plusWeeks(1).atStartOfDay(zone).toInstant();
-            List<ScheduleAssignment> ordered = entry.getValue().stream()
+        LocalDate week = schedule.getStartDate().with(TemporalAdjusters.nextOrSame(DayOfWeek.MONDAY));
+        while (!week.plusDays(6).isAfter(schedule.getEndDate())) {
+            Instant start = week.atStartOfDay(zone).toInstant();
+            Instant end = week.plusWeeks(1).atStartOfDay(zone).toInstant();
+            List<ScheduleAssignment> ordered = assignments.stream()
+                    .filter(value -> value.getStartAt().isBefore(end) && value.getEndAt().isAfter(start))
                     .sorted(Comparator.comparing(ScheduleAssignment::getStartAt)).toList();
+            if (ordered.isEmpty()) {
+                week = week.plusWeeks(1);
+                continue;
+            }
             Instant cursor = start;
             Duration longestRest = Duration.ZERO;
             for (ScheduleAssignment assignment : ordered) {
@@ -205,8 +426,9 @@ public class ScheduleVerifier {
             if (longestRest.toHours() < minimumRest) {
                 add(violations, "MIN_WEEKLY_REST_VIOLATION", "Employee", employeeId(assignments),
                         "An employee does not receive the configured weekly rest period for the week of "
-                                + entry.getKey() + ".");
+                                + week + ".");
             }
+            week = week.plusWeeks(1);
         }
     }
 
@@ -216,15 +438,16 @@ public class ScheduleVerifier {
         if (maximum == null) {
             return;
         }
-        Map<LocalDate, Long> weeklyNightShifts = new HashMap<>();
+        Map<LocalDate, Set<String>> weeklyNightShifts = new HashMap<>();
         assignments.stream()
                 .filter(value -> value.getShiftTemplate() != null
                         && value.getShiftTemplate().getCategory() == ShiftCategory.NIGHT)
-                .forEach(value -> weeklyNightShifts.merge(
+                .forEach(value -> weeklyNightShifts.computeIfAbsent(
                         value.getWorkDate().with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY)),
-                        1L, Long::sum));
-        weeklyNightShifts.forEach((week, count) -> {
-            if (count > maximum) {
+                        ignored -> new HashSet<>()).add(value.getWorkDate() + ":"
+                        + Objects.toString(value.getShiftTemplate().getId(), value.getStartAt().toString())));
+        weeklyNightShifts.forEach((week, shifts) -> {
+            if (shifts.size() > maximum) {
                 add(violations, "MAX_NIGHT_SHIFTS_EXCEEDED", "Employee", employeeId(assignments),
                         "An employee exceeds the configured maximum night shifts for the week of " + week + ".");
             }

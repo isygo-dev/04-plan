@@ -65,6 +65,15 @@ public class Schedule extends AuditableEntity<Long> implements ITenantAssignable
     @Builder.Default
     private ScheduleStatus status = ScheduleStatus.DRAFT;
 
+    /**
+     * When true, machine/position needs that cannot be covered are reported as warnings instead of
+     * blocking generation, import and validation.
+     */
+    @Column(name = "allow_uncovered_needs", nullable = false)
+    @ColumnDefault("false")
+    @Builder.Default
+    private Boolean allowUncoveredNeeds = false;
+
     @Column(name = SchemaColumnConstantName.C_ENGINE, length = 30, nullable = false)
     @ColumnDefault("'cp_sat'")
     @Builder.Default

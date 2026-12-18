@@ -28,7 +28,7 @@ import java.time.LocalDate;
                         columnList = "tenant,schedule_id,plan_job_id,source_task_id")
         },
         uniqueConstraints = @UniqueConstraint(name = SchemaUcConstantName.UC_SCHEDULE_ASSIGNMENT_TASK,
-                columnNames = {"tenant", "schedule_id", "source_task_id"}))
+                columnNames = {"tenant", "schedule_id", "source_task_id", "employee_id"}))
 public class ScheduleAssignment extends AuditableEntity<Long> implements ITenantAssignable {
     @Id
     @SequenceGenerator(name = "schedule_assignment_seq", sequenceName = "schedule_assignment_sequence",
@@ -49,9 +49,17 @@ public class ScheduleAssignment extends AuditableEntity<Long> implements ITenant
     @JoinColumn(name = SchemaColumnConstantName.C_EMPLOYEE_ID, nullable = false)
     private Employee employee;
 
-    @ManyToOne(fetch = FetchType.LAZY, optional = false)
-    @JoinColumn(name = SchemaColumnConstantName.C_POSITION_ID, nullable = false)
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = SchemaColumnConstantName.C_POSITION_ID)
     private Position position;
+
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = SchemaColumnConstantName.C_MACHINE_ID)
+    private Machine machine;
+
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = SchemaColumnConstantName.C_TEAM_ID)
+    private Team team;
 
     @ManyToOne(fetch = FetchType.LAZY, optional = false)
     @JoinColumn(name = SchemaColumnConstantName.C_SHIFT_TEMPLATE_ID, nullable = false)

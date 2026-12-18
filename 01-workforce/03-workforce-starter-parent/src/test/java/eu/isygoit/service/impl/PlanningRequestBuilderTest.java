@@ -1,6 +1,7 @@
 package eu.isygoit.service.impl;
 
 import eu.isygoit.enums.CoverageDayType;
+import eu.isygoit.enums.AvailabilityKind;
 import eu.isygoit.enums.IEnumEmployeeStatus;
 import eu.isygoit.enums.WorkforceRuleType;
 import eu.isygoit.model.*;
@@ -81,6 +82,192 @@ class PlanningRequestBuilderTest {
     }
 
     @Test
+    void mandatoryPositiveAvailabilityRestrictsShiftCandidates() {
+        LocalDate day = LocalDate.of(2026, 9, 7);
+        Site site = Site.builder().id(10L).name("Test site").timezone("UTC").active(true).build();
+        Schedule schedule = schedule(site, day, day);
+        ShiftTemplate shift = ShiftTemplate.builder().id(4L).site(site).name("Day")
+                .startTime(LocalTime.of(8, 0)).endTime(LocalTime.of(16, 0)).pauseMinutes(0).build();
+        Position position = Position.builder().id(3L).site(site).build();
+        CoverageRequirement requirement = CoverageRequirement.builder().id(5L).site(site).position(position)
+                .shiftTemplate(shift).dayType(CoverageDayType.EVERY_DAY).minimum(1).target(1).maximum(1)
+                .active(true).build();
+        Employee employee = employee(1L, site, IEnumEmployeeStatus.Types.ACTIVE, "PRIVATE", day);
+        EmployeeContract contract = EmployeeContract.builder().employee(employee).active(true).startDate(day).build();
+        EmployeeAvailability availability = EmployeeAvailability.builder().employee(employee)
+                .dayOfWeek(day.getDayOfWeek().getValue()).startTime(LocalTime.of(9, 0))
+                .endTime(LocalTime.of(17, 0)).kind(AvailabilityKind.AVAILABLE).mandatory(true).build();
+
+        PlanningRequestBuilder.BuildResult result = build(schedule, List.of(employee), List.of(requirement),
+                List.of(contract), List.of(availability));
+
+        assertTrue(result.request().tasks().isEmpty());
+        assertTrue(result.warnings().contains("NO_AVAILABLE_EMPLOYEE:5:2026-09-07"));
+    }
+
+    @Test
+    void buildsMachineOperationWithExactOperatorsAndTeamRole() {
+        LocalDate day = LocalDate.of(2026, 9, 7);
+        Site site = Site.builder().id(10L).name("Test site").timezone("UTC").active(true).build();
+        Schedule schedule = schedule(site, day, day);
+        ShiftTemplate shift = ShiftTemplate.builder().id(4L).site(site).name("Day")
+                .startTime(LocalTime.of(8, 0)).endTime(LocalTime.of(16, 0)).pauseMinutes(0).build();
+        Machine machine = Machine.builder().id(6L).site(site).active(true).build();
+        MachineShiftRequirement requirement = MachineShiftRequirement.builder().id(8L).machine(machine)
+                .shiftTemplate(shift).dayType(CoverageDayType.EVERY_DAY).operatorCount(2).active(true).build();
+        Employee first = employee(1L, site, IEnumEmployeeStatus.Types.ACTIVE, "FIRST", day);
+        Employee second = employee(2L, site, IEnumEmployeeStatus.Types.ACTIVE, "SECOND", day);
+        Team team = Team.builder().id(9L).site(site).active(true).members(List.of(
+                new TeamMembership(first, day, null), new TeamMembership(second, day, null))).build();
+        List<EmployeeContract> contracts = List.of(
+                EmployeeContract.builder().employee(first).active(true).startDate(day).build(),
+                EmployeeContract.builder().employee(second).active(true).startDate(day).build());
+        EmployeePreference avoidPreference = EmployeePreference.builder().employee(first)
+                .dayOfWeek(day.getDayOfWeek().getValue()).shiftCode("Day").avoid(true).weight(4).active(true).build();
+
+        PlanningRequestBuilder.BuildResult result = builder.build(schedule, List.of(first, second), List.of(),
+                List.of(requirement), List.of(team), List.of(), List.of(), List.of(), contracts,
+                List.of(), List.of(avoidPreference), List.of());
+
+        assertEquals(2, result.request().tasks().size());
+        assertEquals(4, result.request().resources().size());
+        assertEquals(3, result.request().tasks().get(0).effectiveRequirements().size());
+        assertEquals(1, result.request().tasks().get(0).effectiveRequirements().get(0).count());
+        assertEquals(List.of("employee", "machine", "team"),
+                result.request().tasks().get(0).effectiveRequirements().stream()
+                        .map(eu.isygoit.dto.request.ResourceRequirement::role).toList());
+        assertFalse(result.request().constraints().stream().anyMatch(value ->
+                "same_resource".equals(value.type()) && "team".equals(value.params().get("role"))));
+        assertTrue(result.request().tasks().get(0).preferences().stream().anyMatch(value ->
+                value.kind() == eu.isygoit.dto.request.Preference.Kind.AVOID_RESOURCE));
+    }
+
+    @Test
+    void allowsMachineOperatorsFromDifferentTeamsOnTheSameShift() {
+        LocalDate day = LocalDate.of(2026, 9, 7);
+        Site site = Site.builder().id(10L).name("Test site").timezone("UTC").active(true).build();
+        Schedule schedule = schedule(site, day, day);
+        ShiftTemplate shift = ShiftTemplate.builder().id(4L).site(site).name("Day")
+                .startTime(LocalTime.of(8, 0)).endTime(LocalTime.of(16, 0)).pauseMinutes(0).build();
+        Machine machine = Machine.builder().id(6L).site(site).active(true).build();
+        MachineShiftRequirement requirement = MachineShiftRequirement.builder().id(8L).machine(machine)
+                .shiftTemplate(shift).dayType(CoverageDayType.EVERY_DAY).operatorCount(2).active(true).build();
+        Employee first = employee(1L, site, IEnumEmployeeStatus.Types.ACTIVE, "FIRST", day);
+        Employee second = employee(2L, site, IEnumEmployeeStatus.Types.ACTIVE, "SECOND", day);
+        Team firstTeam = Team.builder().id(9L).site(site).active(true)
+                .members(List.of(new TeamMembership(first, day, null))).build();
+        Team secondTeam = Team.builder().id(10L).site(site).active(true)
+                .members(List.of(new TeamMembership(second, day, null))).build();
+        List<EmployeeContract> contracts = List.of(
+                EmployeeContract.builder().employee(first).active(true).startDate(day).build(),
+                EmployeeContract.builder().employee(second).active(true).startDate(day).build());
+
+        PlanningRequest request = builder.build(schedule, List.of(first, second), List.of(),
+                List.of(requirement), List.of(firstTeam, secondTeam), List.of(), List.of(), List.of(),
+                contracts, List.of(), List.of(), List.of()).request();
+
+        assertEquals(2, request.tasks().size());
+        assertEquals(2, request.resources().stream().filter(value -> "team".equals(value.typeId())).count());
+        assertTrue(request.tasks().stream().allMatch(task -> task.effectiveRequirements().stream()
+                .filter(value -> "team".equals(value.role()))
+                .allMatch(value -> value.selector().resourceIds().size() == 2)));
+        assertFalse(request.constraints().stream().anyMatch(value ->
+                "same_resource".equals(value.type()) && "team".equals(value.params().get("role"))));
+    }
+
+    @Test
+    void mapsSoftAvailabilityWindowsToAssignmentPreferences() {
+        LocalDate day = LocalDate.of(2026, 9, 7);
+        Site site = Site.builder().id(10L).name("Test site").timezone("UTC").active(true).build();
+        Schedule schedule = schedule(site, day, day);
+        ShiftTemplate shift = ShiftTemplate.builder().id(4L).site(site).name("Day")
+                .startTime(LocalTime.of(8, 0)).endTime(LocalTime.of(16, 0)).pauseMinutes(0).build();
+        Position position = Position.builder().id(3L).site(site).build();
+        CoverageRequirement requirement = CoverageRequirement.builder().id(5L).site(site).position(position)
+                .shiftTemplate(shift).dayType(CoverageDayType.EVERY_DAY).minimum(1).target(1).maximum(1)
+                .active(true).build();
+        Employee employee = employee(1L, site, IEnumEmployeeStatus.Types.ACTIVE, "PRIVATE", day);
+        EmployeeContract contract = EmployeeContract.builder().employee(employee).active(true).startDate(day).build();
+        List<EmployeeAvailability> availability = List.of(
+                EmployeeAvailability.builder().employee(employee)
+                        .dayOfWeek(day.getDayOfWeek().getValue()).startTime(LocalTime.of(8, 0))
+                        .endTime(LocalTime.of(16, 0)).kind(AvailabilityKind.AVAILABLE).mandatory(false).build(),
+                EmployeeAvailability.builder().employee(employee)
+                        .dayOfWeek(day.getDayOfWeek().getValue()).startTime(LocalTime.of(8, 0))
+                        .endTime(LocalTime.of(16, 0)).kind(AvailabilityKind.UNAVAILABLE).mandatory(false).build());
+
+        PlanningRequest request = builder.build(schedule, List.of(employee), List.of(requirement),
+                List.of(), List.of(), availability, List.of(), List.of(), List.of(contract),
+                List.of(), List.of(), List.of()).request();
+
+        assertEquals(2, request.tasks().size());
+        assertTrue(request.tasks().stream().allMatch(task -> task.preferences().stream().anyMatch(value ->
+                value.kind() == eu.isygoit.dto.request.Preference.Kind.RESOURCE)
+                && task.preferences().stream().anyMatch(value ->
+                value.kind() == eu.isygoit.dto.request.Preference.Kind.AVOID_RESOURCE)));
+    }
+
+    @Test
+    void mapsAvoidPreferencesAndEmployeeLoadBalancingObjectives() {
+        LocalDate day = LocalDate.of(2026, 9, 7);
+        Site site = Site.builder().id(10L).name("Test site").timezone("UTC").active(true).build();
+        Schedule schedule = schedule(site, day, day);
+        ShiftTemplate shift = ShiftTemplate.builder().id(4L).site(site).name("Day")
+                .startTime(LocalTime.of(8, 0)).endTime(LocalTime.of(16, 0)).pauseMinutes(0).build();
+        Position position = Position.builder().id(3L).site(site).build();
+        CoverageRequirement requirement = CoverageRequirement.builder().id(5L).site(site).position(position)
+                .shiftTemplate(shift).dayType(CoverageDayType.EVERY_DAY).minimum(1).target(1).maximum(1)
+                .active(true).build();
+        Employee employee = employee(1L, site, IEnumEmployeeStatus.Types.ACTIVE, "PRIVATE", day);
+        EmployeeContract contract = EmployeeContract.builder().employee(employee).active(true).startDate(day).build();
+        EmployeePreference preference = EmployeePreference.builder().employee(employee)
+                .dayOfWeek(day.getDayOfWeek().getValue()).shiftCode("Day").avoid(true).weight(5).active(true).build();
+
+        PlanningRequest result = builder.build(schedule, List.of(employee), List.of(requirement), List.of(),
+                List.of(), List.of(), List.of(), List.of(), List.of(contract), List.of(), List.of(preference),
+                List.of()).request();
+
+        assertEquals(eu.isygoit.dto.request.Preference.Kind.AVOID_RESOURCE,
+                result.tasks().get(0).preferences().get(0).kind());
+        assertTrue(result.objectives().stream().anyMatch(value ->
+                "minimize_preference_penalty".equals(value.type())));
+        assertTrue(result.objectives().stream().anyMatch(value ->
+                "minimize_max_normalized_load".equals(value.type())
+                        && "resourceType".equals(value.scope().kind())
+                        && "employee".equals(value.scope().value())));
+    }
+
+    @Test
+    void includesEveryMachineTaskRoleInLockedInitialAssignments() {
+        LocalDate day = LocalDate.of(2026, 9, 7);
+        Site site = Site.builder().id(10L).name("Test site").timezone("UTC").active(true).build();
+        Schedule schedule = schedule(site, day, day);
+        ShiftTemplate shift = ShiftTemplate.builder().id(4L).site(site).name("Day")
+                .startTime(LocalTime.of(8, 0)).endTime(LocalTime.of(16, 0)).pauseMinutes(0).build();
+        Machine machine = Machine.builder().id(6L).site(site).active(true).build();
+        MachineShiftRequirement requirement = MachineShiftRequirement.builder().id(8L).machine(machine)
+                .shiftTemplate(shift).dayType(CoverageDayType.EVERY_DAY).operatorCount(1).active(true).build();
+        Employee employee = employee(1L, site, IEnumEmployeeStatus.Types.ACTIVE, "PRIVATE", day);
+        Team team = Team.builder().id(9L).site(site).active(true).members(List.of(
+                new TeamMembership(employee, day, null))).build();
+        EmployeeContract contract = EmployeeContract.builder().employee(employee).active(true).startDate(day).build();
+        String taskId = PlanningRequestBuilder.machineTaskId(requirement.getId(), day, 0);
+        ScheduleAssignment locked = ScheduleAssignment.builder().employee(employee).machine(machine).team(team)
+                .sourceTaskId(taskId).workDate(day)
+                .startAt(day.atTime(8, 0).atZone(java.time.ZoneId.of("UTC")).toInstant())
+                .locked(true).build();
+
+        PlanningRequest result = builder.build(schedule, List.of(employee), List.of(), List.of(requirement),
+                List.of(team), List.of(), List.of(), List.of(), List.of(contract), List.of(), List.of(),
+                List.of(locked)).request();
+
+        assertEquals(List.of(PlanningRequestBuilder.resourceId(schedule.getId(), employee.getId()),
+                        PlanningRequestBuilder.machineResourceId(schedule.getId(), machine.getId()),
+                        PlanningRequestBuilder.teamResourceId(schedule.getId(), team.getId(), day)),
+                result.initialSolution().assignments().get(0).resourceIds());
+    }
+
+    @Test
     void mapsRuleSetAndContractWeeklyHourBoundsToCoreLoadConstraints() {
         LocalDate start = LocalDate.of(2026, 9, 7);
         Site site = Site.builder().id(10L).name("Test site").timezone("UTC").active(true).build();
@@ -105,12 +292,96 @@ class PlanningRequestBuilderTest {
                 "contract-hours-week-1".equals(value.id())
                         && Integer.valueOf(1200).equals(value.params().get("min"))
                         && Integer.valueOf(2400).equals(value.params().get("max"))));
+        assertTrue(request.constraints().stream().anyMatch(value ->
+                "contract-overtime-week-1".equals(value.id())
+                        && value.enforcement() == eu.isygoit.enums.IEnumEnforcement.Types.SOFT
+                        && Integer.valueOf(1200).equals(value.params().get("max"))
+                        && value.weight() == 1));
+    }
+
+    @Test
+    void mapsMinimumWeeklyRestRuleToCoreConstraint() {
+        LocalDate start = LocalDate.of(2026, 9, 7);
+        Site site = Site.builder().id(10L).name("Test site").timezone("UTC").active(true).build();
+        Schedule schedule = schedule(site, start, start.plusDays(6));
+        schedule.setRuleSet(RuleSet.builder().rules(List.of(
+                new WorkforceRule(WorkforceRuleType.H08_MIN_WEEKLY_REST_HOURS, 35))).build());
+
+        PlanningRequest request = build(schedule, List.of(), List.of(), List.of()).request();
+
+        assertTrue(request.constraints().stream().anyMatch(value ->
+                "workforce-h08_min_weekly_rest_hours".equals(value.id())
+                        && "min_weekly_rest".equals(value.type())
+                        && Integer.valueOf(2100).equals(value.params().get("minRestTicks"))));
+    }
+
+    @Test
+    void mapsMaximumNightShiftsToWeeklyEmployeeTaskLoad() {
+        LocalDate day = LocalDate.of(2026, 9, 7);
+        Site site = Site.builder().id(10L).name("Test site").timezone("UTC").active(true).build();
+        Schedule schedule = schedule(site, day, day.plusDays(6));
+        schedule.setRuleSet(RuleSet.builder().rules(List.of(
+                new WorkforceRule(WorkforceRuleType.MAX_NIGHT_SHIFTS_PER_WEEK, 2))).build());
+        ShiftTemplate night = ShiftTemplate.builder().id(4L).site(site).name("Night")
+                .startTime(LocalTime.of(22, 0)).endTime(LocalTime.of(6, 0))
+                .category(eu.isygoit.enums.ShiftCategory.NIGHT).pauseMinutes(0).build();
+        Position position = Position.builder().id(3L).site(site).build();
+        CoverageRequirement requirement = CoverageRequirement.builder().id(5L).site(site).position(position)
+                .shiftTemplate(night).dayType(CoverageDayType.EVERY_DAY).minimum(1).target(1).maximum(1)
+                .active(true).build();
+        Employee employee = employee(1L, site, IEnumEmployeeStatus.Types.ACTIVE, "PRIVATE", day);
+        EmployeeContract contract = EmployeeContract.builder().employee(employee).active(true).startDate(day).build();
+
+        PlanningRequest request = build(schedule, List.of(employee), List.of(requirement), List.of(contract)).request();
+
+        assertTrue(request.tasks().stream().allMatch(task -> task.tags().contains("workforce-night")));
+        assertTrue(request.constraints().stream().anyMatch(value ->
+                "workforce-max_night_shifts_per_week".equals(value.id())
+                        && "max_load_per_period".equals(value.type())
+                        && "resourceType".equals(value.scope().kind())
+                        && "employee".equals(value.scope().value())
+                        && "COUNT".equals(value.params().get("metric"))
+                        && Integer.valueOf(2).equals(value.params().get("max"))
+                        && new eu.isygoit.dto.request.ConstraintScope("tag", "workforce-night")
+                        .equals(value.params().get("taskScope"))));
+    }
+
+    @Test
+    void excludesCoverageEmployeeWhoseSkillExpiresDuringOvernightShift() {
+        LocalDate day = LocalDate.of(2026, 9, 7);
+        Site site = Site.builder().id(10L).name("Test site").timezone("UTC").active(true).build();
+        Schedule schedule = schedule(site, day, day);
+        Skill skill = Skill.builder().id(2L).code("CARE").build();
+        Position position = Position.builder().id(3L).site(site).build();
+        ShiftTemplate night = ShiftTemplate.builder().id(4L).site(site).name("Night")
+                .startTime(LocalTime.of(22, 0)).endTime(LocalTime.of(6, 0))
+                .category(eu.isygoit.enums.ShiftCategory.NIGHT).pauseMinutes(0).build();
+        CoverageRequirement requirement = CoverageRequirement.builder().id(5L).site(site).position(position)
+                .shiftTemplate(night).dayType(CoverageDayType.EVERY_DAY).minimum(1).target(1).maximum(1)
+                .skillNeeds(List.of(new CoverageSkillNeed(skill, 1))).active(true).build();
+        Employee employee = employee(1L, site, IEnumEmployeeStatus.Types.ACTIVE, "PRIVATE", day);
+        employee.setSkills(List.of(new EmployeeSkillAssignment(skill, 1, day, day)));
+        EmployeeContract contract = EmployeeContract.builder().employee(employee).active(true).startDate(day).build();
+
+        PlanningRequestBuilder.BuildResult result = build(schedule, List.of(employee), List.of(requirement),
+                List.of(contract));
+
+        assertTrue(result.request().tasks().isEmpty());
+        assertTrue(result.warnings().contains("NO_QUALIFIED_EMPLOYEE:5:2026-09-07"));
     }
 
     private PlanningRequestBuilder.BuildResult build(Schedule schedule, List<Employee> employees,
                                                       List<CoverageRequirement> requirements,
                                                       List<EmployeeContract> contracts) {
         return builder.build(schedule, employees, requirements, List.of(), List.of(), List.of(), contracts,
+                List.of(), List.of(), List.of());
+    }
+
+    private PlanningRequestBuilder.BuildResult build(Schedule schedule, List<Employee> employees,
+                                                      List<CoverageRequirement> requirements,
+                                                      List<EmployeeContract> contracts,
+                                                      List<EmployeeAvailability> availabilities) {
+        return builder.build(schedule, employees, requirements, availabilities, List.of(), List.of(), contracts,
                 List.of(), List.of(), List.of());
     }
 
@@ -123,5 +394,28 @@ class PlanningRequestBuilderTest {
                               LocalDate entryDate) {
         return Employee.builder().id(id).site(site).status(status).firstName(firstName).lastName("Private")
                 .entryDate(entryDate).build();
+    }
+
+    @Test
+    void reportsUncoveredNeedWhenFewerCandidatesThanRequiredMinimum() {
+        LocalDate day = LocalDate.of(2026, 9, 7);
+        Site site = Site.builder().id(10L).name("Test site").timezone("UTC").active(true).build();
+        Schedule schedule = schedule(site, day, day);
+        ShiftTemplate shift = ShiftTemplate.builder().id(4L).site(site).name("Day")
+                .startTime(LocalTime.of(8, 0)).endTime(LocalTime.of(16, 0)).pauseMinutes(0).build();
+        Position position = Position.builder().id(3L).site(site).build();
+        CoverageRequirement requirement = CoverageRequirement.builder().id(5L).site(site).position(position)
+                .shiftTemplate(shift).dayType(CoverageDayType.EVERY_DAY).minimum(2).target(2).maximum(2)
+                .active(true).build();
+        Employee employee = employee(1L, site, IEnumEmployeeStatus.Types.ACTIVE, "PRIVATE", day);
+        EmployeeContract contract = EmployeeContract.builder().employee(employee).active(true).startDate(day).build();
+
+        PlanningRequestBuilder.BuildResult result = build(schedule, List.of(employee), List.of(requirement),
+                List.of(contract), List.of());
+
+        assertTrue(result.request().tasks().isEmpty());
+        assertTrue(result.warnings().stream().anyMatch(value ->
+                value.startsWith("NO_AVAILABLE_EMPLOYEE:5:2026-09-07")
+                        || value.startsWith("NO_QUALIFIED_EMPLOYEE:5:2026-09-07")));
     }
 }

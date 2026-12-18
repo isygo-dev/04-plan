@@ -5,6 +5,7 @@ import eu.isygoit.dto.request.params.*;
 import eu.isygoit.enums.AvailabilityKind;
 import eu.isygoit.enums.IEnumEnforcement;
 import eu.isygoit.enums.LeaveRequestStatus;
+import eu.isygoit.enums.ShiftCategory;
 import eu.isygoit.enums.WorkforceRuleType;
 import eu.isygoit.model.*;
 import org.springframework.stereotype.Component;
@@ -15,9 +16,44 @@ import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.*;
+import java.util.regex.Pattern;
 
 @Component
 public class PlanningRequestBuilder {
+    private static final Pattern MACHINE_TASK_ID =
+            Pattern.compile("^machine-(\\d+)-(\\d{4}-\\d{2}-\\d{2})-(\\d+)$");
+
+    private record MachineOperationWindow(Long machineId, Instant start, Instant end, List<String> taskIds) {
+    }
+
+    private Instant horizonEnd(Schedule schedule, ZoneId zone, List<CoverageRequirement> requirements,
+                               List<MachineShiftRequirement> machineRequirements) {
+        Instant end = schedule.getEndDate().plusDays(1).atStartOfDay(zone).toInstant();
+        boolean hasOvernightOnLastDate = requirements.stream()
+                .filter(Objects::nonNull)
+                .anyMatch(requirement -> crossesMidnight(requirement.getShiftTemplate())
+                        && (requirement.getStartDate() == null
+                        || !requirement.getStartDate().isAfter(schedule.getEndDate()))
+                        && (requirement.getEndDate() == null
+                        || !requirement.getEndDate().isBefore(schedule.getEndDate())));
+        if (!hasOvernightOnLastDate && machineRequirements != null) {
+            hasOvernightOnLastDate = machineRequirements.stream()
+                    .filter(Objects::nonNull)
+                    .anyMatch(requirement -> crossesMidnight(requirement.getShiftTemplate())
+                            && (requirement.getStartDate() == null
+                            || !requirement.getStartDate().isAfter(schedule.getEndDate()))
+                            && (requirement.getEndDate() == null
+                            || !requirement.getEndDate().isBefore(schedule.getEndDate())));
+        }
+        return hasOvernightOnLastDate
+                ? schedule.getEndDate().plusDays(2).atStartOfDay(zone).toInstant() : end;
+    }
+
+    private boolean crossesMidnight(ShiftTemplate shift) {
+        return shift != null && shift.getStartTime() != null && shift.getEndTime() != null
+                && !shift.getEndTime().isAfter(shift.getStartTime());
+    }
+
     public record BuildResult(PlanningRequest request, List<String> warnings) {
         public BuildResult {
             warnings = List.copyOf(warnings);
@@ -33,17 +69,27 @@ public class PlanningRequestBuilder {
                              List<WorkforceCalendarEntry> calendarEntries,
                              List<EmployeePreference> preferences,
                              List<ScheduleAssignment> lockedAssignments) {
+        return build(schedule, employees, requirements, List.of(), List.of(), availabilities, blocks, leaves,
+                contracts, calendarEntries, preferences, lockedAssignments);
+    }
+
+    public BuildResult build(Schedule schedule, List<Employee> employees,
+                             List<CoverageRequirement> requirements,
+                             List<MachineShiftRequirement> machineRequirements,
+                             List<Team> teams,
+                             List<EmployeeAvailability> availabilities,
+                             List<EmployeeAvailabilityBlock> blocks,
+                             List<LeaveRequest> leaves,
+                             List<EmployeeContract> contracts,
+                             List<WorkforceCalendarEntry> calendarEntries,
+                             List<EmployeePreference> preferences,
+                             List<ScheduleAssignment> lockedAssignments) {
         Objects.requireNonNull(schedule, "schedule");
         ZoneId zone = ZoneId.of(schedule.getSite().getTimezone());
         Instant horizonStart = schedule.getStartDate().atStartOfDay(zone).toInstant();
-        Instant horizonEnd = schedule.getEndDate().plusDays(1).atStartOfDay(zone).toInstant();
+        Instant horizonEnd = horizonEnd(schedule, zone, requirements, machineRequirements);
         Horizon horizon = new Horizon(horizonStart, horizonEnd, 60);
         List<String> warnings = new ArrayList<>();
-        if (preferences.stream().anyMatch(preference -> preference != null
-                && Boolean.TRUE.equals(preference.getActive()) && Boolean.TRUE.equals(preference.getAvoid()))) {
-            warnings.add("PREFERENCE_AVOID_UNSUPPORTED");
-        }
-
         List<Employee> sortedEmployees = employees.stream()
                 .filter(employee -> employee.getId() != null)
                 .filter(employee -> employee.getSite() != null
@@ -58,6 +104,21 @@ public class PlanningRequestBuilder {
                 .sorted(Comparator.comparing(CoverageRequirement::getId,
                         Comparator.nullsLast(Comparator.naturalOrder())))
                 .toList();
+        List<MachineShiftRequirement> sortedMachineRequirements = machineRequirements.stream()
+                .filter(requirement -> Boolean.TRUE.equals(requirement.getActive()))
+                .filter(requirement -> requirement.getMachine() != null
+                        && Boolean.TRUE.equals(requirement.getMachine().getActive())
+                        && requirement.getMachine().getSite() != null
+                        && Objects.equals(requirement.getMachine().getSite().getId(), schedule.getSite().getId()))
+                .sorted(Comparator.comparing(MachineShiftRequirement::getId,
+                        Comparator.nullsLast(Comparator.naturalOrder())))
+                .toList();
+        List<Team> sortedTeams = teams.stream()
+                .filter(team -> team.getId() != null && Boolean.TRUE.equals(team.getActive()))
+                .filter(team -> team.getSite() != null
+                        && Objects.equals(team.getSite().getId(), schedule.getSite().getId()))
+                .sorted(Comparator.comparing(Team::getId))
+                .toList();
 
         List<Resource> resources = new ArrayList<>();
         Map<Long, String> resourceIds = new HashMap<>();
@@ -66,8 +127,27 @@ public class PlanningRequestBuilder {
             resourceIds.put(employee.getId(), resourceId);
             resources.add(new Resource(resourceId, "employee", null, 1, skillCodes(employee, schedule),
                     Set.of(), null, unavailable(employee, schedule, zone, horizonStart, horizonEnd,
-                    availabilities, blocks, leaves), 0.0, 0.0, null, null, Map.of()));
+                    availabilities, blocks, leaves), 0.0, 0.0, null, null,
+                    Map.of("workforceFteMilli", fteMilli(employee, contracts, schedule))));
         }
+        Map<Long, String> machineResourceIds = new HashMap<>();
+        Map<Long, Machine> machinesById = new TreeMap<>();
+        Map<Long, Integer> machineCapacities = new HashMap<>();
+        sortedMachineRequirements.stream().map(MachineShiftRequirement::getMachine)
+                .filter(machine -> machine.getId() != null)
+                .forEach(machine -> machinesById.putIfAbsent(machine.getId(), machine));
+        sortedMachineRequirements.forEach(requirement -> machineCapacities.merge(
+                requirement.getMachine().getId(), requirement.getOperatorCount(), Math::max));
+        machinesById.values().forEach(machine -> {
+                    String id = machineResourceId(schedule.getId(), machine.getId());
+                    machineResourceIds.put(machine.getId(), id);
+                    resources.add(new Resource(id, "machine", null, machineCapacities.get(machine.getId()),
+                            Set.of(), Set.of(), null,
+                            List.of(), 0.0, 0.0, null, null, Map.of()));
+                });
+        int teamCapacity = Math.max(1, sortedMachineRequirements.stream()
+                .map(MachineShiftRequirement::getOperatorCount).filter(Objects::nonNull)
+                .mapToInt(Integer::intValue).sum());
 
         List<Task> tasks = new ArrayList<>();
         Set<String> taskIds = new HashSet<>();
@@ -98,24 +178,130 @@ public class PlanningRequestBuilder {
                     warnings.add("SHIFT_PAUSE_NOT_MODELED:" + shift.getId());
                 }
                 LocalDate workDate = day;
-                List<String> eligible = sortedEmployees.stream()
-                        .filter(employee -> eligible(employee, workDate, contracts))
-                        .filter(employee -> qualifies(employee, requirement, workDate))
+                LocalDate shiftEndDate = end.minusNanos(1).atZone(zone).toLocalDate();
+                List<Employee> qualifiedEmployees = sortedEmployees.stream()
+                        .filter(employee -> eligibleForShift(employee, workDate, shiftEndDate, contracts))
+                        .filter(employee -> qualifies(employee, requirement, start, end, zone))
+                        .toList();
+                List<String> eligible = qualifiedEmployees.stream()
+                        .filter(employee -> EmployeeAvailabilityPolicy.mandatoryAvailabilityCovers(employee, start, end,
+                                availabilities, blocks, zone))
                         .map(employee -> resourceIds.get(employee.getId()))
                         .toList();
-                if (eligible.isEmpty()) {
-                    warnings.add("NO_QUALIFIED_EMPLOYEE:" + requirement.getId() + ":" + day);
+                if (eligible.size() < requirement.getMinimum()) {
+                    warnings.add((qualifiedEmployees.size() < requirement.getMinimum()
+                            ? "NO_QUALIFIED_EMPLOYEE:" : "NO_AVAILABLE_EMPLOYEE:")
+                            + requirement.getId() + ":" + day);
                     continue;
                 }
                 for (int ordinal = 0; ordinal < requirement.getMinimum(); ordinal++) {
                     addTask(tasks, taskIds, requirement, day, ordinal, start, end, (int) ticks,
-                            eligible, schedule.getId(), false, 1, preferences);
+                            eligible, schedule.getId(), false, 1, preferences, availabilities, zone);
                 }
                 int target = Math.max(requirement.getMinimum(), requirement.getTarget());
                 for (int ordinal = requirement.getMinimum(); ordinal < target; ordinal++) {
                     addTask(tasks, taskIds, requirement, day, ordinal, start, end, (int) ticks,
-                            eligible, schedule.getId(), true, 1, preferences);
+                            eligible, schedule.getId(), true, 1, preferences, availabilities, zone);
                 }
+            }
+        }
+        List<Map<String, String>> forbiddenTeamEmployeePairs = new ArrayList<>();
+        List<Map<String, String>> forbiddenMachineTaskPairs = new ArrayList<>();
+        List<MachineOperationWindow> operationWindows = new ArrayList<>();
+        Set<String> addedTeamResourceIds = new HashSet<>();
+        for (MachineShiftRequirement requirement : sortedMachineRequirements) {
+            if (requirement.getId() == null || requirement.getMachine().getId() == null) {
+                warnings.add("MACHINE_REQUIREMENT_REFERENCE_MISSING");
+                continue;
+            }
+            LocalDate first = later(schedule.getStartDate(),
+                    requirement.getStartDate() == null ? schedule.getStartDate() : requirement.getStartDate());
+            LocalDate last = earlier(schedule.getEndDate(),
+                    requirement.getEndDate() == null ? schedule.getEndDate() : requirement.getEndDate());
+            if (first.isAfter(last)) {
+                continue;
+            }
+            ShiftTemplate shift = requirement.getShiftTemplate();
+            if (shift == null || !Boolean.TRUE.equals(shift.getActive())) {
+                warnings.add("MACHINE_SHIFT_UNAVAILABLE:" + requirement.getId());
+                continue;
+            }
+            for (LocalDate day = first; !day.isAfter(last); day = day.plusDays(1)) {
+                LocalDate shiftStartDate = day;
+                if (!matchesDay(requirement.getDayType(), day.getDayOfWeek())
+                        || isClosed(day, schedule, calendarEntries)) {
+                    continue;
+                }
+                Instant start = day.atTime(shift.getStartTime()).atZone(zone).toInstant();
+                LocalDate endDay = shift.getEndTime().isAfter(shift.getStartTime()) ? day : day.plusDays(1);
+                Instant end = endDay.atTime(shift.getEndTime()).atZone(zone).toInstant();
+                long ticks = ChronoUnit.SECONDS.between(start, end) / 60;
+                if (ticks <= 0 || !horizon.isAligned(start) || !horizon.isAligned(end)) {
+                    warnings.add("SHIFT_TIME_NOT_REPRESENTABLE:" + requirement.getId() + ":" + day);
+                    continue;
+                }
+                if (shift.getPauseMinutes() != null && shift.getPauseMinutes() > 0) {
+                    warnings.add("SHIFT_PAUSE_NOT_MODELED:" + shift.getId());
+                }
+                LocalDate shiftEndDate = end.minusNanos(1).atZone(zone).toLocalDate();
+                List<Team> validTeams = sortedTeams.stream()
+                        .filter(team -> teamHasEligibleMember(team, sortedEmployees, shiftStartDate, shiftEndDate,
+                                contracts, requirement, start, end, zone, availabilities, blocks))
+                        .toList();
+                if (validTeams.isEmpty()) {
+                    warnings.add("NO_TEAM_AVAILABLE:" + requirement.getId() + ":" + day);
+                    continue;
+                }
+                List<Employee> qualifiedEmployees = sortedEmployees.stream()
+                        .filter(employee -> eligibleForShift(employee, shiftStartDate, shiftEndDate, contracts))
+                        .filter(employee -> qualifies(employee, requirement, start, end, zone))
+                        .filter(employee -> EmployeeAvailabilityPolicy.mandatoryAvailabilityCovers(employee, start, end,
+                                availabilities, blocks, zone))
+                        .filter(employee -> validTeams.stream().anyMatch(team ->
+                                isTeamMemberForShift(team, employee, shiftStartDate, shiftEndDate)))
+                        .toList();
+                if (qualifiedEmployees.size() < requirement.getOperatorCount()) {
+                    warnings.add("NO_QUALIFIED_MACHINE_OPERATOR:" + requirement.getId() + ":" + day);
+                    continue;
+                }
+                List<String> eligibleEmployeeIds = qualifiedEmployees.stream()
+                        .map(employee -> resourceIds.get(employee.getId())).toList();
+                List<String> eligibleTeamIds = validTeams.stream()
+                        .map(team -> teamResourceId(schedule.getId(), team.getId(), shiftStartDate)).toList();
+                for (Team team : validTeams) {
+                    String teamId = teamResourceId(schedule.getId(), team.getId(), shiftStartDate);
+                    if (addedTeamResourceIds.add(teamId)) {
+                        resources.add(new Resource(teamId, "team", null, teamCapacity, Set.of(), Set.of(), null,
+                                List.of(), 0.0, 0.0, null, null, Map.of()));
+                    }
+                    for (Employee employee : sortedEmployees) {
+                        if (!isTeamMemberForShift(team, employee, shiftStartDate, shiftEndDate)) {
+                            forbiddenTeamEmployeePairs.add(Map.of("a", teamId,
+                                    "b", resourceIds.get(employee.getId())));
+                        }
+                    }
+                }
+                List<String> operationTaskIds = new ArrayList<>();
+                for (int ordinal = 0; ordinal < requirement.getOperatorCount(); ordinal++) {
+                    String taskId = machineTaskId(requirement.getId(), day, ordinal);
+                    addMachineTask(tasks, taskIds, taskId, requirement, day, ordinal, start, end, (int) ticks,
+                            eligibleEmployeeIds, eligibleTeamIds,
+                            machineResourceIds.get(requirement.getMachine().getId()), schedule.getId(), preferences,
+                            availabilities, zone);
+                    operationTaskIds.add(taskId);
+                }
+                for (MachineOperationWindow previous : operationWindows) {
+                    if (Objects.equals(previous.machineId(), requirement.getMachine().getId())
+                            && previous.start().isBefore(end) && previous.end().isAfter(start)) {
+                        for (String previousTaskId : previous.taskIds()) {
+                            for (String currentTaskId : operationTaskIds) {
+                                forbiddenMachineTaskPairs.add(Map.of("a", previousTaskId, "b", currentTaskId));
+                            }
+                        }
+                    }
+                }
+                operationWindows.add(new MachineOperationWindow(requirement.getMachine().getId(), start, end,
+                        List.copyOf(operationTaskIds)));
             }
         }
 
@@ -126,18 +312,55 @@ public class PlanningRequestBuilder {
                     .sorted(Comparator.comparing(ScheduleAssignment::getSourceTaskId,
                             Comparator.nullsLast(Comparator.naturalOrder())))
                     .filter(value -> taskIds.contains(value.getSourceTaskId()))
-                    .forEach(value -> initialAssignments.add(new InitialAssignment(value.getSourceTaskId(),
-                            value.getStartAt(),
-                            List.of(resourceId(schedule.getId(), value.getEmployee().getId())),
-                            Boolean.TRUE.equals(value.getLocked()))));
+                    .forEach(value -> {
+                        List<String> assignedResources = new ArrayList<>();
+                        assignedResources.add(resourceId(schedule.getId(), value.getEmployee().getId()));
+                        if (MACHINE_TASK_ID.matcher(Objects.toString(value.getSourceTaskId(), "")).matches()) {
+                            if (value.getMachine() == null || value.getMachine().getId() == null
+                                    || value.getTeam() == null || value.getTeam().getId() == null) {
+                                warnings.add("LOCKED_MACHINE_ASSIGNMENT_REFERENCE_MISSING:"
+                                        + value.getSourceTaskId());
+                                return;
+                            }
+                            assignedResources.add(machineResourceId(schedule.getId(), value.getMachine().getId()));
+                            assignedResources.add(teamResourceId(schedule.getId(), value.getTeam().getId(),
+                                    value.getWorkDate()));
+                        }
+                        initialAssignments.add(new InitialAssignment(value.getSourceTaskId(), value.getStartAt(),
+                                assignedResources, Boolean.TRUE.equals(value.getLocked())));
+                    });
         }
 
         List<Constraint> constraints = constraints(schedule, warnings);
+        if (!forbiddenTeamEmployeePairs.isEmpty()) {
+            constraints.add(new Constraint("workforce-team-membership", "forbidden_pair",
+                    IEnumEnforcement.Types.STRICTLY_REQUIRED, ConstraintScope.all(),
+                    Map.of("kind", "RESOURCE_RESOURCE", "pairs", forbiddenTeamEmployeePairs.stream().distinct().toList()),
+                    null, 0, null));
+        }
+        if (!forbiddenMachineTaskPairs.isEmpty()) {
+            constraints.add(new Constraint("workforce-machine-exclusivity", "forbidden_pair",
+                    IEnumEnforcement.Types.STRICTLY_REQUIRED, ConstraintScope.all(),
+                    Map.of("kind", "TASK_TASK", "relation", "TIME_OVERLAP",
+                            "pairs", forbiddenMachineTaskPairs.stream().distinct().toList()),
+                    null, 0, null));
+        }
         addContractHourLimits(constraints, sortedEmployees, contracts, resourceIds, schedule, warnings);
-        List<Objective> objectives = initialAssignments.isEmpty() ? List.of()
-                : List.of(new Objective("workforce-plan-stability", "minimize_plan_changes", 1,
-                2, null, ConstraintScope.all(),
-                Map.of("startDeviationWeight", 1, "resourceChangeWeight", 20)));
+        List<Objective> objectives = new ArrayList<>();
+        if (tasks.stream().anyMatch(task -> !task.preferences().isEmpty())) {
+            objectives.add(new Objective("workforce-preference-penalty", "minimize_preference_penalty",
+                    1, 1, null, ConstraintScope.all(), Map.of()));
+        }
+        if (!tasks.isEmpty() && !sortedEmployees.isEmpty()) {
+            objectives.add(new Objective("workforce-load-balance", "minimize_max_normalized_load", 1,
+                    2, null, new ConstraintScope("resourceType", "employee"),
+                    Map.of("metric", "TICKS")));
+        }
+        if (!initialAssignments.isEmpty()) {
+            objectives.add(new Objective("workforce-plan-stability", "minimize_plan_changes", 1,
+                    3, null, ConstraintScope.all(),
+                    Map.of("startDeviationWeight", 1, "resourceChangeWeight", 20)));
+        }
         SolverOptions options = new SolverOptions(schedule.getEngine(), schedule.getMaxTimeSeconds(), 1,
                 schedule.getSeed(), false, List.of(), true, null, null, null,
                 null, null, true, false, null, null, null);
@@ -150,10 +373,163 @@ public class PlanningRequestBuilder {
         return new BuildResult(request, warnings.stream().distinct().sorted().toList());
     }
 
+    private void addMachineTask(List<Task> tasks, Set<String> taskIds, String taskId,
+                                MachineShiftRequirement requirement, LocalDate day, int ordinal,
+                                Instant start, Instant end,
+                                int durationTicks, List<String> eligibleEmployees, List<String> eligibleTeams,
+                                String machineResourceId, Long scheduleId,
+                                List<EmployeePreference> preferences,
+                                List<EmployeeAvailability> availabilities, ZoneId zone) {
+        if (!taskIds.add(taskId)) {
+            throw new IllegalStateException("Duplicate deterministic task id.");
+        }
+        Set<String> tags = new TreeSet<>();
+        tags.add("workforce-shift-" + day + "-" + requirement.getShiftTemplate().getId());
+        if (requirement.getShiftTemplate().getCategory() == ShiftCategory.NIGHT) {
+            tags.add("workforce-night");
+        }
+        List<ResourceRequirement> resourceRequirements = List.of(
+                new ResourceRequirement("employee",
+                        new ResourceSelector(eligibleEmployees, null, null, null, null, null),
+                        1, 1),
+                new ResourceRequirement("machine",
+                        new ResourceSelector(List.of(machineResourceId), null, null, null, null, null), 1, 1),
+                new ResourceRequirement("team",
+                        new ResourceSelector(eligibleTeams, null, null, null, null, null), 1, 1));
+        List<Preference> taskPreferences = new ArrayList<>();
+        for (EmployeePreference preference : preferences) {
+            if (preference == null || !Boolean.TRUE.equals(preference.getActive())
+                    || preference.getEmployee() == null || preference.getEmployee().getId() == null
+                    || !eligibleEmployees.contains(resourceId(scheduleId, preference.getEmployee().getId()))
+                    || !Objects.equals(preference.getDayOfWeek(), day.getDayOfWeek().getValue())
+                    || (preference.getShiftCode() != null && !preference.getShiftCode().isBlank()
+                    && !preference.getShiftCode().equalsIgnoreCase(requirement.getShiftTemplate().getName()))) {
+                continue;
+            }
+            taskPreferences.add(new Preference(Boolean.TRUE.equals(preference.getAvoid())
+                    ? Preference.Kind.AVOID_RESOURCE : Preference.Kind.RESOURCE,
+                    resourceId(scheduleId, preference.getEmployee().getId()), null, preference.getWeight()));
+        }
+        addSoftAvailabilityPreferences(taskPreferences, eligibleEmployees, scheduleId, day, start, end,
+                availabilities, zone);
+        taskPreferences.sort(Comparator.comparing(Preference::resourceId,
+                Comparator.nullsLast(Comparator.naturalOrder())));
+        tasks.add(new Task(taskId, "machine-operation", null, durationTicks, null, 1, 0, true, 1L,
+                resourceRequirements, start, end, null, null, null, null, null, tags, taskPreferences, Map.of(
+                "machineShiftRequirementId", requirement.getId(),
+                "operatorOrdinal", ordinal,
+                "scheduleId", scheduleId,
+                "workDate", day.toString())));
+    }
+
+    private boolean teamHasEligibleMember(Team team, List<Employee> employees, LocalDate shiftStartDate,
+                                           LocalDate shiftEndDate, List<EmployeeContract> contracts,
+                                           MachineShiftRequirement requirement, Instant start, Instant end,
+                                           ZoneId zone, List<EmployeeAvailability> availabilities,
+                                           List<EmployeeAvailabilityBlock> blocks) {
+        long count = employees.stream()
+                .filter(employee -> eligibleForShift(employee, shiftStartDate, shiftEndDate, contracts))
+                .filter(employee -> qualifies(employee, requirement, start, end, zone))
+                .filter(employee -> EmployeeAvailabilityPolicy.mandatoryAvailabilityCovers(employee, start, end,
+                        availabilities, blocks, zone))
+                .filter(employee -> isTeamMemberForShift(team, employee, shiftStartDate, shiftEndDate))
+                .map(Employee::getId).distinct().count();
+        return count > 0;
+    }
+
+    private boolean isTeamMemberForShift(Team team, Employee employee, LocalDate start, LocalDate end) {
+        return team.getMembers() != null && team.getMembers().stream().anyMatch(membership ->
+                membership.getEmployee() != null && Objects.equals(membership.getEmployee().getId(), employee.getId())
+                        && membership.getStartDate() != null && !membership.getStartDate().isAfter(start)
+                        && (membership.getEndDate() == null || !membership.getEndDate().isBefore(end)));
+    }
+
+    private boolean eligibleForShift(Employee employee, LocalDate firstDate, LocalDate lastDate,
+                                     List<EmployeeContract> contracts) {
+        return employee.isEligibleForPlanning(firstDate) && employee.isEligibleForPlanning(lastDate)
+                && contracts.stream().anyMatch(contract ->
+                contract.getEmployee() != null && Objects.equals(contract.getEmployee().getId(), employee.getId())
+                        && Boolean.TRUE.equals(contract.getActive())
+                        && (contract.getStartDate() == null || !contract.getStartDate().isAfter(firstDate))
+                        && (contract.getEndDate() == null || !contract.getEndDate().isBefore(lastDate)));
+    }
+
+    private boolean qualifies(Employee employee, MachineShiftRequirement requirement,
+                              Instant shiftStart, Instant shiftEnd, ZoneId zone) {
+        LocalDate firstShiftDate = shiftStart.atZone(zone).toLocalDate();
+        LocalDate lastShiftDate = shiftEnd.minusNanos(1).atZone(zone).toLocalDate();
+        if (requirement.getSkillNeeds() != null) {
+            for (CoverageSkillNeed need : requirement.getSkillNeeds()) {
+                if (need == null || need.getSkill() == null || !hasSkill(employee, need.getSkill().getId(),
+                        need.getMinimumLevel(), firstShiftDate, lastShiftDate)) {
+                    return false;
+                }
+            }
+        }
+        if (requirement.getQualificationNeeds() != null) {
+            for (MachineQualificationNeed need : requirement.getQualificationNeeds()) {
+                if (need == null || need.getQualification() == null
+                        || !hasQualification(employee, need.getQualification().getId(), firstShiftDate, lastShiftDate)) {
+                    return false;
+                }
+            }
+        }
+        return true;
+    }
+
+    private boolean hasSkill(Employee employee, Long skillId, int minimumLevel,
+                             LocalDate firstShiftDate, LocalDate lastShiftDate) {
+        return employee.getSkills() != null && employee.getSkills().stream().anyMatch(assignment ->
+                assignment.getSkill() != null && Objects.equals(assignment.getSkill().getId(), skillId)
+                        && assignment.getLevel() != null && assignment.getLevel() >= minimumLevel
+                        && assignment.getValidFrom() != null && !assignment.getValidFrom().isAfter(firstShiftDate)
+                        && (assignment.getValidTo() == null || !assignment.getValidTo().isBefore(lastShiftDate)));
+    }
+
+    private boolean hasQualification(Employee employee, Long qualificationId,
+                                     LocalDate firstShiftDate, LocalDate lastShiftDate) {
+        return employee.getQualifications() != null && employee.getQualifications().stream().anyMatch(assignment -> {
+            if (assignment.getQualification() == null
+                    || !Objects.equals(assignment.getQualification().getId(), qualificationId)
+                    || assignment.getObtainedOn() == null
+                    || assignment.getObtainedOn().isAfter(firstShiftDate)) {
+                return false;
+            }
+            LocalDate expiresOn = assignment.getExpiresOn();
+            if (expiresOn == null && assignment.getQualification().getValidityDays() != null) {
+                expiresOn = assignment.getObtainedOn().plusDays(assignment.getQualification().getValidityDays());
+            }
+            return expiresOn == null || !expiresOn.isBefore(lastShiftDate);
+        });
+    }
+
+    public static String machineResourceId(Long scheduleId, Long machineId) {
+        return stableId("wfm-", "machine:" + scheduleId + ":" + machineId);
+    }
+
+    public static String teamResourceId(Long scheduleId, Long teamId, LocalDate day) {
+        return stableId("wft-", "team:" + scheduleId + ":" + teamId + ":" + day);
+    }
+
+    public static String machineTaskId(Long requirementId, LocalDate day, int ordinal) {
+        return "machine-" + requirementId + "-" + day + "-" + ordinal;
+    }
+
+    private static String stableId(String prefix, String input) {
+        try {
+            byte[] hash = MessageDigest.getInstance("SHA-256")
+                    .digest(input.getBytes(StandardCharsets.UTF_8));
+            return prefix + HexFormat.of().formatHex(hash).substring(0, 24);
+        } catch (NoSuchAlgorithmException impossible) {
+            throw new IllegalStateException("SHA-256 is required by the Java runtime.", impossible);
+        }
+    }
+
     private void addTask(List<Task> tasks, Set<String> taskIds, CoverageRequirement requirement, LocalDate day,
                          int ordinal, Instant start, Instant end, int durationTicks, List<String> eligible,
                          Long scheduleId, boolean optional, long prize,
-                         List<EmployeePreference> preferences) {
+                         List<EmployeePreference> preferences, List<EmployeeAvailability> availabilities,
+                         ZoneId zone) {
         String taskId = taskId(requirement.getId(), day, ordinal);
         if (!taskIds.add(taskId)) {
             throw new IllegalStateException("Duplicate deterministic task id.");
@@ -161,7 +537,6 @@ public class PlanningRequestBuilder {
         List<Preference> taskPreferences = new ArrayList<>();
         for (EmployeePreference preference : preferences) {
             if (preference == null || !Boolean.TRUE.equals(preference.getActive())
-                    || Boolean.TRUE.equals(preference.getAvoid())
                     || preference.getEmployee() == null
                     || preference.getEmployee().getId() == null
                     || !eligible.contains(resourceId(scheduleId, preference.getEmployee().getId()))
@@ -170,9 +545,11 @@ public class PlanningRequestBuilder {
                     && !preference.getShiftCode().equalsIgnoreCase(requirement.getShiftTemplate().getName()))) {
                 continue;
             }
-            taskPreferences.add(new Preference(Preference.Kind.RESOURCE,
+            taskPreferences.add(new Preference(Boolean.TRUE.equals(preference.getAvoid())
+                    ? Preference.Kind.AVOID_RESOURCE : Preference.Kind.RESOURCE,
                     resourceId(scheduleId, preference.getEmployee().getId()), null, preference.getWeight()));
         }
+        addSoftAvailabilityPreferences(taskPreferences, eligible, scheduleId, day, start, end, availabilities, zone);
         taskPreferences.sort(Comparator.comparing(Preference::resourceId,
                 Comparator.nullsLast(Comparator.naturalOrder())));
         ResourceSelector selector = new ResourceSelector(eligible, null, null, null, null, null);
@@ -180,6 +557,69 @@ public class PlanningRequestBuilder {
                 List.of(new ResourceRequirement("employee", selector, 1, 1)),
                 start, end, null, null, null, null, null, Set.of(), taskPreferences, Map.of());
         tasks.add(task);
+    }
+
+    private void addSoftAvailabilityPreferences(List<Preference> preferences, List<String> eligibleResourceIds,
+                                                Long scheduleId, LocalDate workDate, Instant taskStart,
+                                                Instant taskEnd, List<EmployeeAvailability> availabilities,
+                                                ZoneId zone) {
+        Map<Long, List<EmployeeAvailability>> byEmployee = new HashMap<>();
+        for (EmployeeAvailability availability : availabilities) {
+            if (availability == null || availability.isHardConstraint()
+                    || availability.getEmployee() == null || availability.getEmployee().getId() == null
+                    || availability.getDayOfWeek() == null || availability.getStartTime() == null
+                    || availability.getEndTime() == null) {
+                continue;
+            }
+            byEmployee.computeIfAbsent(availability.getEmployee().getId(), ignored -> new ArrayList<>())
+                    .add(availability);
+        }
+        for (Map.Entry<Long, List<EmployeeAvailability>> entry : byEmployee.entrySet()) {
+            String employeeResourceId = resourceId(scheduleId, entry.getKey());
+            if (!eligibleResourceIds.contains(employeeResourceId)) {
+                continue;
+            }
+            boolean hasPreferredAvailabilityForDay = false;
+            boolean taskFitsPreferredAvailability = false;
+            boolean overlapsSoftUnavailability = false;
+            for (EmployeeAvailability availability : entry.getValue()) {
+                if (!isAvailabilityEffective(availability, workDate)) {
+                    continue;
+                }
+                Instant windowStart = workDate.atTime(availability.getStartTime()).atZone(zone).toInstant();
+                LocalDate windowEndDate = availability.getEndTime().isAfter(availability.getStartTime())
+                        ? workDate : workDate.plusDays(1);
+                Instant windowEnd = windowEndDate.atTime(availability.getEndTime()).atZone(zone).toInstant();
+                if (availability.getKind() == AvailabilityKind.AVAILABLE) {
+                    hasPreferredAvailabilityForDay = true;
+                    taskFitsPreferredAvailability |= !taskStart.isBefore(windowStart) && !taskEnd.isAfter(windowEnd);
+                } else if (availability.getKind() == AvailabilityKind.UNAVAILABLE
+                        && overlaps(windowStart, windowEnd, taskStart, taskEnd)) {
+                    overlapsSoftUnavailability = true;
+                }
+            }
+            if (hasPreferredAvailabilityForDay) {
+                preferences.add(new Preference(taskFitsPreferredAvailability
+                        ? Preference.Kind.RESOURCE : Preference.Kind.AVOID_RESOURCE,
+                        employeeResourceId, null, 1));
+            }
+            if (overlapsSoftUnavailability) {
+                preferences.add(new Preference(Preference.Kind.AVOID_RESOURCE, employeeResourceId, null, 1));
+            }
+        }
+        preferences.sort(Comparator.comparing(Preference::resourceId,
+                Comparator.nullsLast(Comparator.naturalOrder())).thenComparing(value -> value.kind().name()));
+    }
+
+    private boolean isAvailabilityEffective(EmployeeAvailability availability, LocalDate workDate) {
+        return Objects.equals(availability.getDayOfWeek(), workDate.getDayOfWeek().getValue())
+                && (availability.getValidFrom() == null || !workDate.isBefore(availability.getValidFrom()))
+                && (availability.getValidTo() == null || !workDate.isAfter(availability.getValidTo()))
+                && !Boolean.TRUE.equals(availability.getMandatory());
+    }
+
+    private boolean overlaps(Instant leftStart, Instant leftEnd, Instant rightStart, Instant rightEnd) {
+        return leftStart.isBefore(rightEnd) && leftEnd.isAfter(rightStart);
     }
 
     private List<Constraint> constraints(Schedule schedule, List<String> warnings) {
@@ -209,6 +649,18 @@ public class PlanningRequestBuilder {
                     type = "max_consecutive";
                     params = Map.of("period", new PeriodSpec(PeriodSpec.Unit.DAY, null), "max", rule.getValue());
                 }
+                case H08_MIN_WEEKLY_REST_HOURS -> {
+                    if (rule.getValue() > 0) {
+                        type = "min_weekly_rest";
+                        params = Map.of("minRestTicks", Math.multiplyExact(rule.getValue(), 60));
+                    }
+                }
+                case MAX_NIGHT_SHIFTS_PER_WEEK -> {
+                    type = "max_load_per_period";
+                    params = Map.of("period", new PeriodSpec(PeriodSpec.Unit.WEEK, null),
+                            "metric", LoadMetric.COUNT, "max", rule.getValue(),
+                            "taskScope", new ConstraintScope("tag", "workforce-night"));
+                }
                 case H09_MIN_CONTRACT_HOURS -> {
                     if (rule.getValue() > 0) {
                         type = "max_load_per_period";
@@ -227,7 +679,10 @@ public class PlanningRequestBuilder {
             }
             if (type != null) {
                 result.add(new Constraint("workforce-" + rule.getType().name().toLowerCase(Locale.ROOT),
-                        type, IEnumEnforcement.Types.STRICTLY_REQUIRED, ConstraintScope.all(), params,
+                        type, IEnumEnforcement.Types.STRICTLY_REQUIRED,
+                        rule.getType() == WorkforceRuleType.H08_MIN_WEEKLY_REST_HOURS
+                                || rule.getType() == WorkforceRuleType.MAX_NIGHT_SHIFTS_PER_WEEK
+                                ? new ConstraintScope("resourceType", "employee") : ConstraintScope.all(), params,
                         null, 0, null));
             }
         }
@@ -265,8 +720,17 @@ public class PlanningRequestBuilder {
             params.put("metric", LoadMetric.TICKS);
             try {
                 if (contract.getMinimumHoursPerWeek() != null) {
-                    params.put("min", contract.getMinimumHoursPerWeek()
-                            .multiply(java.math.BigDecimal.valueOf(60)).intValueExact());
+                    int minimumTicks = contract.getMinimumHoursPerWeek()
+                            .multiply(java.math.BigDecimal.valueOf(60)).intValueExact();
+                    params.put("min", minimumTicks);
+                    if (minimumTicks > 0) {
+                        constraints.add(new Constraint("contract-overtime-week-" + employee.getId(),
+                                "max_load_per_period", IEnumEnforcement.Types.SOFT,
+                                new ConstraintScope("resource", resourceIds.get(employee.getId())),
+                                Map.of("period", new PeriodSpec(PeriodSpec.Unit.WEEK, null),
+                                        "metric", LoadMetric.TICKS, "max", minimumTicks),
+                                null, 1, 4));
+                    }
                 }
                 if (contract.getMaximumHoursPerWeek() != null) {
                     params.put("max", contract.getMaximumHoursPerWeek()
@@ -281,6 +745,36 @@ public class PlanningRequestBuilder {
                     new ConstraintScope("resource", resourceIds.get(employee.getId())),
                     params, null, 0, null));
         }
+    }
+
+    private int fteMilli(Employee employee, List<EmployeeContract> contracts, Schedule schedule) {
+        long fteMilliSum = 0;
+        long eligibleDays = 0;
+        for (LocalDate day = schedule.getStartDate(); !day.isAfter(schedule.getEndDate()); day = day.plusDays(1)) {
+            LocalDate contractDate = day;
+            EmployeeContract contract = contracts.stream()
+                    .filter(value -> value.getEmployee() != null
+                            && Objects.equals(value.getEmployee().getId(), employee.getId())
+                            && Boolean.TRUE.equals(value.getActive())
+                            && (value.getStartDate() == null || !value.getStartDate().isAfter(contractDate))
+                            && (value.getEndDate() == null || !value.getEndDate().isBefore(contractDate)))
+                    .max(Comparator.comparing(EmployeeContract::getStartDate,
+                                    Comparator.nullsFirst(Comparator.naturalOrder()))
+                            .thenComparing(EmployeeContract::getId,
+                                    Comparator.nullsFirst(Comparator.naturalOrder())))
+                    .orElse(null);
+            if (contract != null) {
+                java.math.BigDecimal fte = contract.getFte() == null
+                        ? java.math.BigDecimal.ONE : contract.getFte();
+                fteMilliSum += fte.multiply(java.math.BigDecimal.valueOf(1000))
+                        .setScale(0, java.math.RoundingMode.HALF_UP).longValueExact();
+                eligibleDays++;
+            }
+        }
+        if (eligibleDays == 0) {
+            return 1000;
+        }
+        return Math.toIntExact((fteMilliSum + eligibleDays / 2) / eligibleDays);
     }
 
     private List<TimeWindow> unavailable(Employee employee, Schedule schedule, ZoneId zone,
@@ -343,30 +837,27 @@ public class PlanningRequestBuilder {
                         && (contract.getEndDate() == null || !day.isAfter(contract.getEndDate())));
     }
 
-    private boolean qualifies(Employee employee, CoverageRequirement requirement, LocalDate day) {
+    private boolean qualifies(Employee employee, CoverageRequirement requirement, Instant shiftStart,
+                              Instant shiftEnd, ZoneId zone) {
+        LocalDate firstShiftDate = shiftStart.atZone(zone).toLocalDate();
+        LocalDate lastShiftDate = shiftEnd.minusNanos(1).atZone(zone).toLocalDate();
         if (requirement.getPosition().getRequiredSkills() != null) {
             for (Skill skill : requirement.getPosition().getRequiredSkills()) {
-                if (!hasSkill(employee, skill.getId(), 1, day)) {
+                if (!hasSkill(employee, skill.getId(), 1, firstShiftDate, lastShiftDate)) {
                     return false;
                 }
             }
         }
         if (requirement.getSkillNeeds() != null) {
             for (CoverageSkillNeed need : requirement.getSkillNeeds()) {
-                if (!hasSkill(employee, need.getSkill().getId(), need.getMinimumLevel(), day)) {
+                if (need == null || need.getSkill() == null
+                        || !hasSkill(employee, need.getSkill().getId(), need.getMinimumLevel(),
+                        firstShiftDate, lastShiftDate)) {
                     return false;
                 }
             }
         }
         return true;
-    }
-
-    private boolean hasSkill(Employee employee, Long skillId, int minimumLevel, LocalDate day) {
-        return employee.getSkills() != null && employee.getSkills().stream().anyMatch(assignment ->
-                assignment.getSkill() != null && Objects.equals(assignment.getSkill().getId(), skillId)
-                        && assignment.getLevel() != null && assignment.getLevel() >= minimumLevel
-                        && assignment.getValidFrom() != null && !day.isBefore(assignment.getValidFrom())
-                        && (assignment.getValidTo() == null || !day.isAfter(assignment.getValidTo())));
     }
 
     private Set<String> skillCodes(Employee employee, Schedule schedule) {
