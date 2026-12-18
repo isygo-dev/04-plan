@@ -367,6 +367,11 @@ public class ScheduleView extends Div {
             root.getSubMenu().addItem(I18n.t("schedule.action.compareScenario"),
                     event -> compareScenariosDialog(schedule).open());
         }
+        if (schedule.status() == ScheduleStatus.PUBLISHED) {
+            MenuItem archive = root.getSubMenu().addItem(I18n.t("schedule.action.archive"),
+                    event -> confirmArchive(schedule));
+            archive.addClassName("schedule-menu__danger");
+        }
         if (schedule.status() == ScheduleStatus.GENERATED || schedule.status() == ScheduleStatus.VALIDATED) {
             MenuItem reset = root.getSubMenu().addItem(I18n.t("schedule.action.resetToDraft"),
                     event -> confirmResetToDraft(schedule));
@@ -735,6 +740,30 @@ public class ScheduleView extends Div {
                 log.error("Failed to delete Workforce schedule {} assignment {}",
                         schedule.id(), assignment.id(), exception);
                 AppNotifications.error(I18n.t("schedule.assignment.delete.error", exception.getMessage()));
+            }
+        });
+        dialog.open();
+    }
+
+    /** Asks for confirmation, then archives the published schedule and deletes it from the active plannings. */
+    private void confirmArchive(ScheduleDto schedule) {
+        ConfirmDialog dialog = new ConfirmDialog();
+        dialog.setHeader(I18n.t("schedule.archive.title"));
+        dialog.setText(I18n.t("schedule.archive.confirm", Objects.toString(schedule.code(), ""),
+                String.valueOf(schedule.assignments().size())));
+        dialog.setCancelable(true);
+        dialog.setCancelText(I18n.t("schedule.assignment.delete.cancel"));
+        dialog.setConfirmText(I18n.t("schedule.archive.action"));
+        dialog.setConfirmButtonTheme("error primary");
+        dialog.addConfirmListener(event -> {
+            try {
+                service.archiveAndDelete(schedule.id());
+                selectedSchedule = null;
+                refresh();
+                AppNotifications.success(I18n.t("schedule.archive.success", Objects.toString(schedule.code(), "")));
+            } catch (RuntimeException exception) {
+                log.error("Failed to archive Workforce schedule {}", schedule.id(), exception);
+                AppNotifications.error(I18n.t("schedule.archive.failed", exception.getMessage()));
             }
         });
         dialog.open();

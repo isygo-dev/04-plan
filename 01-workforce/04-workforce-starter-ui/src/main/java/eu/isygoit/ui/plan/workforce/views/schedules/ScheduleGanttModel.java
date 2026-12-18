@@ -50,6 +50,27 @@ final class ScheduleGanttModel {
     private ScheduleGanttModel() {
     }
 
+    /** The day {@code delta} days from {@code current}, kept inside {@code [first, last]} (the first day when none is selected). */
+    static LocalDate adjacentDay(LocalDate current, int delta, LocalDate first, LocalDate last) {
+        if (current == null) {
+            return first;
+        }
+        LocalDate target = current.plusDays(delta);
+        if (target.isBefore(first)) {
+            return first;
+        }
+        return target.isAfter(last) ? last : target;
+    }
+
+    /** True when moving {@code delta} days from {@code current} stays inside {@code [first, last]}. */
+    static boolean hasAdjacentDay(LocalDate current, int delta, LocalDate first, LocalDate last) {
+        if (current == null) {
+            return true;
+        }
+        LocalDate target = current.plusDays(delta);
+        return !target.isBefore(first) && !target.isAfter(last);
+    }
+
     static List<Row> build(List<ScheduleAssignmentDto> assignments, LocalDate day, ZoneId zone, GroupBy groupBy) {
         return build(assignments, day, zone, Options.defaults(groupBy));
     }

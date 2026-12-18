@@ -163,4 +163,34 @@ class ScheduleGanttModelTest {
 
         assertTrue(rows.get(0).lanes().get(0).get(0).breaks().isEmpty());
     }
+
+    @Test
+    void adjacentDayMovesByOneDayInEitherDirection() {
+        LocalDate first = LocalDate.of(2026, 9, 7);
+        LocalDate last = LocalDate.of(2026, 9, 13);
+
+        assertEquals(LocalDate.of(2026, 9, 9), ScheduleGanttModel.adjacentDay(LocalDate.of(2026, 9, 8), 1, first, last));
+        assertEquals(LocalDate.of(2026, 9, 7), ScheduleGanttModel.adjacentDay(LocalDate.of(2026, 9, 8), -1, first, last));
+    }
+
+    @Test
+    void adjacentDayStaysInsideThePlanningPeriod() {
+        LocalDate first = LocalDate.of(2026, 9, 7);
+        LocalDate last = LocalDate.of(2026, 9, 13);
+
+        assertEquals(first, ScheduleGanttModel.adjacentDay(first, -1, first, last));
+        assertEquals(last, ScheduleGanttModel.adjacentDay(last, 1, first, last));
+        assertEquals(first, ScheduleGanttModel.adjacentDay(null, 1, first, last));
+    }
+
+    @Test
+    void hasAdjacentDayTellsWhenAnArrowShouldBeDisabled() {
+        LocalDate first = LocalDate.of(2026, 9, 7);
+        LocalDate last = LocalDate.of(2026, 9, 13);
+
+        assertEquals(false, ScheduleGanttModel.hasAdjacentDay(first, -1, first, last));
+        assertEquals(true, ScheduleGanttModel.hasAdjacentDay(first, 1, first, last));
+        assertEquals(false, ScheduleGanttModel.hasAdjacentDay(last, 1, first, last));
+        assertEquals(true, ScheduleGanttModel.hasAdjacentDay(last, -1, first, last));
+    }
 }

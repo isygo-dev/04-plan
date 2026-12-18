@@ -6,6 +6,7 @@ import eu.isygoit.com.rest.controller.impl.ControllerUtils;
 import eu.isygoit.dto.data.ScheduleAssignmentLockRequest;
 import eu.isygoit.dto.data.ScheduleAssignmentUpdateRequest;
 import eu.isygoit.dto.data.ScheduleCreateRequest;
+import eu.isygoit.dto.data.ScheduleArchiveSummaryDto;
 import eu.isygoit.dto.data.ScheduleDto;
 import eu.isygoit.dto.data.UserPreferenceDto;
 import eu.isygoit.dto.data.ScheduleOptionsDto;
@@ -22,6 +23,7 @@ import eu.isygoit.dto.data.MyScheduleDto;
 import eu.isygoit.dto.data.ScheduleExplanationDto;
 import eu.isygoit.dto.data.SchedulePublicationNotificationDto;
 import eu.isygoit.service.impl.ScheduleService;
+import eu.isygoit.service.impl.ScheduleArchiveService;
 import eu.isygoit.service.impl.SchedulePublicationService;
 import eu.isygoit.service.impl.UserPreferenceService;
 import org.springframework.http.HttpHeaders;
@@ -41,12 +43,14 @@ public class ScheduleController extends ControllerUtils implements ScheduleServi
     private final ScheduleService schedules;
     private final SchedulePublicationService publications;
     private final UserPreferenceService userPreferences;
+    private final ScheduleArchiveService archives;
 
     public ScheduleController(ScheduleService schedules, SchedulePublicationService publications,
-                              UserPreferenceService userPreferences) {
+                              UserPreferenceService userPreferences, ScheduleArchiveService archives) {
         this.schedules = schedules;
         this.publications = publications;
         this.userPreferences = userPreferences;
+        this.archives = archives;
     }
 
     @Override
@@ -87,6 +91,12 @@ public class ScheduleController extends ControllerUtils implements ScheduleServi
     @Override
     public ResponseEntity<ScheduleDto> stop(Long id) {
         return ResponseEntity.accepted().body(schedules.stop(requestContextService().getCurrentContext().getSenderTenant(), id));
+    }
+
+    @Override
+    public ResponseEntity<ScheduleArchiveSummaryDto> archiveAndDelete(Long id) {
+        return ResponseEntity.ok(archives.archiveAndDelete(
+                requestContextService().getCurrentContext().getSenderTenant(), id, authenticatedUsername()));
     }
 
     @Override

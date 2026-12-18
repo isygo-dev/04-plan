@@ -3,6 +3,7 @@ package eu.isygoit.api;
 import eu.isygoit.dto.data.ScheduleCreateRequest;
 import eu.isygoit.dto.data.ScheduleAssignmentLockRequest;
 import eu.isygoit.dto.data.ScheduleAssignmentUpdateRequest;
+import eu.isygoit.dto.data.ScheduleArchiveSummaryDto;
 import eu.isygoit.dto.data.ScheduleDto;
 import eu.isygoit.dto.data.UserPreferenceDto;
 import eu.isygoit.dto.data.ScheduleOptionsDto;
@@ -47,6 +48,9 @@ public interface ScheduleServiceApi {
 
     @PostMapping("/{id}/stop")
     ResponseEntity<ScheduleDto> stop(@PathVariable("id") Long id);
+
+    @PostMapping("/{id}/archive")
+    ResponseEntity<ScheduleArchiveSummaryDto> archiveAndDelete(@PathVariable("id") Long id);
 
     @PostMapping("/{id}/reset")
     ResponseEntity<ScheduleDto> resetToDraft(@PathVariable("id") Long id);

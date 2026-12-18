@@ -13,6 +13,8 @@ public final class WorkforceNavRegistry implements INavRegistry {
 
             new NavTarget("plan.workforce.nav.schedules", "workforce/schedules",
                     VaadinIcon.CALENDAR_CLOCK, "workforce", WorkforceSection.PLANNING.labelKey, null),
+            new NavTarget("plan.workforce.nav.scheduleArchives", "workforce/schedule-archives",
+                    VaadinIcon.ARCHIVE, "workforce", WorkforceSection.PLANNING.labelKey, null),
 
             new NavTarget("plan.workforce.nav.employees", "workforce/employees",
                     VaadinIcon.USER, "workforce", WorkforceSection.PEOPLE.labelKey, null),

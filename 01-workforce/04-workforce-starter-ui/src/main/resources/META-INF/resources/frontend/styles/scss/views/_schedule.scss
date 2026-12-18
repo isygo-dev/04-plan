@@ -200,6 +200,11 @@ $schedule-desktop: 1100px;
     --schedule-status-fg: #0f766e;
     --schedule-status-bg: #ccfbf1;
   }
+
+  &--archived {
+    --schedule-status-fg: var(--lumo-secondary-text-color);
+    --schedule-status-bg: var(--lumo-contrast-10pct);
+  }
 }
 
 @keyframes schedule-pulse {
@@ -612,6 +617,35 @@ $schedule-desktop: 1100px;
 
     > * {
       min-width: 0;
+    }
+  }
+
+
+  // Previous / next day arrows around the day selector.
+  &__day-nav {
+    display: flex;
+    align-items: flex-end;
+    gap: var(--lumo-space-xs);
+    min-width: 0;
+
+    > vaadin-combo-box {
+      flex: 1 1 auto;
+      min-width: 0;
+    }
+  }
+
+  &__day-arrow {
+    flex: none;
+    margin: 0;
+    padding: 0 var(--lumo-space-s);
+    border: 1px solid var(--lumo-contrast-20pct);
+    border-radius: var(--lumo-border-radius-m);
+    background: var(--lumo-base-color);
+    cursor: pointer;
+
+    &:hover:not([disabled]) {
+      border-color: var(--lumo-primary-color);
+      background: var(--lumo-primary-color-10pct);
     }
   }
 

@@ -12,6 +12,8 @@ public interface SchedulePublicationRepository
         extends JpaPagingAndSortingTenantAssignableRepository<SchedulePublication, Long> {
     List<SchedulePublication> findByTenantIgnoreCaseAndScheduleIdOrderByVersionAsc(String tenant, Long scheduleId);
 
+    void deleteByTenantIgnoreCaseAndScheduleId(String tenant, Long scheduleId);
+
     Optional<SchedulePublication> findFirstByTenantIgnoreCaseAndScheduleIdOrderByVersionDesc(String tenant,
                                                                                               Long scheduleId);
 }

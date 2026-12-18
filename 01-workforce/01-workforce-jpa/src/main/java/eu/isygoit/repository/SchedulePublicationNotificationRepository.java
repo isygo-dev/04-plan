@@ -10,6 +10,8 @@ import java.util.Optional;
 @Repository
 public interface SchedulePublicationNotificationRepository
         extends JpaPagingAndSortingTenantAssignableRepository<SchedulePublicationNotification, Long> {
+    void deleteByTenantIgnoreCaseAndPublicationScheduleId(String tenant, Long scheduleId);
+
     List<SchedulePublicationNotification> findByTenantIgnoreCaseAndEmployeeIdOrderByCreatedAtDesc(
             String tenant, Long employeeId);
 

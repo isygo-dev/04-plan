@@ -1,9 +1,12 @@
 package eu.isygoit.ui.plan.workforce.views.schedules;
 
+import com.vaadin.flow.component.button.Button;
+import com.vaadin.flow.component.button.ButtonVariant;
 import com.vaadin.flow.component.checkbox.Checkbox;
 import com.vaadin.flow.component.combobox.ComboBox;
 import com.vaadin.flow.component.html.Div;
 import com.vaadin.flow.component.html.Span;
+import com.vaadin.flow.component.icon.VaadinIcon;
 import com.vaadin.flow.component.textfield.IntegerField;
 import eu.isygoit.dto.data.ScheduleAssignmentDto;
 import eu.isygoit.dto.data.ScheduleDto;
@@ -44,6 +47,8 @@ class ScheduleGanttChart extends Div {
     private final ScheduleDto schedule;
     private final ZoneId zone;
     private final ComboBox<LocalDate> day = new ComboBox<>(I18n.t("schedule.gantt.day"));
+    private final Button previousDay = new Button(VaadinIcon.ANGLE_LEFT.create());
+    private final Button nextDay = new Button(VaadinIcon.ANGLE_RIGHT.create());
     private final ComboBox<GroupBy> groupBy = new ComboBox<>(I18n.t("schedule.gantt.groupBy"));
     private final ComboBox<ColorBy> colorBy = new ComboBox<>(I18n.t("schedule.gantt.colorBy"));
     private final IntegerField fromHour = new IntegerField(I18n.t("schedule.gantt.fromHour"));
@@ -91,6 +96,7 @@ class ScheduleGanttChart extends Div {
         configureFilter(shiftFilter, choices(schedule.assignments(), true));
         configureFilter(teamFilter, choices(schedule.assignments(), false));
         showCodes.setValue(false);
+        configureDayNavigation(days.get(0), days.get(days.size() - 1));
         day.addValueChangeListener(event -> changed());
         groupBy.addValueChangeListener(event -> changed());
         colorBy.addValueChangeListener(event -> changed());
@@ -102,7 +108,9 @@ class ScheduleGanttChart extends Div {
         showCodes.addValueChangeListener(event -> changed());
         content.addClassName("schedule-gantt__scroll");
         legendBox.addClassName("schedule-gantt__legend");
-        Div controls = new Div(day, groupBy, colorBy, fromHour, toHour, shiftFilter, teamFilter, density, showCodes);
+        Div dayNav = new Div(previousDay, day, nextDay);
+        dayNav.addClassName("schedule-gantt__day-nav");
+        Div controls = new Div(dayNav, groupBy, colorBy, fromHour, toHour, shiftFilter, teamFilter, density, showCodes);
         controls.addClassName("schedule-gantt__controls");
         add(controls, content, legendBox);
         render();
@@ -173,6 +181,32 @@ class ScheduleGanttChart extends Div {
             applyingPreferences = false;
         }
         render();
+    }
+
+    /**
+     * Left / right arrows around the day selector: they move one day at a time and are disabled on the first and
+     * last day of the schedule. Keyboard: the arrows are ordinary buttons, reachable with Tab and Enter.
+     */
+    private void configureDayNavigation(LocalDate first, LocalDate last) {
+        for (Button arrow : List.of(previousDay, nextDay)) {
+            arrow.addThemeVariants(ButtonVariant.LUMO_TERTIARY, ButtonVariant.LUMO_CONTRAST);
+            arrow.addClassName("schedule-gantt__day-arrow");
+        }
+        previousDay.setAriaLabel(I18n.t("schedule.gantt.day.previous"));
+        previousDay.setTooltipText(I18n.t("schedule.gantt.day.previous"));
+        nextDay.setAriaLabel(I18n.t("schedule.gantt.day.next"));
+        nextDay.setTooltipText(I18n.t("schedule.gantt.day.next"));
+        previousDay.addClickListener(event -> day.setValue(
+                ScheduleGanttModel.adjacentDay(day.getValue(), -1, first, last)));
+        nextDay.addClickListener(event -> day.setValue(
+                ScheduleGanttModel.adjacentDay(day.getValue(), 1, first, last)));
+        day.addValueChangeListener(event -> refreshDayArrows(first, last));
+        refreshDayArrows(first, last);
+    }
+
+    private void refreshDayArrows(LocalDate first, LocalDate last) {
+        previousDay.setEnabled(ScheduleGanttModel.hasAdjacentDay(day.getValue(), -1, first, last));
+        nextDay.setEnabled(ScheduleGanttModel.hasAdjacentDay(day.getValue(), 1, first, last));
     }
 
     private static <T> void configure(ComboBox<T> box, T[] items, java.util.function.Function<T, String> label) {
