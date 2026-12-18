@@ -36,6 +36,10 @@ import java.util.TreeMap;
 class ScheduleGanttChart extends VerticalLayout {
     private static final String LABEL_WIDTH = "11rem";
     private static final String PREFERENCES_KEY = "workforce.schedule.gantt.preferences";
+    private static final String HATCH = "repeating-linear-gradient(45deg, rgba(255,255,255,0.65) 0, "
+            + "rgba(255,255,255,0.65) 3px, rgba(0,0,0,0.25) 3px, rgba(0,0,0,0.25) 6px)";
+    private static final String HATCH_LEGEND = "repeating-linear-gradient(45deg, rgba(255,255,255,0.9) 0, "
+            + "rgba(255,255,255,0.9) 2px, rgba(0,0,0,0.35) 2px, rgba(0,0,0,0.35) 4px)";
 
     enum ColorBy { SHIFT, TEAM, ORIGIN }
 
@@ -65,6 +69,7 @@ class ScheduleGanttChart extends VerticalLayout {
     private final Checkbox showCodes = new Checkbox(I18n.t("schedule.gantt.showCodes"));
     private final Div content = new Div();
     private boolean applyingPreferences;
+    private boolean breaksShown;
 
     /** Loads the user's preferences from the server (empty or failing means "none"). */
     private final java.util.function.Supplier<String> serverLoader;
@@ -254,6 +259,7 @@ class ScheduleGanttChart extends VerticalLayout {
         Div chart = new Div();
         chart.getStyle().set("min-width", "56rem");
         chart.add(axis(options));
+        breaksShown = false;
         Map<String, String> legend = new LinkedHashMap<>();
         for (Row row : rows) {
             chart.add(rowComponent(row, options, legend));
@@ -294,7 +300,10 @@ class ScheduleGanttChart extends VerticalLayout {
                 String key = colorKey(bar);
                 String color = color(key);
                 legend.putIfAbsent(legendLabel(bar), color);
-                Div block = new Div(new Span(bar.label()));
+                Span text = new Span(bar.label());
+                text.getStyle().set("position", "relative").set("z-index", "1");
+                Div block = new Div(text);
+                addBreakHatching(block, bar);
                 block.getElement().setAttribute("title", bar.tooltip() + (bar.locked()
                         ? " · " + I18n.t("schedule.gantt.locked") : ""));
                 block.getStyle().set("position", "absolute")
@@ -331,10 +340,33 @@ class ScheduleGanttChart extends VerticalLayout {
         };
     }
 
+    /** Draws the breaks of the assignment as diagonal hatching inside the bar (the person is on break). */
+    private void addBreakHatching(Div block, Bar bar) {
+        for (ScheduleGanttModel.BreakSegment segment : bar.breaks()) {
+            Div hatch = new Div();
+            hatch.getStyle().set("position", "absolute").set("top", "0").set("bottom", "0")
+                    .set("left", segment.leftPercent() + "%").set("width", segment.widthPercent() + "%")
+                    .set("background", HATCH).set("pointer-events", "none")
+                    .set("border-left", "1px dashed rgba(255,255,255,0.85)")
+                    .set("border-right", "1px dashed rgba(255,255,255,0.85)").set("box-sizing", "border-box");
+            block.add(hatch);
+            breaksShown = true;
+        }
+    }
+
     private Div legend(Map<String, String> legend) {
         Div box = new Div();
         box.getStyle().set("display", "flex").set("gap", "1rem").set("flex-wrap", "wrap")
                 .set("margin-top", "0.75rem").set("padding-left", LABEL_WIDTH);
+        if (breaksShown) {
+            Span swatch = new Span();
+            swatch.getStyle().set("display", "inline-block").set("width", "0.8rem").set("height", "0.8rem")
+                    .set("border-radius", "3px").set("margin-right", "0.35rem")
+                    .set("border", "1px solid var(--lumo-contrast-30pct)").set("background", HATCH_LEGEND);
+            Span item = new Span(swatch, new Span(I18n.t("schedule.gantt.legend.break")));
+            item.getStyle().set("font-size", "var(--lumo-font-size-xs)");
+            box.add(item);
+        }
         legend.forEach((name, color) -> {
             Span swatch = new Span();
             swatch.getStyle().set("display", "inline-block").set("width", "0.8rem").set("height", "0.8rem")

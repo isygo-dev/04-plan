@@ -1,5 +1,23 @@
 package eu.isygoit.dto.data;
 
-public record ScheduleOptionsDto(String engine, Integer maxTimeSeconds, Long seed,
-                                 Boolean allowUncoveredNeeds) {
+import eu.isygoit.enums.BreakCoveragePolicy;
+import eu.isygoit.enums.BreakLoadMode;
+
+/**
+ * Generation options of a schedule. The break options are optional: {@code null} keeps the current value (or the
+ * default when the schedule has none yet).
+ *
+ * @param breakLoadMode             how breaks count in the solver hour limits (levels 1 and 2)
+ * @param breakCoveragePolicy       what happens to machine coverage during breaks (level 3)
+ * @param breakStaggerWindowMinutes half-width of the window in which breaks can be moved (STAGGER)
+ * @param breakMinPresentPercent    share of a machine's operators that must stay present during breaks
+ */
+public record ScheduleOptionsDto(String engine, Integer maxTimeSeconds, Long seed, Boolean allowUncoveredNeeds,
+                                 BreakLoadMode breakLoadMode, BreakCoveragePolicy breakCoveragePolicy,
+                                 Integer breakStaggerWindowMinutes, Integer breakMinPresentPercent) {
+
+    /** Options without break settings (they are left unchanged). */
+    public ScheduleOptionsDto(String engine, Integer maxTimeSeconds, Long seed, Boolean allowUncoveredNeeds) {
+        this(engine, maxTimeSeconds, seed, allowUncoveredNeeds, null, null, null, null);
+    }
 }

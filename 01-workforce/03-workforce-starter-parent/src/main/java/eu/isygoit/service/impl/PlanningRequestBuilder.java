@@ -3,6 +3,7 @@ package eu.isygoit.service.impl;
 import eu.isygoit.dto.request.*;
 import eu.isygoit.dto.request.params.*;
 import eu.isygoit.enums.AvailabilityKind;
+import eu.isygoit.enums.BreakLoadMode;
 import eu.isygoit.enums.IEnumEnforcement;
 import eu.isygoit.enums.LeaveRequestStatus;
 import eu.isygoit.enums.ShiftCategory;
@@ -174,7 +175,7 @@ public class PlanningRequestBuilder {
                     warnings.add("SHIFT_TIME_NOT_REPRESENTABLE:" + requirement.getId() + ":" + day);
                     continue;
                 }
-                if (shift.getPauseMinutes() != null && shift.getPauseMinutes() > 0) {
+                if (!modelsBreaks(schedule) && shift.getPauseMinutes() != null && shift.getPauseMinutes() > 0) {
                     warnings.add("SHIFT_PAUSE_NOT_MODELED:" + shift.getId());
                 }
                 LocalDate workDate = day;
@@ -196,12 +197,14 @@ public class PlanningRequestBuilder {
                 }
                 for (int ordinal = 0; ordinal < requirement.getMinimum(); ordinal++) {
                     addTask(tasks, taskIds, requirement, day, ordinal, start, end, (int) ticks,
-                            eligible, schedule.getId(), false, 1, preferences, availabilities, zone);
+                            eligible, schedule.getId(), false, 1, preferences, availabilities, zone,
+                            taskBreaks(schedule, requirement.getShiftTemplate()));
                 }
                 int target = Math.max(requirement.getMinimum(), requirement.getTarget());
                 for (int ordinal = requirement.getMinimum(); ordinal < target; ordinal++) {
                     addTask(tasks, taskIds, requirement, day, ordinal, start, end, (int) ticks,
-                            eligible, schedule.getId(), true, 1, preferences, availabilities, zone);
+                            eligible, schedule.getId(), true, 1, preferences, availabilities, zone,
+                            taskBreaks(schedule, requirement.getShiftTemplate()));
                 }
             }
         }
@@ -240,7 +243,7 @@ public class PlanningRequestBuilder {
                     warnings.add("SHIFT_TIME_NOT_REPRESENTABLE:" + requirement.getId() + ":" + day);
                     continue;
                 }
-                if (shift.getPauseMinutes() != null && shift.getPauseMinutes() > 0) {
+                if (!modelsBreaks(schedule) && shift.getPauseMinutes() != null && shift.getPauseMinutes() > 0) {
                     warnings.add("SHIFT_PAUSE_NOT_MODELED:" + shift.getId());
                 }
                 LocalDate shiftEndDate = end.minusNanos(1).atZone(zone).toLocalDate();
@@ -287,7 +290,7 @@ public class PlanningRequestBuilder {
                     addMachineTask(tasks, taskIds, taskId, requirement, day, ordinal, start, end, (int) ticks,
                             eligibleEmployeeIds, eligibleTeamIds,
                             machineResourceIds.get(requirement.getMachine().getId()), schedule.getId(), preferences,
-                            availabilities, zone);
+                            availabilities, zone, taskBreaks(schedule, requirement.getShiftTemplate()));
                     operationTaskIds.add(taskId);
                 }
                 for (MachineOperationWindow previous : operationWindows) {
@@ -354,7 +357,7 @@ public class PlanningRequestBuilder {
         if (!tasks.isEmpty() && !sortedEmployees.isEmpty()) {
             objectives.add(new Objective("workforce-load-balance", "minimize_max_normalized_load", 1,
                     2, null, new ConstraintScope("resourceType", "employee"),
-                    Map.of("metric", "TICKS")));
+                    Map.of("metric", loadMetric(schedule).name())));
         }
         if (!initialAssignments.isEmpty()) {
             objectives.add(new Objective("workforce-plan-stability", "minimize_plan_changes", 1,
@@ -379,7 +382,8 @@ public class PlanningRequestBuilder {
                                 int durationTicks, List<String> eligibleEmployees, List<String> eligibleTeams,
                                 String machineResourceId, Long scheduleId,
                                 List<EmployeePreference> preferences,
-                                List<EmployeeAvailability> availabilities, ZoneId zone) {
+                                List<EmployeeAvailability> availabilities, ZoneId zone,
+                                List<TaskBreak> breaks) {
         if (!taskIds.add(taskId)) {
             throw new IllegalStateException("Duplicate deterministic task id.");
         }
@@ -419,7 +423,7 @@ public class PlanningRequestBuilder {
                 "machineShiftRequirementId", requirement.getId(),
                 "operatorOrdinal", ordinal,
                 "scheduleId", scheduleId,
-                "workDate", day.toString())));
+                "workDate", day.toString()), breaks));
     }
 
     private boolean teamHasEligibleMember(Team team, List<Employee> employees, LocalDate shiftStartDate,
@@ -529,7 +533,7 @@ public class PlanningRequestBuilder {
                          int ordinal, Instant start, Instant end, int durationTicks, List<String> eligible,
                          Long scheduleId, boolean optional, long prize,
                          List<EmployeePreference> preferences, List<EmployeeAvailability> availabilities,
-                         ZoneId zone) {
+                         ZoneId zone, List<TaskBreak> breaks) {
         String taskId = taskId(requirement.getId(), day, ordinal);
         if (!taskIds.add(taskId)) {
             throw new IllegalStateException("Duplicate deterministic task id.");
@@ -555,7 +559,7 @@ public class PlanningRequestBuilder {
         ResourceSelector selector = new ResourceSelector(eligible, null, null, null, null, null);
         Task task = new Task(taskId, "shift", null, durationTicks, null, 1, 0, !optional, prize,
                 List.of(new ResourceRequirement("employee", selector, 1, 1)),
-                start, end, null, null, null, null, null, Set.of(), taskPreferences, Map.of());
+                start, end, null, null, null, null, null, Set.of(), taskPreferences, Map.of(), breaks);
         tasks.add(task);
     }
 
@@ -622,6 +626,32 @@ public class PlanningRequestBuilder {
         return leftStart.isBefore(rightEnd) && leftEnd.isAfter(rightStart);
     }
 
+    private static BreakLoadMode breakMode(Schedule schedule) {
+        return schedule.getBreakLoadMode() == null ? BreakLoadMode.IGNORE : schedule.getBreakLoadMode();
+    }
+
+    private static boolean modelsBreaks(Schedule schedule) {
+        return breakMode(schedule) != BreakLoadMode.IGNORE;
+    }
+
+    /** Load metric of the hour limits and fairness for the schedule's break mode (level 1 or 2 when not IGNORE). */
+    private static LoadMetric loadMetric(Schedule schedule) {
+        return switch (breakMode(schedule)) {
+            case IGNORE -> LoadMetric.TICKS;
+            case NET_DURATION -> LoadMetric.NET_TICKS;
+            case SPLIT_BY_PERIOD -> LoadMetric.NET_TICKS_SPLIT;
+        };
+    }
+
+    /** Breaks of a shift in ticks (one tick = one minute on the Workforce horizon); none when breaks are ignored. */
+    private static List<TaskBreak> taskBreaks(Schedule schedule, ShiftTemplate shift) {
+        if (!modelsBreaks(schedule) || shift == null) {
+            return List.of();
+        }
+        return ShiftBreakRules.effectiveSpans(shift).stream()
+                .map(span -> new TaskBreak(span.offsetMinutes(), span.durationMinutes())).toList();
+    }
+
     private List<Constraint> constraints(Schedule schedule, List<String> warnings) {
         List<Constraint> result = new ArrayList<>();
         for (WorkforceRule rule : schedule.getRuleSet().getRules()) {
@@ -638,12 +668,12 @@ public class PlanningRequestBuilder {
                 case H06_MAX_DAILY_HOURS -> {
                     type = "max_load_per_period";
                     params = Map.of("period", new PeriodSpec(PeriodSpec.Unit.DAY, null),
-                            "metric", LoadMetric.TICKS, "max", Math.multiplyExact(rule.getValue(), 60));
+                            "metric", loadMetric(schedule), "max", Math.multiplyExact(rule.getValue(), 60));
                 }
                 case H06_MAX_WEEKLY_HOURS -> {
                     type = "max_load_per_period";
                     params = Map.of("period", new PeriodSpec(PeriodSpec.Unit.WEEK, null),
-                            "metric", LoadMetric.TICKS, "max", Math.multiplyExact(rule.getValue(), 60));
+                            "metric", loadMetric(schedule), "max", Math.multiplyExact(rule.getValue(), 60));
                 }
                 case H07_MAX_CONSECUTIVE_DAYS -> {
                     type = "max_consecutive";
@@ -665,13 +695,13 @@ public class PlanningRequestBuilder {
                     if (rule.getValue() > 0) {
                         type = "max_load_per_period";
                         params = Map.of("period", new PeriodSpec(PeriodSpec.Unit.WEEK, null),
-                                "metric", LoadMetric.TICKS, "min", Math.multiplyExact(rule.getValue(), 60));
+                                "metric", loadMetric(schedule), "min", Math.multiplyExact(rule.getValue(), 60));
                     }
                 }
                 case H09_MAX_CONTRACT_HOURS -> {
                     type = "max_load_per_period";
                     params = Map.of("period", new PeriodSpec(PeriodSpec.Unit.WEEK, null),
-                            "metric", LoadMetric.TICKS, "max", Math.multiplyExact(rule.getValue(), 60));
+                            "metric", loadMetric(schedule), "max", Math.multiplyExact(rule.getValue(), 60));
                 }
                 default -> {
                     warnings.add("UNSUPPORTED_WORKFORCE_RULE:" + rule.getType().name());
@@ -717,7 +747,7 @@ public class PlanningRequestBuilder {
             EmployeeContract contract = withLimits.get(0);
             Map<String, Object> params = new HashMap<>();
             params.put("period", new PeriodSpec(PeriodSpec.Unit.WEEK, null));
-            params.put("metric", LoadMetric.TICKS);
+            params.put("metric", loadMetric(schedule));
             try {
                 if (contract.getMinimumHoursPerWeek() != null) {
                     int minimumTicks = contract.getMinimumHoursPerWeek()
@@ -728,7 +758,7 @@ public class PlanningRequestBuilder {
                                 "max_load_per_period", IEnumEnforcement.Types.SOFT,
                                 new ConstraintScope("resource", resourceIds.get(employee.getId())),
                                 Map.of("period", new PeriodSpec(PeriodSpec.Unit.WEEK, null),
-                                        "metric", LoadMetric.TICKS, "max", minimumTicks),
+                                        "metric", loadMetric(schedule), "max", minimumTicks),
                                 null, 1, 4));
                     }
                 }

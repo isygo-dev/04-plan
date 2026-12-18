@@ -1,6 +1,8 @@
 package eu.isygoit.model;
 
 import eu.isygoit.constants.TenantConstants;
+import eu.isygoit.enums.BreakCoveragePolicy;
+import eu.isygoit.enums.BreakLoadMode;
 import eu.isygoit.enums.ScheduleStatus;
 import eu.isygoit.model.jakarta.AuditableEntity;
 import eu.isygoit.model.schema.SchemaColumnConstantName;
@@ -73,6 +75,32 @@ public class Schedule extends AuditableEntity<Long> implements ITenantAssignable
     @ColumnDefault("false")
     @Builder.Default
     private Boolean allowUncoveredNeeds = false;
+
+    /** How shift breaks count in the solver hour limits and fairness (levels 1 and 2). */
+    @Enumerated(EnumType.STRING)
+    @Column(name = "break_load_mode", nullable = false, length = 30)
+    @ColumnDefault("'IGNORE'")
+    @Builder.Default
+    private BreakLoadMode breakLoadMode = BreakLoadMode.IGNORE;
+
+    /** What happens to machine coverage during breaks (level 3). */
+    @Enumerated(EnumType.STRING)
+    @Column(name = "break_coverage_policy", nullable = false, length = 30)
+    @ColumnDefault("'MACHINE_STOPS'")
+    @Builder.Default
+    private BreakCoveragePolicy breakCoveragePolicy = BreakCoveragePolicy.MACHINE_STOPS;
+
+    /** Half-width in minutes of the window in which a break can be moved when staggering (STAGGER policy). */
+    @Column(name = "break_stagger_window_minutes", nullable = false)
+    @ColumnDefault("30")
+    @Builder.Default
+    private Integer breakStaggerWindowMinutes = 30;
+
+    /** Minimum share (percent) of a machine's operators that must stay present during breaks (REPORT_* and STAGGER). */
+    @Column(name = "break_min_present_percent", nullable = false)
+    @ColumnDefault("50")
+    @Builder.Default
+    private Integer breakMinPresentPercent = 50;
 
     @Column(name = SchemaColumnConstantName.C_ENGINE, length = 30, nullable = false)
     @ColumnDefault("'cp_sat'")

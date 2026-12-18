@@ -161,6 +161,26 @@ public class ScheduleService extends CodeAssignableTenantService<Long, Schedule,
         schedule.setMaxTimeSeconds(maxTime);
         schedule.setSeed(seed);
         schedule.setAllowUncoveredNeeds(Boolean.TRUE.equals(options.allowUncoveredNeeds()));
+        if (options.breakStaggerWindowMinutes() != null
+                && (options.breakStaggerWindowMinutes() < 0 || options.breakStaggerWindowMinutes() > 180)) {
+            throw new BadRequestException("The break stagger window must be between 0 and 180 minutes.");
+        }
+        if (options.breakMinPresentPercent() != null
+                && (options.breakMinPresentPercent() < 0 || options.breakMinPresentPercent() > 100)) {
+            throw new BadRequestException("The share of operators that stay present must be between 0 and 100 percent.");
+        }
+        if (options.breakLoadMode() != null) {
+            schedule.setBreakLoadMode(options.breakLoadMode());
+        }
+        if (options.breakCoveragePolicy() != null) {
+            schedule.setBreakCoveragePolicy(options.breakCoveragePolicy());
+        }
+        if (options.breakStaggerWindowMinutes() != null) {
+            schedule.setBreakStaggerWindowMinutes(options.breakStaggerWindowMinutes());
+        }
+        if (options.breakMinPresentPercent() != null) {
+            schedule.setBreakMinPresentPercent(options.breakMinPresentPercent());
+        }
         return toDto(schedules.save(schedule), tenant);
     }
 
@@ -421,8 +441,8 @@ public class ScheduleService extends CodeAssignableTenantService<Long, Schedule,
         }
         List<ScheduleAssignment> assignmentsToVerify = new ArrayList<>(fixedByTask.values());
         assignmentsToVerify.addAll(toImport);
-        List<ScheduleVerifier.Violation> violations = blockingViolations(schedule,
-                verifyAssignments(tenant, schedule, assignmentsToVerify));
+        List<ScheduleVerifier.Violation> violations = withoutBreakGaps(blockingViolations(schedule,
+                verifyAssignments(tenant, schedule, assignmentsToVerify)));
         if (!violations.isEmpty()) {
             log.error("Independent Workforce verification rejected schedule {} and job {} with violations {}",
                     schedule.getId(), jobId, violations.stream().map(ScheduleVerifier.Violation::code).distinct().toList());
@@ -439,6 +459,9 @@ public class ScheduleService extends CodeAssignableTenantService<Long, Schedule,
                     .filter(value -> !fixedOutsideReoptimization(schedule, value))
                     .toList();
             assignments.deleteAll(replaceable);
+        }
+        if (schedule.getBreakCoveragePolicy() == BreakCoveragePolicy.STAGGER) {
+            staggerBreaks(schedule, assignmentsToVerify);
         }
         assignments.saveAll(toImport);
         schedule.getImportedJobIds().add(jobId);
@@ -1232,7 +1255,8 @@ public class ScheduleService extends CodeAssignableTenantService<Long, Schedule,
                                                                    List<ScheduleVerifier.Violation> existing,
                                                                    List<ScheduleVerifier.Violation> updated) {
         Set<ScheduleVerifier.Violation> baseline = new HashSet<>(existing);
-        return blockingViolations(schedule, updated.stream().filter(value -> !baseline.contains(value)).toList());
+        return withoutBreakGaps(blockingViolations(schedule,
+                updated.stream().filter(value -> !baseline.contains(value)).toList()));
     }
 
     private BadRequestException assignmentViolation(List<ScheduleVerifier.Violation> violations) {
@@ -1580,10 +1604,16 @@ public class ScheduleService extends CodeAssignableTenantService<Long, Schedule,
     /** Violations that must still block when uncovered needs are allowed. */
     private List<ScheduleVerifier.Violation> blockingViolations(Schedule schedule,
                                                                  List<ScheduleVerifier.Violation> violations) {
-        if (!allowsUncoveredNeeds(schedule)) {
-            return violations;
-        }
-        return violations.stream().filter(value -> !UNCOVERED_VERIFIER_CODES.contains(value.code())).toList();
+        boolean gapsBlock = schedule != null && schedule.getBreakCoveragePolicy() == BreakCoveragePolicy.REPORT_BLOCKING;
+        return violations.stream()
+                .filter(value -> gapsBlock || !ScheduleVerifier.BREAK_COVERAGE_GAP.equals(value.code()))
+                .filter(value -> !allowsUncoveredNeeds(schedule) || !UNCOVERED_VERIFIER_CODES.contains(value.code()))
+                .toList();
+    }
+
+    /** Break coverage gaps never stop an import or a manual edit; at most they stop the validation (REPORT_BLOCKING). */
+    private List<ScheduleVerifier.Violation> withoutBreakGaps(List<ScheduleVerifier.Violation> violations) {
+        return violations.stream().filter(value -> !ScheduleVerifier.BREAK_COVERAGE_GAP.equals(value.code())).toList();
     }
 
     private ScheduleFindingSeverity planningFindingSeverity(String code, Schedule schedule) {
@@ -1671,7 +1701,8 @@ public class ScheduleService extends CodeAssignableTenantService<Long, Schedule,
                                         value.getStartAt(), value.getEndAt()))
                                         - Objects.requireNonNullElse(value.getShiftTemplate().getPauseMinutes(), 0)),
                                 Boolean.TRUE.equals(value.getLocked()),
-                                value.getOrigin() == null ? ScheduleAssignmentOrigin.SOLVER : value.getOrigin()))
+                                value.getOrigin() == null ? ScheduleAssignmentOrigin.SOLVER : value.getOrigin(),
+                                assignmentBreaks(value, schedule)))
                         .toList();
         FindingObjectLabeler.Catalog labelCatalog = findingCatalog(tenant, schedule, scheduleFindings);
         List<ScheduleFindingDto> findingDtos = scheduleFindings.stream()
@@ -1686,7 +1717,60 @@ public class ScheduleService extends CodeAssignableTenantService<Long, Schedule,
                 schedule.getPlanJobStatus(), findingDtos, assignmentDtos,
                 schedule.getScenarioJobIds() == null ? List.of()
                         : schedule.getScenarioJobIds().stream().sorted().toList(),
-                Boolean.TRUE.equals(schedule.getAllowUncoveredNeeds()), schedule.getSite().getTimezone());
+                Boolean.TRUE.equals(schedule.getAllowUncoveredNeeds()), schedule.getSite().getTimezone(),
+                schedule.getBreakLoadMode(), schedule.getBreakCoveragePolicy(),
+                schedule.getBreakStaggerWindowMinutes(), schedule.getBreakMinPresentPercent());
+    }
+
+    /** The shift's breaks resolved on the assignment's start (for display, e.g. hatching on the Gantt bars). */
+    private List<ScheduleAssignmentBreakDto> assignmentBreaks(ScheduleAssignment assignment, Schedule schedule) {
+        if (assignment.getShiftTemplate() == null || assignment.getStartAt() == null) {
+            return List.of();
+        }
+        // A legacy pause duration has no position: it is only drawn when breaks are modelled.
+        boolean modelled = schedule.getBreakLoadMode() != BreakLoadMode.IGNORE
+                || schedule.getBreakCoveragePolicy() != BreakCoveragePolicy.MACHINE_STOPS;
+        int offset = assignment.getBreakOffsetMinutes() == null ? 0 : assignment.getBreakOffsetMinutes();
+        return (modelled ? ShiftBreakRules.effectiveSpans(assignment.getShiftTemplate())
+                : ShiftBreakRules.spans(assignment.getShiftTemplate())).stream()
+                .map(span -> new ScheduleAssignmentBreakDto(
+                        assignment.getStartAt().plus(span.offsetMinutes() + offset, ChronoUnit.MINUTES),
+                        assignment.getStartAt().plus(span.offsetMinutes() + offset + span.durationMinutes(),
+                                ChronoUnit.MINUTES)))
+                .toList();
+    }
+
+    /**
+     * Level 3 STAGGER: moves the breaks of the operators of each machine shift so that enough operators stay at the
+     * machine. Deterministic (operators ordered by employee id); only the break offset changes, never the shift.
+     */
+    private void staggerBreaks(Schedule schedule, List<ScheduleAssignment> candidates) {
+        Map<String, List<ScheduleAssignment>> groups = new TreeMap<>();
+        for (ScheduleAssignment assignment : candidates) {
+            if (assignment.getSourceTaskId() == null || assignment.getShiftTemplate() == null
+                    || assignment.getStartAt() == null || assignment.getEndAt() == null
+                    || assignment.getEmployee() == null) {
+                continue;
+            }
+            Matcher parsed = MACHINE_TASK_ID.matcher(assignment.getSourceTaskId());
+            if (parsed.matches()) {
+                groups.computeIfAbsent(parsed.group(1) + ":" + parsed.group(2), key -> new ArrayList<>())
+                        .add(assignment);
+            }
+        }
+        int window = schedule.getBreakStaggerWindowMinutes() == null ? 30 : schedule.getBreakStaggerWindowMinutes();
+        int percent = schedule.getBreakMinPresentPercent() == null ? 50 : schedule.getBreakMinPresentPercent();
+        groups.values().forEach(group -> {
+            group.sort(Comparator.comparing(value -> value.getEmployee().getId(),
+                    Comparator.nullsLast(Comparator.naturalOrder())));
+            ScheduleAssignment first = group.get(0);
+            int gross = Math.toIntExact(ChronoUnit.MINUTES.between(first.getStartAt(), first.getEndAt()));
+            List<Integer> offsets = BreakCoverage.staggerOffsets(
+                    ShiftBreakRules.effectiveSpans(first.getShiftTemplate()), gross, group.size(), window, percent);
+            for (int i = 0; i < group.size(); i++) {
+                group.get(i).setBreakOffsetMinutes(offsets.get(i));
+            }
+        });
     }
 
     /** Loads only the names needed to label the objects the findings refer to. */

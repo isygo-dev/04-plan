@@ -53,6 +53,42 @@ public final class ShiftBreakRules {
         return total;
     }
 
+    /** A break as its offset from the shift start and its duration, both in minutes. */
+    public record Span(int offsetMinutes, int durationMinutes) {
+    }
+
+    /** The valid breaks of the shift as offsets from its start, in shift order (invalid entries are skipped). */
+    public static List<Span> spans(ShiftTemplate shift) {
+        List<Span> result = new ArrayList<>();
+        if (shift == null || shift.getStartTime() == null || shift.getBreaks() == null) {
+            return result;
+        }
+        for (ShiftBreak value : sorted(shift)) {
+            if (value != null && value.getStartTime() != null && value.getEndTime() != null) {
+                int duration = minutesBetween(value.getStartTime(), value.getEndTime());
+                if (duration > 0) {
+                    result.add(new Span(minutesBetween(shift.getStartTime(), value.getStartTime()), duration));
+                }
+            }
+        }
+        return result;
+    }
+
+    /**
+     * The breaks to model: the scheduled ones, or for a shift that only has a legacy pause duration a single
+     * synthetic break of that length centred in the shift (its exact position is then an assumption).
+     */
+    public static List<Span> effectiveSpans(ShiftTemplate shift) {
+        List<Span> scheduled = spans(shift);
+        if (!scheduled.isEmpty() || shift == null || shift.getStartTime() == null || shift.getEndTime() == null
+                || shift.getPauseMinutes() == null || shift.getPauseMinutes() <= 0) {
+            return scheduled;
+        }
+        int gross = grossMinutes(shift.getStartTime(), shift.getEndTime());
+        int pause = Math.min(shift.getPauseMinutes(), gross - 1);
+        return List.of(new Span((gross - pause) / 2, pause));
+    }
+
     /** The breaks ordered by their position in the shift (after-midnight breaks of overnight shifts come last). */
     public static List<ShiftBreak> sorted(ShiftTemplate shift) {
         List<ShiftBreak> result = new ArrayList<>(shift.getBreaks() == null ? List.of() : shift.getBreaks());

@@ -456,4 +456,73 @@ class PlanningRequestBuilderTest {
                 "every rule must be scoped to employees, found: " + ruleConstraints.stream()
                         .map(value -> value.id() + "=" + value.scope()).toList());
     }
+
+    // ---------------------------------------------------------------- shift breaks and load metric modes
+
+    private PlanningRequestBuilder.BuildResult buildWithBreakMode(eu.isygoit.enums.BreakLoadMode mode,
+                                                                   int legacyPause, ShiftBreak... breaks) {
+        LocalDate day = LocalDate.of(2026, 9, 7);
+        Site site = Site.builder().id(10L).name("Test site").timezone("UTC").active(true).build();
+        RuleSet ruleSet = RuleSet.builder().rules(List.of(
+                WorkforceRule.builder().type(WorkforceRuleType.H06_MAX_WEEKLY_HOURS).value(40).build())).build();
+        Schedule schedule = Schedule.builder().id(80L).site(site).ruleSet(ruleSet).startDate(day).endDate(day)
+                .engine("cp_sat").maxTimeSeconds(30).seed(0L).breakLoadMode(mode).build();
+        ShiftTemplate shift = ShiftTemplate.builder().id(4L).site(site).name("Day")
+                .startTime(LocalTime.of(6, 0)).endTime(LocalTime.of(14, 0)).pauseMinutes(legacyPause)
+                .breaks(List.of(breaks)).active(true).build();
+        Position position = Position.builder().id(3L).site(site).build();
+        CoverageRequirement requirement = CoverageRequirement.builder().id(5L).site(site).position(position)
+                .shiftTemplate(shift).dayType(CoverageDayType.EVERY_DAY).minimum(1).target(1).maximum(1)
+                .active(true).build();
+        Employee employee = employee(1L, site, IEnumEmployeeStatus.Types.ACTIVE, "FIRST", day);
+        EmployeeContract contract = EmployeeContract.builder().employee(employee).active(true).startDate(day).build();
+        return build(schedule, List.of(employee), List.of(requirement), List.of(contract));
+    }
+
+    private String weeklyMetric(PlanningRequestBuilder.BuildResult result) {
+        return result.request().constraints().stream()
+                .filter(value -> value.id().equals("workforce-h06_max_weekly_hours")).findFirst().orElseThrow()
+                .params().get("metric").toString();
+    }
+
+    private ShiftBreak slot(int hour, int minute, int toHour, int toMinute) {
+        return new ShiftBreak(LocalTime.of(hour, minute), LocalTime.of(toHour, toMinute));
+    }
+
+    @Test
+    void ignoreModeKeepsTheHistoricRequestAndWarnsThatPausesAreNotModelled() {
+        PlanningRequestBuilder.BuildResult result = buildWithBreakMode(eu.isygoit.enums.BreakLoadMode.IGNORE, 30);
+
+        assertTrue(result.request().tasks().get(0).breaks().isEmpty());
+        assertEquals("TICKS", weeklyMetric(result));
+        assertTrue(result.warnings().stream().anyMatch(value -> value.startsWith("SHIFT_PAUSE_NOT_MODELED")));
+    }
+
+    @Test
+    void netDurationModeSendsTheScheduledBreaksAndUsesTheNetTicksMetric() {
+        PlanningRequestBuilder.BuildResult result = buildWithBreakMode(eu.isygoit.enums.BreakLoadMode.NET_DURATION,
+                30, slot(10, 0, 10, 15), slot(12, 0, 12, 15));
+
+        assertEquals(List.of(new eu.isygoit.dto.request.TaskBreak(240, 15),
+                new eu.isygoit.dto.request.TaskBreak(360, 15)), result.request().tasks().get(0).breaks());
+        assertEquals("NET_TICKS", weeklyMetric(result));
+        assertTrue(result.warnings().stream().noneMatch(value -> value.startsWith("SHIFT_PAUSE_NOT_MODELED")));
+    }
+
+    @Test
+    void splitModeUsesTheSplitMetric() {
+        PlanningRequestBuilder.BuildResult result = buildWithBreakMode(
+                eu.isygoit.enums.BreakLoadMode.SPLIT_BY_PERIOD, 30, slot(10, 0, 10, 30));
+
+        assertEquals("NET_TICKS_SPLIT", weeklyMetric(result));
+        assertEquals(1, result.request().tasks().get(0).breaks().size());
+    }
+
+    @Test
+    void aLegacyPauseDurationIsModelledAsOneCentredBreakWhenBreaksAreModelled() {
+        PlanningRequestBuilder.BuildResult result = buildWithBreakMode(eu.isygoit.enums.BreakLoadMode.NET_DURATION, 30);
+
+        assertEquals(List.of(new eu.isygoit.dto.request.TaskBreak(225, 30)),
+                result.request().tasks().get(0).breaks());
+    }
 }

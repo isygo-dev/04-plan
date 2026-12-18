@@ -1,6 +1,7 @@
 package eu.isygoit.service.impl;
 
 import eu.isygoit.enums.AvailabilityKind;
+import eu.isygoit.enums.BreakCoveragePolicy;
 import eu.isygoit.enums.CalendarEntryType;
 import eu.isygoit.enums.CoverageDayType;
 import eu.isygoit.enums.LeaveRequestStatus;
@@ -130,6 +131,7 @@ public class ScheduleVerifier {
         verifyCoverage(schedule, assignments, requirements, calendarEntries, violations);
         verifyMachineCoverage(schedule, assignments, machineRequirements, calendarEntries, violations);
         verifyMachineOverlaps(assignments, violations);
+        verifyBreakCoverage(schedule, assignments, violations);
         return violations.stream().distinct()
                 .sorted(Comparator.comparing(Violation::code).thenComparing(Violation::objectId,
                         Comparator.nullsFirst(Comparator.naturalOrder())))
@@ -280,6 +282,53 @@ public class ScheduleVerifier {
                 }
             }
         }
+    }
+
+    /** Code of the violation reported when too few operators stay at a machine during breaks. */
+    static final String BREAK_COVERAGE_GAP = "MACHINE_BREAK_COVERAGE_GAP";
+
+    /**
+     * Level 3: while operators are on break, the share of the machine's operators set on the schedule must stay at
+     * the machine. Only checked when the schedule's break coverage policy asks for it.
+     */
+    private void verifyBreakCoverage(Schedule schedule, List<ScheduleAssignment> assignments,
+                                     List<Violation> violations) {
+        BreakCoveragePolicy policy = schedule.getBreakCoveragePolicy();
+        if (policy == null || policy == BreakCoveragePolicy.MACHINE_STOPS) {
+            return;
+        }
+        int percent = schedule.getBreakMinPresentPercent() == null ? 50 : schedule.getBreakMinPresentPercent();
+        java.util.Map<String, List<ScheduleAssignment>> groups = new java.util.TreeMap<>();
+        for (ScheduleAssignment assignment : assignments) {
+            if (assignment.getSourceTaskId() == null || assignment.getStartAt() == null
+                    || assignment.getEndAt() == null || assignment.getShiftTemplate() == null) {
+                continue;
+            }
+            Matcher parsed = MACHINE_TASK_ID.matcher(assignment.getSourceTaskId());
+            if (parsed.matches()) {
+                groups.computeIfAbsent(parsed.group(1) + ":" + parsed.group(2), key -> new ArrayList<>())
+                        .add(assignment);
+            }
+        }
+        groups.forEach((key, group) -> {
+            List<BreakCoverage.Operator> operators = group.stream().map(value -> new BreakCoverage.Operator(
+                    value.getStartAt(), value.getEndAt(), breakWindows(value))).toList();
+            for (BreakCoverage.Gap gap : BreakCoverage.gaps(operators, percent)) {
+                add(violations, BREAK_COVERAGE_GAP, "MachineShiftRequirement", key,
+                        "Only " + gap.present() + " of " + operators.size() + " operators stay at the machine between "
+                                + gap.from() + " and " + gap.to() + " (" + gap.required() + " required).");
+            }
+        });
+    }
+
+    /** The break windows of an assignment on its date, moved by its break offset (staggering). */
+    static List<BreakCoverage.Window> breakWindows(ScheduleAssignment assignment) {
+        int offset = assignment.getBreakOffsetMinutes() == null ? 0 : assignment.getBreakOffsetMinutes();
+        return ShiftBreakRules.effectiveSpans(assignment.getShiftTemplate()).stream()
+                .map(span -> new BreakCoverage.Window(
+                        assignment.getStartAt().plusSeconds((span.offsetMinutes() + offset) * 60L),
+                        assignment.getStartAt().plusSeconds((span.offsetMinutes() + offset + span.durationMinutes()) * 60L)))
+                .toList();
     }
 
     private void verifyMachineOverlaps(List<ScheduleAssignment> assignments, List<Violation> violations) {

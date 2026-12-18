@@ -36,7 +36,12 @@ final class ScheduleGanttModel {
     }
 
     record Bar(String label, String tooltip, double leftPercent, double widthPercent, Long shiftId,
-               String shiftName, Long teamId, String teamName, String origin, boolean locked) {
+               String shiftName, Long teamId, String teamName, String origin, boolean locked,
+               List<BreakSegment> breaks) {
+    }
+
+    /** A break drawn as hatching inside a bar, in percent of the bar width. */
+    record BreakSegment(double leftPercent, double widthPercent) {
     }
 
     record Row(String label, List<List<Bar>> lanes) {
@@ -98,7 +103,8 @@ final class ScheduleGanttModel {
                     Duration.between(windowStart, start).toMillis() * 100.0 / windowMillis,
                     Duration.between(start, end).toMillis() * 100.0 / windowMillis,
                     value.shiftTemplateId(), value.shiftName(), value.teamId(), value.teamName(),
-                    value.origin() == null ? null : value.origin().name(), value.locked());
+                    value.origin() == null ? null : value.origin().name(), value.locked(),
+                    breakSegments(value, start, end));
             int lane = 0;
             while (lane < laneEnds.size() && laneEnds.get(lane).isAfter(start)) {
                 lane++;
@@ -112,6 +118,28 @@ final class ScheduleGanttModel {
             lanes.get(lane).add(bar);
         }
         return lanes;
+    }
+
+    /** The breaks of the assignment visible between {@code barStart} and {@code barEnd}, relative to the bar. */
+    private static List<BreakSegment> breakSegments(ScheduleAssignmentDto value, Instant barStart, Instant barEnd) {
+        double barMillis = Duration.between(barStart, barEnd).toMillis();
+        List<BreakSegment> segments = new ArrayList<>();
+        if (value.breaks() == null || barMillis <= 0) {
+            return segments;
+        }
+        for (var pause : value.breaks()) {
+            if (pause == null || pause.startAt() == null || pause.endAt() == null) {
+                continue;
+            }
+            Instant from = pause.startAt().isBefore(barStart) ? barStart : pause.startAt();
+            Instant to = pause.endAt().isAfter(barEnd) ? barEnd : pause.endAt();
+            if (!to.isAfter(from)) {
+                continue;
+            }
+            segments.add(new BreakSegment(Duration.between(barStart, from).toMillis() * 100.0 / barMillis,
+                    Duration.between(from, to).toMillis() * 100.0 / barMillis));
+        }
+        return segments;
     }
 
     private static String employeeName(ScheduleAssignmentDto value) {
@@ -134,6 +162,12 @@ final class ScheduleGanttModel {
         }
         if (value.teamName() != null) {
             text.append(" · ").append(value.teamName());
+        }
+        if (value.breaks() != null && !value.breaks().isEmpty()) {
+            text.append(" · ").append(value.breaks().stream()
+                    .map(pause -> pause.startAt().atZone(zone).format(HOUR_MINUTE) + "–"
+                            + pause.endAt().atZone(zone).format(HOUR_MINUTE))
+                    .collect(java.util.stream.Collectors.joining(", ", "☕ ", "")));
         }
         return text.toString();
     }

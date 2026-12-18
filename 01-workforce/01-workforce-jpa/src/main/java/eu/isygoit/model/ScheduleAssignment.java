@@ -85,6 +85,15 @@ public class ScheduleAssignment extends AuditableEntity<Long> implements ITenant
     @Builder.Default
     private Boolean locked = false;
 
+    /**
+     * Minutes by which this assignment's shift breaks are moved (negative = earlier) when breaks are staggered so
+     * that a machine keeps enough operators present; 0 keeps the breaks where the shift defines them.
+     */
+    @Column(name = "break_offset_minutes", nullable = false)
+    @ColumnDefault("0")
+    @Builder.Default
+    private Integer breakOffsetMinutes = 0;
+
     @Enumerated(EnumType.STRING)
     @Column(name = SchemaColumnConstantName.C_ORIGIN, nullable = false, length = 20)
     @ColumnDefault("'SOLVER'")

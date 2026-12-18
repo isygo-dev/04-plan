@@ -115,4 +115,52 @@ class ScheduleGanttModelTest {
         assertEquals("Team 1", rows.get(0).label());
         assertEquals("E1", rows.get(0).lanes().get(0).get(0).label());
     }
+
+    private ScheduleAssignmentDto withBreaks(String start, String end,
+                                             eu.isygoit.dto.data.ScheduleAssignmentBreakDto... breaks) {
+        return new ScheduleAssignmentDto(1L, 1L, "E1", "First1", "Last", null, null, 50L, "Day", 60L, "M60",
+                "Press 60", 80L, "T1", "Team 1", DAY, Instant.parse(start), Instant.parse(end), 450, false, null,
+                List.of(breaks));
+    }
+
+    private eu.isygoit.dto.data.ScheduleAssignmentBreakDto slot(String start, String end) {
+        return new eu.isygoit.dto.data.ScheduleAssignmentBreakDto(Instant.parse(start), Instant.parse(end));
+    }
+
+    @Test
+    void breaksAreExpressedAsPercentagesOfTheBarWidth() {
+        // 08:00-16:00 shift with a break 12:00-13:00: starts at half the bar and covers one eighth of it.
+        var rows = ScheduleGanttModel.build(List.of(withBreaks("2026-09-07T08:00:00Z", "2026-09-07T16:00:00Z",
+                slot("2026-09-07T12:00:00Z", "2026-09-07T13:00:00Z"))), DAY, UTC,
+                ScheduleGanttModel.GroupBy.MACHINE);
+
+        var breaks = rows.get(0).lanes().get(0).get(0).breaks();
+        assertEquals(1, breaks.size());
+        assertEquals(50.0, breaks.get(0).leftPercent(), 0.001);
+        assertEquals(12.5, breaks.get(0).widthPercent(), 0.001);
+    }
+
+    @Test
+    void breaksOutsideTheVisibleWindowAreClippedOrDropped() {
+        // Window 08:00-12:00 shows only the first half of the 06:00-14:00 shift.
+        var rows = ScheduleGanttModel.build(List.of(withBreaks("2026-09-07T06:00:00Z", "2026-09-07T14:00:00Z",
+                slot("2026-09-07T11:30:00Z", "2026-09-07T12:30:00Z"),
+                slot("2026-09-07T13:00:00Z", "2026-09-07T13:30:00Z"))), DAY, UTC,
+                options(ScheduleGanttModel.GroupBy.MACHINE, 8, 12, null, null, false));
+
+        var bar = rows.get(0).lanes().get(0).get(0);
+        assertEquals(1, bar.breaks().size());
+        // Bar spans 08:00-12:00 (4h); the visible part of the break is 11:30-12:00 = last eighth.
+        assertEquals(87.5, bar.breaks().get(0).leftPercent(), 0.001);
+        assertEquals(12.5, bar.breaks().get(0).widthPercent(), 0.001);
+    }
+
+    @Test
+    void assignmentsWithoutBreaksHaveNoHatching() {
+        var rows = ScheduleGanttModel.build(List.of(
+                assignment(1, 1, 60L, "2026-09-07T08:00:00Z", "2026-09-07T16:00:00Z")), DAY, UTC,
+                ScheduleGanttModel.GroupBy.MACHINE);
+
+        assertTrue(rows.get(0).lanes().get(0).get(0).breaks().isEmpty());
+    }
 }
