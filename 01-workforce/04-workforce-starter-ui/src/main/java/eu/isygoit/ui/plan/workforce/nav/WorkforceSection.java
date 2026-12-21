@@ -14,6 +14,7 @@ public enum WorkforceSection {
 
     PLANNING("plan.workforce.section.planning", VaadinIcon.CALENDAR_CLOCK),
     PEOPLE("plan.workforce.section.people", VaadinIcon.USERS),
+    EQUIPMENT("plan.workforce.section.equipment", VaadinIcon.TOOLS),
     SETUP("plan.workforce.section.setup", VaadinIcon.COG);
 
     public final String labelKey;

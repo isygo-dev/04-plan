@@ -25,8 +25,6 @@ import java.util.*;
 public class ApsMainLayout extends BaseMainLayout implements AfterNavigationObserver {
 
     private static final String DASHBOARD_ROUTE = "aps/dashboard";
-    private static final String STUDENTS_ROUTE = "aps/students";
-    private static final String STUDENT_RECORD_ROUTE = "aps/student-record";
 
     /**
      * Enumerated (not String-keyed) so a locale change cannot invalidate the map.
@@ -195,31 +193,10 @@ public class ApsMainLayout extends BaseMainLayout implements AfterNavigationObse
     /**
      * Builds a breadcrumb from the registry:
      * {@code Home > Section > (parents…) > current}.
-     * The student-record special case is preserved.
      */
     private List<Breadcrumbs.Item> trailFor(String path) {
         Breadcrumbs.Item home = Breadcrumbs.Item.link(
-                I18n.t("plan.aps.nav.dashboard"), DASHBOARD_ROUTE, VaadinIcon.HOME.create());
-
-        // Special case: student-record is not in the registry (dynamic child of students)
-        boolean isStudentRecord = path.equals(STUDENT_RECORD_ROUTE)
-                || path.startsWith(STUDENT_RECORD_ROUTE + "/");
-        if (isStudentRecord) {
-            NavTarget students = findByRoute(STUDENTS_ROUTE).orElse(null);
-            if (students == null) {
-                return List.of();
-            }
-            List<Breadcrumbs.Item> trail = new ArrayList<>();
-            trail.add(home);
-            ApsSection.fromKey(students.sectionKey()).ifPresent(s ->
-                    s.firstRoute(registry())
-                            .ifPresentOrElse(
-                                    r -> trail.add(Breadcrumbs.Item.link(I18n.t(s.labelKey), r)),
-                                    () -> trail.add(Breadcrumbs.Item.current(I18n.t(s.labelKey)))));
-            trail.add(Breadcrumbs.Item.link(I18n.t(students.labelKey()), students.route()));
-            trail.add(Breadcrumbs.Item.current(I18n.t("record.title")));
-            return trail;
-        }
+                I18n.t("plan.aps.nav.start"), DASHBOARD_ROUTE, VaadinIcon.HOME.create());
 
         if (path.equals(DASHBOARD_ROUTE)) {
             return List.of();

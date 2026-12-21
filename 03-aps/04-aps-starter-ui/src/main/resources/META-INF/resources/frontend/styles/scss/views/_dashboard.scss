@@ -1,5 +1,5 @@
 // ============================================================================
-// PLAN Workforce DASHBOARD
+// PLAN APS DASHBOARD
 // Compact, modern, organized layout glue + presentation polish.
 //
 // Colors, radii and shadows come from the shared Isygo theme via
@@ -7,7 +7,7 @@
 // grid and card styles remain owned by WAMS Core; this file styles only
 // Workforce-specific content and layout.
 // ============================================================================
-@use "../abstracts/workforce-variables" as *;
+@use "../abstracts/aps-variables" as *;
 
 // ---------------------------------------------------------------------------
 // Local design tokens

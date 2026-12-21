@@ -7,18 +7,13 @@ import java.util.List;
 import java.util.Optional;
 
 /**
- * Lifecycle sections of the APS drawer.
- * OVERVIEW is intentionally absent: it is rendered as a flat {@link com.vaadin.flow.component.sidenav.SideNav},
- * not a collapsible section.
+ * Sections of the APS drawer. The start page is intentionally absent: it is rendered as a flat
+ * {@link com.vaadin.flow.component.sidenav.SideNav}, not a collapsible section.
  */
 public enum ApsSection {
 
-    ACADEMIC("plan.aps.section.academic", VaadinIcon.ACADEMY_CAP),
-    LIFE("plan.aps.section.life", VaadinIcon.HEART),
-    STRATEGY("plan.aps.section.strategy", VaadinIcon.BULLSEYE),
-    ANALYSIS("plan.aps.section.analysis", VaadinIcon.CHART),
-    COMMUNICATION("plan.aps.section.communication", VaadinIcon.COMMENTS),
-    SETTINGS("plan.aps.section.settings", VaadinIcon.COG);
+    PRODUCTION("plan.aps.section.production", VaadinIcon.FACTORY),
+    CONFIGURATION("plan.aps.section.configuration", VaadinIcon.COG);
 
     public final String labelKey;
     public final VaadinIcon icon;

@@ -1,0 +1,112 @@
+package eu.isygoit.service.impl;
+
+import eu.isygoit.annotation.InjectCodeGen;
+import eu.isygoit.annotation.InjectRepository;
+import eu.isygoit.com.rest.service.tenancy.CodeAssignableTenantService;
+import eu.isygoit.constants.TenantConstants;
+import eu.isygoit.exception.BadRequestException;
+import eu.isygoit.exception.ObjectNotFoundException;
+import eu.isygoit.model.AppNextCode;
+import eu.isygoit.model.Project;
+import eu.isygoit.model.schema.SchemaColumnConstantName;
+import eu.isygoit.remote.workforce.WorkforceSiteRef;
+import eu.isygoit.repository.ProjectRepository;
+import eu.isygoit.service.IProjectService;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.util.List;
+import java.util.Objects;
+
+@Slf4j
+@Service
+@Transactional
+@InjectCodeGen(value = NextCodeService.class)
+@InjectRepository(value = ProjectRepository.class)
+public class ProjectService extends CodeAssignableTenantService<Long, Project, ProjectRepository>
+        implements IProjectService {
+
+    private final WorkforceReferenceService workforce;
+
+    public ProjectService(WorkforceReferenceService workforce) {
+        this.workforce = workforce;
+    }
+
+    @Override
+    public Project create(String tenant, Project project) {
+        prepare(tenant, project);
+        return super.create(tenant, project);
+    }
+
+    @Override
+    public Project update(String tenant, Project project) {
+        if (project == null || project.getId() == null) {
+            throw new BadRequestException("A project id is required.");
+        }
+        repository().findByTenantIgnoreCaseAndId(tenant, project.getId())
+                .orElseThrow(() -> new ObjectNotFoundException("Project not found with id: " + project.getId()));
+        prepare(tenant, project);
+        return super.update(tenant, project);
+    }
+
+    /**
+     * Validates the project and refreshes its captured site labels.
+     */
+    private void prepare(String tenant, Project project) {
+        if (project == null) {
+            throw new BadRequestException("A project is required.");
+        }
+        if (project.getName() == null || project.getName().isBlank()) {
+            throw new BadRequestException("A project name is required.");
+        }
+        project.setName(project.getName().trim());
+        if (project.getPriority() == null) {
+            throw new BadRequestException("A priority is required for the project.");
+        }
+        if (project.getColor() != null && !project.getColor().isBlank()
+                && !project.getColor().matches("^#[0-9A-Fa-f]{6}$")) {
+            throw new BadRequestException("The color must use the format #RRGGBB.");
+        }
+        WorkforceSiteRef site = workforce.requireActiveSite(project.getSiteId());
+        project.setSiteCode(site.getCode());
+        project.setSiteName(site.getName());
+        repository().findByTenantIgnoreCaseAndSiteIdAndNameIgnoreCase(tenant, project.getSiteId(), project.getName())
+                .filter(existing -> !Objects.equals(existing.getId(), project.getId()))
+                .ifPresent(existing -> {
+                    throw new BadRequestException(
+                            "A project named '" + project.getName() + "' already exists on this site.");
+                });
+    }
+
+    @Override
+    public AppNextCode initCodeGenerator() {
+        return AppNextCode.builder()
+                .tenant(TenantConstants.SUPER_TENANT_NAME)
+                .entity(Project.class.getSimpleName())
+                .attribute(SchemaColumnConstantName.C_CODE)
+                .prefix("PRJ")
+                .valueLength(6L)
+                .codeValue(1L)
+                .increment(1)
+                .build();
+    }
+
+    @Override
+    public void delete(String tenant, Long id) {
+        Project project = findById(tenant, id)
+                .orElseThrow(() -> new ObjectNotFoundException("Project not found with id: " + id));
+        if (Boolean.TRUE.equals(project.getActive())) {
+            project.setActive(false);
+            super.update(tenant, project);
+            log.info("Deactivated project {} for tenant {}", id, tenant);
+        }
+    }
+
+    @Override
+    public void deleteBatch(String tenant, List<Project> projects) {
+        for (Project project : projects) {
+            delete(tenant, project.getId());
+        }
+    }
+}

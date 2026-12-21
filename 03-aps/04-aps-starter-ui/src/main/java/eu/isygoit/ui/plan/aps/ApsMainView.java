@@ -16,8 +16,8 @@ import eu.isygoit.ui.plan.aps.layout.ApsMainLayout;
 import java.util.List;
 
 /**
- * Landing dashboard of the module: a header and shortcuts to the implemented views.
- * Add statistics panels here once the domain exposes the matching APIs.
+ * Start page of the module: a header and shortcuts to the production data screens, in the order in which they are
+ * filled in. The getting-started checklist is added by the step of the production plan that builds the screens.
  */
 @RouteAlias(value = "aps/home", layout = ApsMainLayout.class)
 @RouteAlias(value = "aps/dashboard", layout = ApsMainLayout.class)
@@ -32,21 +32,26 @@ public class ApsMainView extends ManagementVerticalView implements HasDynamicTit
         setSpacing(true);
         addClassName("management-view");
 
-        add(new PageHeader("plan.aps.dashboard.title", "plan.aps.dashboard.subtitle"));
+        add(new PageHeader("plan.aps.start.title", "plan.aps.start.subtitle"));
         add(buildShortcutsBar());
     }
 
     private DashboardShortcutsBar buildShortcutsBar() {
         return new DashboardShortcutsBar(
-                I18n.t("plan.aps.dashboard.quick.actions"),
-                List.of(new DashboardShortcutsBar.Shortcut(
-                        VaadinIcon.USER,
-                        I18n.t("plan.aps.nav.students"),
-                        () -> UI.getCurrent().navigate("aps/students"))));
+                I18n.t("plan.aps.start.shortcuts"),
+                List.of(shortcut(VaadinIcon.ROCKET, "plan.aps.nav.projects", "aps/projects"),
+                        shortcut(VaadinIcon.CLUSTER, "plan.aps.nav.production-lines", "aps/production-lines"),
+                        shortcut(VaadinIcon.CLIPBOARD_TEXT, "plan.aps.nav.production-orders",
+                                "aps/production-orders"),
+                        shortcut(VaadinIcon.CUBES, "plan.aps.nav.materials", "aps/materials")));
+    }
+
+    private static DashboardShortcutsBar.Shortcut shortcut(VaadinIcon icon, String labelKey, String route) {
+        return new DashboardShortcutsBar.Shortcut(icon, I18n.t(labelKey), () -> UI.getCurrent().navigate(route));
     }
 
     @Override
     public String getPageTitle() {
-        return I18n.t("plan.aps.dashboard.title");
+        return I18n.t("plan.aps.start.title");
     }
 }

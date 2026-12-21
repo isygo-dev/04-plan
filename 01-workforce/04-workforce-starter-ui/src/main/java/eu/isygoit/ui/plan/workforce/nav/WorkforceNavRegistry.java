@@ -15,6 +15,13 @@ public final class WorkforceNavRegistry implements INavRegistry {
                     VaadinIcon.CALENDAR_CLOCK, "workforce", WorkforceSection.PLANNING.labelKey, null),
             new NavTarget("plan.workforce.nav.scheduleArchives", "workforce/schedule-archives",
                     VaadinIcon.ARCHIVE, "workforce", WorkforceSection.PLANNING.labelKey, null),
+            // Not implemented yet: shown by WorkforcePlaceholderView until the matching step of the production plan
+            new NavTarget("plan.workforce.nav.events", "workforce/events",
+                    VaadinIcon.WARNING, "workforce", WorkforceSection.PLANNING.labelKey, null),
+            new NavTarget("plan.workforce.nav.production-dashboard", "workforce/production-dashboard",
+                    VaadinIcon.DASHBOARD, "workforce", WorkforceSection.PLANNING.labelKey, null),
+            new NavTarget("plan.workforce.nav.optimization-profiles", "workforce/optimization-profiles",
+                    VaadinIcon.SLIDERS, "workforce", WorkforceSection.PLANNING.labelKey, null),
 
             new NavTarget("plan.workforce.nav.employees", "workforce/employees",
                     VaadinIcon.USER, "workforce", WorkforceSection.PEOPLE.labelKey, null),
@@ -24,6 +31,14 @@ public final class WorkforceNavRegistry implements INavRegistry {
                     VaadinIcon.FILE_TEXT, "workforce", WorkforceSection.PEOPLE.labelKey, null),
             new NavTarget("plan.workforce.nav.availability", "workforce/availability",
                     VaadinIcon.CALENDAR_CLOCK, "workforce", WorkforceSection.PEOPLE.labelKey, null),
+
+            new NavTarget("plan.workforce.nav.machines", "workforce/machines",
+                    VaadinIcon.COG, "workforce", WorkforceSection.EQUIPMENT.labelKey, null),
+            new NavTarget("plan.workforce.nav.machine-shift-needs", "workforce/machine-shift-needs",
+                    VaadinIcon.CLOCK, "workforce", WorkforceSection.EQUIPMENT.labelKey, null),
+            // Not implemented yet: shown by WorkforcePlaceholderView until the matching step of the production plan
+            new NavTarget("plan.workforce.nav.machine-unavailability", "workforce/machine-unavailability",
+                    VaadinIcon.TOOLS, "workforce", WorkforceSection.EQUIPMENT.labelKey, null),
 
             new NavTarget("plan.workforce.nav.sites", "workforce/sites",
                     VaadinIcon.MAP_MARKER, "workforce", WorkforceSection.SETUP.labelKey, null),
@@ -37,10 +52,6 @@ public final class WorkforceNavRegistry implements INavRegistry {
                     VaadinIcon.CLOCK, "workforce", WorkforceSection.SETUP.labelKey, null),
             new NavTarget("plan.workforce.nav.coverage-needs", "workforce/coverage-needs",
                     VaadinIcon.GROUP, "workforce", WorkforceSection.SETUP.labelKey, null),
-            new NavTarget("plan.workforce.nav.machines", "workforce/machines",
-                    VaadinIcon.COG, "workforce", WorkforceSection.SETUP.labelKey, null),
-            new NavTarget("plan.workforce.nav.machine-shift-needs", "workforce/machine-shift-needs",
-                    VaadinIcon.CLOCK, "workforce", WorkforceSection.SETUP.labelKey, null),
             new NavTarget("plan.workforce.nav.rule-sets", "workforce/rule-sets",
                     VaadinIcon.CLIPBOARD_CHECK, "workforce", WorkforceSection.SETUP.labelKey, null)
     );
