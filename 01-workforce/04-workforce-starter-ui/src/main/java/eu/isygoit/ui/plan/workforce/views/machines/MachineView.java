@@ -10,12 +10,14 @@ import eu.isygoit.dto.common.PaginatedResponseDto;
 import eu.isygoit.dto.data.MachineDto;
 import eu.isygoit.dto.data.SiteDto;
 import eu.isygoit.i18n.I18n;
+import eu.isygoit.ui.plan.workforce.views.common.dialog.WorkforceEntityDetailsDialog;
 import eu.isygoit.plan.feign.workforce.MachineFeignService;
 import eu.isygoit.plan.feign.workforce.SiteFeignService;
 import eu.isygoit.ui.common.view.AbstractPaginatedView;
 import eu.isygoit.ui.plan.workforce.layout.WorkforceMainLayout;
 import eu.isygoit.ui.plan.workforce.views.common.WorkforceCriteriaSupport;
 import eu.isygoit.ui.plan.workforce.views.common.WorkforceGridColumns;
+import eu.isygoit.ui.plan.workforce.views.machines.dialog.MachineFormDialog;
 import jakarta.annotation.security.PermitAll;
 import org.springframework.beans.factory.annotation.Autowired;
 
@@ -70,8 +72,11 @@ public class MachineView extends AbstractPaginatedView<MachineDto> {
         grid.addColumn(value -> value.getSite() == null ? "" : value.getSite().getName())
                 .setHeader(I18n.t("machine.field.site")).setAutoWidth(true);
         WorkforceGridColumns.activeColumn(grid, I18n.t("machine.field.active"), MachineDto::getActive);
-        WorkforceGridColumns.actionsColumn(grid, List.of(WorkforceGridColumns.RowAction.of(
-                VaadinIcon.EDIT, I18n.t("machine.action.edit"), this::openUpdateDialog)));
+        WorkforceGridColumns.actionsColumn(grid, List.of(
+                WorkforceGridColumns.RowAction.<MachineDto>of(VaadinIcon.EYE,
+                        I18n.t("common.action.view"), this::openDetailsDialog),
+                WorkforceGridColumns.RowAction.<MachineDto>of(
+                        VaadinIcon.EDIT, I18n.t("machine.action.edit"), this::openUpdateDialog)));
         return true;
     }
 
@@ -94,6 +99,17 @@ public class MachineView extends AbstractPaginatedView<MachineDto> {
 
     public void openUpdateDialog(MachineDto value) {
         new MachineFormDialog(this, service, sites, value, this::refresh).open();
+    }
+
+    public void openDetailsDialog(MachineDto value) {
+        WorkforceEntityDetailsDialog.open(value.getName(), value,
+                WorkforceEntityDetailsDialog.field("machine.field.code", VaadinIcon.CODE, value.getCode()),
+                WorkforceEntityDetailsDialog.field("machine.field.name", VaadinIcon.COG, value.getName()),
+                WorkforceEntityDetailsDialog.field("machine.field.category", VaadinIcon.TAGS, value.getCategory()),
+                WorkforceEntityDetailsDialog.field("machine.field.site", VaadinIcon.MAP_MARKER,
+                        value.getSite() == null ? null : value.getSite().getName()),
+                WorkforceEntityDetailsDialog.field("machine.field.capacity", VaadinIcon.COG, value.getCapacity()),
+                WorkforceEntityDetailsDialog.active("machine.field.active", VaadinIcon.CHECK, value.getActive()));
     }
 
     @Override protected String getTitleKey() { return "machine.view.title"; }

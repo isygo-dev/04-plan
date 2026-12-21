@@ -12,12 +12,14 @@ import com.vaadin.flow.spring.annotation.SpringComponent;
 import eu.isygoit.dto.common.PaginatedResponseDto;
 import eu.isygoit.dto.data.RuleSetDto;
 import eu.isygoit.i18n.I18n;
+import eu.isygoit.ui.plan.workforce.views.common.dialog.WorkforceEntityDetailsDialog;
 import eu.isygoit.plan.feign.workforce.RuleSetFeignService;
 import eu.isygoit.ui.common.notification.AppNotifications;
 import eu.isygoit.ui.common.view.AbstractPaginatedView;
 import eu.isygoit.ui.plan.workforce.layout.WorkforceMainLayout;
 import eu.isygoit.ui.plan.workforce.views.common.WorkforceCriteriaSupport;
 import eu.isygoit.ui.plan.workforce.views.common.WorkforceGridColumns;
+import eu.isygoit.ui.plan.workforce.views.rules.dialog.RuleSetFormDialog;
 import jakarta.annotation.security.PermitAll;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -75,6 +77,7 @@ public class RuleSetView extends AbstractPaginatedView<RuleSetDto> {
                 .setHeader(I18n.t("ruleSet.field.rules")).setAutoWidth(true).setFlexGrow(0);
         WorkforceGridColumns.activeColumn(grid, I18n.t("ruleSet.field.active"), RuleSetDto::getActive);
         grid.addComponentColumn(ruleSet -> new HorizontalLayout(
+                action(VaadinIcon.EYE, "common.action.view", () -> openDetailsDialog(ruleSet)),
                 action(VaadinIcon.EDIT, "ruleSet.card.edit", () -> openUpdateDialog(ruleSet)),
                 toggleAction(ruleSet)))
                 .setHeader("").setAutoWidth(true).setFlexGrow(0);
@@ -141,6 +144,30 @@ public class RuleSetView extends AbstractPaginatedView<RuleSetDto> {
 
     public void openUpdateDialog(RuleSetDto value) {
         new RuleSetFormDialog(this, service, value, this::refresh).open();
+    }
+
+    public void openDetailsDialog(RuleSetDto value) {
+        WorkforceEntityDetailsDialog.open(value.getName(), value,
+                WorkforceEntityDetailsDialog.field("ruleSet.field.code", VaadinIcon.CODE, value.getCode()),
+                WorkforceEntityDetailsDialog.field("ruleSet.field.name", VaadinIcon.BOOK, value.getName()),
+                WorkforceEntityDetailsDialog.field("ruleSet.field.version", VaadinIcon.HASH, value.getVersion()),
+                WorkforceEntityDetailsDialog.bool("ruleSet.field.indicative", VaadinIcon.INFO_CIRCLE,
+                        value.getIndicative()),
+                WorkforceEntityDetailsDialog.bool("ruleSet.field.locked", VaadinIcon.LOCK, value.getLocked()),
+                WorkforceEntityDetailsDialog.field("ruleSet.rule.section", VaadinIcon.LIST,
+                        value.getRules() == null ? null : value.getRules().stream()
+                                .map(rule -> I18n.t("ruleSet.rule.type."
+                                        + rule.getType().name().toLowerCase(Locale.ROOT)) + ": " + rule.getValue())
+                                .collect(java.util.stream.Collectors.joining(", "))),
+                WorkforceEntityDetailsDialog.enumerationLowerCase("schedule.options.breakLoadMode", VaadinIcon.CLOCK,
+                        value.getBreakLoadMode(), "schedule.options.breakLoadMode."),
+                WorkforceEntityDetailsDialog.enumerationLowerCase("schedule.options.breakCoveragePolicy", VaadinIcon.COG,
+                        value.getBreakCoveragePolicy(), "schedule.options.breakCoveragePolicy."),
+                WorkforceEntityDetailsDialog.field("schedule.options.breakStaggerWindow", VaadinIcon.CLOCK,
+                        value.getBreakStaggerWindowMinutes()),
+                WorkforceEntityDetailsDialog.field("schedule.options.breakMinPresent", VaadinIcon.USERS,
+                        value.getBreakMinPresentPercent()),
+                WorkforceEntityDetailsDialog.active("ruleSet.field.active", VaadinIcon.CHECK, value.getActive()));
     }
 
     @Override

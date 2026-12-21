@@ -14,6 +14,8 @@ import eu.isygoit.ui.common.view.AbstractPaginatedView;
 import eu.isygoit.ui.plan.workforce.layout.WorkforceMainLayout;
 import eu.isygoit.ui.plan.workforce.views.common.WorkforceCriteriaSupport;
 import eu.isygoit.ui.plan.workforce.views.common.WorkforceGridColumns;
+import eu.isygoit.ui.plan.workforce.views.common.dialog.WorkforceEntityDetailsDialog;
+import eu.isygoit.ui.plan.workforce.views.qualifications.dialog.QualificationFormDialog;
 import jakarta.annotation.security.PermitAll;
 import org.springframework.beans.factory.annotation.Autowired;
 
@@ -72,6 +74,8 @@ public class QualificationView extends AbstractPaginatedView<QualificationDto> {
         WorkforceGridColumns.activeColumn(grid, I18n.t("qualification.field.active"),
                 QualificationDto::getActive);
         WorkforceGridColumns.actionsColumn(grid, List.of(
+                WorkforceGridColumns.RowAction.<QualificationDto>of(VaadinIcon.EYE,
+                        I18n.t("common.action.view"), this::openDetailsDialog),
                 WorkforceGridColumns.RowAction.<QualificationDto>of(VaadinIcon.EDIT,
                         I18n.t("qualification.card.edit"), this::openUpdateDialog)));
         return true;
@@ -97,6 +101,20 @@ public class QualificationView extends AbstractPaginatedView<QualificationDto> {
 
     public void openUpdateDialog(QualificationDto qualification) {
         new QualificationFormDialog(this, service, qualification, this::refresh).open();
+    }
+
+    public void openDetailsDialog(QualificationDto qualification) {
+        WorkforceEntityDetailsDialog.open(qualification.getName(), qualification,
+                WorkforceEntityDetailsDialog.field("qualification.field.code", VaadinIcon.CODE,
+                        qualification.getCode()),
+                WorkforceEntityDetailsDialog.field("qualification.field.name", VaadinIcon.CHECK,
+                        qualification.getName()),
+                WorkforceEntityDetailsDialog.bool("qualification.field.regulated", VaadinIcon.INFO_CIRCLE,
+                        qualification.getRegulated()),
+                WorkforceEntityDetailsDialog.field("qualification.field.validity.days", VaadinIcon.CALENDAR,
+                        qualification.getValidityDays()),
+                WorkforceEntityDetailsDialog.active("qualification.field.active", VaadinIcon.CHECK,
+                        qualification.getActive()));
     }
 
     @Override

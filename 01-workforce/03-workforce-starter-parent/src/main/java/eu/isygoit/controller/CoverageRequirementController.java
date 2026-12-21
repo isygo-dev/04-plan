@@ -2,7 +2,6 @@ package eu.isygoit.controller;
 
 import eu.isygoit.annotation.InjectMapperAndService;
 import eu.isygoit.api.CoverageRequirementServiceApi;
-import eu.isygoit.audit.TenantContext;
 import eu.isygoit.com.rest.controller.impl.tenancy.MappedCrudTenantController;
 import eu.isygoit.dto.data.CoverageRequirementDto;
 import eu.isygoit.dto.data.CoverageWeekDeriveDto;
@@ -10,6 +9,7 @@ import eu.isygoit.exception.handler.WorkforceExceptionHandler;
 import eu.isygoit.mapper.CoverageRequirementMapper;
 import eu.isygoit.model.CoverageRequirement;
 import eu.isygoit.service.impl.CoverageRequirementService;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
@@ -17,6 +17,7 @@ import org.springframework.web.bind.annotation.RestController;
 import java.util.List;
 
 @Validated
+@Slf4j
 @RestController
 @RequestMapping("/api/v1/private/coverage-requirement")
 @InjectMapperAndService(handler = WorkforceExceptionHandler.class, mapper = CoverageRequirementMapper.class,
@@ -45,7 +46,19 @@ public class CoverageRequirementController extends MappedCrudTenantController<Lo
 
     @Override
     public List<CoverageRequirementDto> deriveWeek(CoverageWeekDeriveDto request) {
-        return requirementService.deriveWeek(requestContextService().getCurrentContext().getSenderTenant(), request).stream()
-                .map(requirementMapper::entityToDto).toList();
+        String senderTenant = requestContextService().getCurrentContext().getSenderTenant();
+        log.debug("Deriving weekly coverage requirements from week={} for target={}..{} tenant={}",
+                request == null ? null : request.getSourceWeekStart(),
+                request == null ? null : request.getTargetStart(),
+                request == null ? null : request.getTargetEnd(), senderTenant);
+        try {
+            List<CoverageRequirementDto> result = requirementService.deriveWeek(senderTenant, request).stream()
+                    .map(requirementMapper::entityToDto).toList();
+            log.info("Successfully derived {} weekly coverage requirements tenant={}", result.size(), senderTenant);
+            return result;
+        } catch (RuntimeException e) {
+            log.error("Failed to derive weekly coverage requirements tenant={}", senderTenant, e);
+            throw e;
+        }
     }
 }

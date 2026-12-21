@@ -2,7 +2,6 @@ package eu.isygoit.service.impl;
 
 import eu.isygoit.annotation.InjectCodeGen;
 import eu.isygoit.annotation.InjectRepository;
-import eu.isygoit.audit.TenantContext;
 import eu.isygoit.com.rest.service.tenancy.CodeAssignableTenantService;
 import eu.isygoit.constants.TenantConstants;
 import eu.isygoit.dto.data.*;
@@ -13,6 +12,7 @@ import eu.isygoit.dto.request.SolverOptions;
 import eu.isygoit.dto.request.Task;
 import eu.isygoit.dto.data.PlanJobStatusDto;
 import eu.isygoit.dto.data.PlanScenarioCreateRequest;
+import eu.isygoit.dto.response.CapabilitiesDto;
 import eu.isygoit.dto.response.SolveResult;
 import eu.isygoit.dto.response.ScenarioComparison;
 import eu.isygoit.dto.response.ValidationReportDto;
@@ -22,6 +22,8 @@ import eu.isygoit.exception.ObjectNotFoundException;
 import eu.isygoit.model.*;
 import eu.isygoit.model.schema.SchemaColumnConstantName;
 import eu.isygoit.remote.plan.PlanJobFeignService;
+import eu.isygoit.remote.aps.ApsProductionModel;
+import eu.isygoit.remote.aps.ApsUnavailableException;
 import eu.isygoit.repository.*;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
@@ -48,6 +50,8 @@ public class ScheduleService extends CodeAssignableTenantService<Long, Schedule,
     private static final Pattern TASK_ID = Pattern.compile("^coverage-(\\d+)-(\\d{4}-\\d{2}-\\d{2})-(\\d+)$");
     private static final Pattern MACHINE_TASK_ID =
             Pattern.compile("^machine-(\\d+)-(\\d{4}-\\d{2}-\\d{2})-(\\d+)$");
+    private static final Set<String> PRODUCTION_OUTCOME_FINDING_CODES =
+            Set.of("ORDER_LATE", "TARGET_NOT_MET", "OVERPRODUCTION");
 
     private final ScheduleRepository schedules;
     private final ScheduleAssignmentRepository assignments;
@@ -67,10 +71,19 @@ public class ScheduleService extends CodeAssignableTenantService<Long, Schedule,
     private final PlanJobFeignService planJobs;
     private final PlanningRequestBuilder requestBuilder;
     private final ScheduleVerifier verifier = new ScheduleVerifier();
+    private final ProductionPreflight productionPreflight = new ProductionPreflight();
     private final int maximumWeeks;
     /** Optional so that the service still works (without production) where the APS client is not wired. */
     private ProductionModelClient productionClient;
+    private OptimizationProfileService optimizationProfiles;
     private ScheduleLineRunRepository lineRuns;
+    private ScheduleOrderAllocationRepository orderAllocations;
+    private ScheduleProductionLineSnapshotRepository scheduleProductionLineSnapshotRepository;
+    private ScheduleProductionActualSnapshotRepository scheduleProductionActualSnapshotRepository;
+    private ProductionEventRepository productionEvents;
+    private MachineRepository machines;
+    private ShiftTemplateRepository shiftTemplates;
+    private SkillRepository skills;
 
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     void setLineRuns(ScheduleLineRunRepository lineRuns) {
@@ -78,8 +91,49 @@ public class ScheduleService extends CodeAssignableTenantService<Long, Schedule,
     }
 
     @org.springframework.beans.factory.annotation.Autowired(required = false)
+    void setOrderAllocations(ScheduleOrderAllocationRepository orderAllocations) {
+        this.orderAllocations = orderAllocations;
+    }
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    void setScheduleProductionLineSnapshotRepository(ScheduleProductionLineSnapshotRepository scheduleProductionLineSnapshotRepository) {
+        this.scheduleProductionLineSnapshotRepository = scheduleProductionLineSnapshotRepository;
+    }
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    void setScheduleProductionActualSnapshotRepository(
+            ScheduleProductionActualSnapshotRepository scheduleProductionActualSnapshotRepository) {
+        this.scheduleProductionActualSnapshotRepository = scheduleProductionActualSnapshotRepository;
+    }
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    void setProductionEvents(ProductionEventRepository productionEvents) {
+        this.productionEvents = productionEvents;
+    }
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
     void setProductionClient(ProductionModelClient productionClient) {
         this.productionClient = productionClient;
+    }
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    void setOptimizationProfiles(OptimizationProfileService optimizationProfiles) {
+        this.optimizationProfiles = optimizationProfiles;
+    }
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    void setMachineRepository(MachineRepository machines) {
+        this.machines = machines;
+    }
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    void setShiftTemplateRepository(ShiftTemplateRepository shiftTemplates) {
+        this.shiftTemplates = shiftTemplates;
+    }
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    void setSkillRepository(SkillRepository skills) {
+        this.skills = skills;
     }
 
     public ScheduleService(ScheduleRepository schedules, ScheduleAssignmentRepository assignments,
@@ -149,10 +203,15 @@ public class ScheduleService extends CodeAssignableTenantService<Long, Schedule,
         RuleSet ruleSet = ruleSets.findByTenantIgnoreCaseAndId(tenant, request.ruleSetId())
                 .filter(value -> Boolean.TRUE.equals(value.getActive()))
                 .orElseThrow(() -> new BadRequestException("The selected rule set is unavailable for this tenant."));
+        OptimizationProfile optimizationProfile = optimizationProfiles == null ? null
+                : request.optimizationProfileId() == null
+                ? optimizationProfiles.defaultProfile(tenant)
+                : optimizationProfiles.profile(tenant, request.optimizationProfileId());
         if (!schedules.findActiveOverlapping(tenant, site.getId(), start, end).isEmpty()) {
             throw new BadRequestException("An active schedule already overlaps this site and period.");
         }
         Schedule schedule = Schedule.builder().site(site).ruleSet(ruleSet).startDate(start).endDate(end)
+                .optimizationProfile(optimizationProfile)
                 .status(ScheduleStatus.DRAFT).engine(SolverOptions.ENGINE_CP_SAT)
                 .maxTimeSeconds(SolverOptions.DEFAULT_MAX_TIME_SECONDS).seed(SolverOptions.DEFAULT_SEED)
                 .includeProduction(Boolean.TRUE.equals(request.includeProduction()))
@@ -195,6 +254,12 @@ public class ScheduleService extends CodeAssignableTenantService<Long, Schedule,
         schedule.setMaxTimeSeconds(maxTime);
         schedule.setSeed(seed);
         schedule.setAllowUncoveredNeeds(Boolean.TRUE.equals(options.allowUncoveredNeeds()));
+        if (options.optimizationProfileId() != null) {
+            if (optimizationProfiles == null) {
+                throw new IllegalStateException("Optimization-profile service is not configured.");
+            }
+            schedule.setOptimizationProfile(optimizationProfiles.profile(tenant, options.optimizationProfileId()));
+        }
         if (options.breakStaggerWindowMinutes() != null
                 && (options.breakStaggerWindowMinutes() < 0 || options.breakStaggerWindowMinutes() > 180)) {
             throw new BadRequestException("The break stagger window must be between 0 and 180 minutes.");
@@ -336,6 +401,15 @@ public class ScheduleService extends CodeAssignableTenantService<Long, Schedule,
         assignments.deleteByTenantIgnoreCaseAndScheduleId(tenant, schedule.getId());
         if (lineRuns != null) {
             lineRuns.deleteByTenantIgnoreCaseAndScheduleId(tenant, schedule.getId());
+        }
+        if (orderAllocations != null) {
+            orderAllocations.deleteByTenantIgnoreCaseAndScheduleId(tenant, schedule.getId());
+        }
+        if (scheduleProductionLineSnapshotRepository != null) {
+            scheduleProductionLineSnapshotRepository.deleteByTenantIgnoreCaseAndScheduleId(tenant, schedule.getId());
+        }
+        if (scheduleProductionActualSnapshotRepository != null) {
+            scheduleProductionActualSnapshotRepository.deleteByTenantIgnoreCaseAndScheduleId(tenant, schedule.getId());
         }
         findings.deleteByTenantIgnoreCaseAndScheduleId(tenant, schedule.getId());
         schedule.setPlanJobId(null);
@@ -532,7 +606,26 @@ public class ScheduleService extends CodeAssignableTenantService<Long, Schedule,
                     .workDate(workDate).startAt(assignment.start()).endAt(assignment.end())
                     .sourceJobId(jobId).sourceTaskId(assignment.taskId()).locked(false).build());
         }
+        ApsProductionModel productionModel = null;
+        if (Boolean.TRUE.equals(schedule.getIncludeProduction())) {
+            if (lineRuns == null || orderAllocations == null || scheduleProductionLineSnapshotRepository == null) {
+                throw importDivergence(schedule, jobId,
+                        "Production run, line snapshot and order allocation persistence is not configured.");
+            }
+            productionModel = requireProductionSnapshot(schedule);
+            if (schedule.getProductionDataVersion() == null || productionModel.getDataVersion() == null
+                    || !Objects.equals(schedule.getProductionDataVersion(), productionModel.getDataVersion())) {
+                throw importDivergence(schedule, jobId,
+                        "The APS production data changed after this schedule was generated.");
+            }
+        } else if (!productionAssignments.isEmpty()) {
+            throw importDivergence(schedule, jobId,
+                    "Plan Core returned production tasks for a schedule that excludes production.");
+        }
         List<ScheduleLineRun> importedRuns = new ArrayList<>();
+        List<ScheduleOrderAllocation> importedAllocations = new ArrayList<>();
+        List<ScheduleProductionLineSnapshot> importedLineSnapshots = new ArrayList<>();
+        List<ScheduleProductionActualSnapshot> importedActualSnapshots = new ArrayList<>();
         if (!productionAssignments.isEmpty()) {
             Map<Long, ShiftTemplate> shiftsById = new HashMap<>();
             machineRequirements.stream().filter(value -> value.getShiftTemplate() != null
@@ -543,7 +636,7 @@ public class ScheduleService extends CodeAssignableTenantService<Long, Schedule,
             try {
                 production = ProductionResultImporter.importAll(tenant, schedule, jobId, productionAssignments,
                         submittedTasks, submittedResources, submittedMachines, tenantTeams, shiftsById,
-                        fixedByTask.keySet());
+                        fixedByTask.keySet(), productionModel);
             } catch (IllegalArgumentException exception) {
                 throw importDivergence(schedule, jobId, exception.getMessage());
             }
@@ -574,13 +667,32 @@ public class ScheduleService extends CodeAssignableTenantService<Long, Schedule,
                         .sourceJobId(jobId).sourceTaskId(draft.taskId()).locked(false).build());
             }
         }
+        if (productionModel != null) {
+            try {
+                importedLineSnapshots.addAll(snapshotProductionLines(tenant, schedule, productionModel));
+                importedActualSnapshots.addAll(snapshotProductionActuals(tenant, schedule, productionModel));
+                importedAllocations.addAll(ProductionOrderAllocator.allocate(
+                        tenant, schedule, productionModel, importedRuns));
+            } catch (IllegalArgumentException exception) {
+                throw importDivergence(schedule, jobId, exception.getMessage());
+            }
+        }
+        ProductionOutcomeCalculator.Outcome productionOutcome = null;
+        if (productionModel != null) {
+            try {
+                productionOutcome = ProductionOutcomeCalculator.calculate(
+                        schedule, importedLineSnapshots, importedRuns, importedAllocations, importedActualSnapshots);
+            } catch (IllegalStateException exception) {
+                throw importDivergence(schedule, jobId, exception.getMessage());
+            }
+        }
         if (fixedByTask.keySet().stream().anyMatch(taskId -> !importedTaskIds.contains(taskId))) {
             throw importDivergence(schedule, jobId, "Plan Core omitted a locked or out-of-window assignment.");
         }
         List<ScheduleAssignment> assignmentsToVerify = new ArrayList<>(fixedByTask.values());
         assignmentsToVerify.addAll(toImport);
         List<ScheduleVerifier.Violation> violations = withoutBreakGaps(blockingViolations(schedule,
-                verifyAssignments(tenant, schedule, assignmentsToVerify)));
+                verifyAssignments(tenant, schedule, assignmentsToVerify, importedRuns)));
         if (!violations.isEmpty()) {
             log.error("Independent Workforce verification rejected schedule {} and job {} with violations {}",
                     schedule.getId(), jobId, violations.stream().map(ScheduleVerifier.Violation::code).distinct().toList());
@@ -593,6 +705,24 @@ public class ScheduleService extends CodeAssignableTenantService<Long, Schedule,
             lineRuns.deleteByTenantIgnoreCaseAndScheduleId(tenant, schedule.getId());
             lineRuns.flush();
             lineRuns.saveAll(importedRuns);
+        }
+        if (orderAllocations != null && Boolean.TRUE.equals(schedule.getIncludeProduction())) {
+            orderAllocations.deleteByTenantIgnoreCaseAndScheduleId(tenant, schedule.getId());
+            orderAllocations.flush();
+            orderAllocations.saveAll(importedAllocations);
+        }
+        if (scheduleProductionLineSnapshotRepository != null && Boolean.TRUE.equals(schedule.getIncludeProduction())) {
+            scheduleProductionLineSnapshotRepository.deleteByTenantIgnoreCaseAndScheduleId(tenant, schedule.getId());
+            scheduleProductionLineSnapshotRepository.flush();
+            scheduleProductionLineSnapshotRepository.saveAll(importedLineSnapshots);
+        }
+        if (scheduleProductionActualSnapshotRepository != null && Boolean.TRUE.equals(schedule.getIncludeProduction())) {
+            scheduleProductionActualSnapshotRepository.deleteByTenantIgnoreCaseAndScheduleId(tenant, schedule.getId());
+            scheduleProductionActualSnapshotRepository.flush();
+            scheduleProductionActualSnapshotRepository.saveAll(importedActualSnapshots);
+        }
+        if (productionOutcome != null) {
+            replaceProductionOutcomeFindings(tenant, schedule, productionOutcome.findings());
         }
         if (schedule.getBreakCoveragePolicy() == BreakCoveragePolicy.STAGGER) {
             staggerBreaks(schedule, assignmentsToVerify);
@@ -641,12 +771,19 @@ public class ScheduleService extends CodeAssignableTenantService<Long, Schedule,
             violations = verifyAssignments(tenant, schedule, currentAssignments);
         }
         findings.deleteByTenantIgnoreCaseAndScheduleId(tenant, schedule.getId());
-        List<ScheduleFinding> validationFindings = violations.stream()
+        List<ScheduleFinding> validationFindings = new ArrayList<>(violations.stream()
                 .map(violation -> finding(tenant, schedule, violation.code(),
                         blockingViolations(schedule, List.of(violation)).isEmpty()
                                 ? ScheduleFindingSeverity.WARNING : ScheduleFindingSeverity.BLOCKING, violation.message(),
                         violation.objectType(), violation.objectId()))
-                .toList();
+                .toList());
+        if (Boolean.TRUE.equals(schedule.getIncludeProduction())) {
+            ProductionOutcomeCalculator.Outcome productionOutcome = calculateProductionOutcome(tenant, schedule);
+            validationFindings.addAll(productionOutcome.findings().stream()
+                    .map(value -> finding(tenant, schedule, value.code(), value.severity(), value.message(),
+                            value.objectType(), value.objectId()))
+                    .toList());
+        }
         List<ScheduleFinding> saved = findings.saveAll(validationFindings);
         schedule.setStatus(saved.stream().noneMatch(value -> value.getSeverity() == ScheduleFindingSeverity.BLOCKING)
                 ? ScheduleStatus.VALIDATED : ScheduleStatus.GENERATED);
@@ -668,7 +805,20 @@ public class ScheduleService extends CodeAssignableTenantService<Long, Schedule,
         }
         List<ScheduleAssignment> currentAssignments =
                 assignments.findByTenantIgnoreCaseAndScheduleId(tenant, schedule.getId());
+        java.time.Instant reoptimizationAt = java.time.Instant.now();
+        Set<String> actualShiftKeys = new HashSet<>();
+        if (Boolean.TRUE.equals(schedule.getIncludeProduction())) {
+            ApsProductionModel productionModel = requireProductionSnapshot(schedule);
+            if (productionModel.getActuals() != null) {
+                productionModel.getActuals().stream()
+                        .filter(actual -> actual.getWorkDate() != null && actual.getShiftTemplateId() != null)
+                        .forEach(actual -> actualShiftKeys.add(actualShiftKey(
+                                actual.getWorkDate(), actual.getShiftTemplateId())));
+            }
+        }
         Map<ScheduleAssignment, Boolean> originalLocks = new IdentityHashMap<>();
+        Set<ScheduleAssignment> keepLocked = Collections.newSetFromMap(new IdentityHashMap<>());
+        boolean submitted = false;
         try {
             currentAssignments.forEach(assignment -> {
                 boolean originallyLocked = Boolean.TRUE.equals(assignment.getLocked());
@@ -677,7 +827,15 @@ public class ScheduleService extends CodeAssignableTenantService<Long, Schedule,
                         && !assignment.getWorkDate().isAfter(request.endDate());
                 boolean selectedEmployee = request.employeeId() == null
                         || Objects.equals(request.employeeId(), assignment.getEmployee().getId());
-                if (!originallyLocked && (!insideWindow || !selectedEmployee)) {
+                boolean shiftStarted = assignment.getStartAt() != null
+                        && !assignment.getStartAt().isAfter(reoptimizationAt);
+                boolean shiftHasActuals = assignment.getShiftTemplate() != null
+                        && actualShiftKeys.contains(actualShiftKey(assignment.getWorkDate(),
+                        assignment.getShiftTemplate().getId()));
+                if (shiftStarted || shiftHasActuals) {
+                    keepLocked.add(assignment);
+                }
+                if (!originallyLocked && (!insideWindow || !selectedEmployee || shiftStarted || shiftHasActuals)) {
                     assignment.setLocked(true);
                 }
             });
@@ -712,8 +870,15 @@ public class ScheduleService extends CodeAssignableTenantService<Long, Schedule,
             schedule.setReoptimizationStartDate(request.startDate());
             schedule.setReoptimizationEndDate(request.endDate());
             schedule.setReoptimizationEmployeeId(request.employeeId());
+            submitted = true;
         } finally {
-            originalLocks.forEach(ScheduleAssignment::setLocked);
+            for (Map.Entry<ScheduleAssignment, Boolean> entry : originalLocks.entrySet()) {
+                entry.getKey().setLocked(Boolean.TRUE.equals(entry.getValue())
+                        || submitted && keepLocked.contains(entry.getKey()));
+            }
+        }
+        if (submitted) {
+            assignments.saveAll(currentAssignments);
         }
         return toDto(schedules.save(schedule), tenant);
     }
@@ -856,10 +1021,15 @@ public class ScheduleService extends CodeAssignableTenantService<Long, Schedule,
         double coverage = requiredSlots == 0 ? 0 : Math.min(100, filledSlots * 100.0 / requiredSlots);
         double machineCoverage = requiredMachineSlots == 0 ? 0
                 : Math.min(100, filledMachineSlots * 100.0 / requiredMachineSlots);
+        ProductionOutcomeCalculator.Outcome productionOutcome = Boolean.TRUE.equals(schedule.getIncludeProduction())
+                ? calculateProductionOutcome(tenant, schedule)
+                : new ProductionOutcomeCalculator.Outcome(0, 0, 0, List.of(), List.of(), List.of());
         return new ScheduleMetricsDto(requiredSlots, filledSlots, coverage, currentAssignments.size(),
                 employeeHours.size(), paidMinutes / 60.0, overtimeHours, estimatedCost, nightShifts,
                 weekendShifts, Math.sqrt(variance), blockingFindings, requiredMachineSlots,
-                filledMachineSlots, machineCoverage);
+                filledMachineSlots, machineCoverage, productionOutcome.totalPlanned(),
+                productionOutcome.totalTarget(), productionOutcome.totalOverproduction(),
+                productionOutcome.lines(), productionOutcome.orders());
     }
 
     @Transactional(readOnly = true)
@@ -1055,6 +1225,249 @@ public class ScheduleService extends CodeAssignableTenantService<Long, Schedule,
             throw new IllegalStateException("Plan Core returned no scenario comparison.");
         }
         return response.getBody();
+    }
+
+    public ScheduleDto applyScenario(String tenant, Long scheduleId, Long scenarioJobId) {
+        Schedule schedule = requireScheduleForUpdate(tenant, scheduleId);
+        if (schedule.getStatus() != ScheduleStatus.GENERATED
+                && schedule.getStatus() != ScheduleStatus.VALIDATED) {
+            throw new BadRequestException("Reopen a published schedule before applying a scenario.");
+        }
+        if (scenarioJobId == null || Objects.equals(scenarioJobId, schedule.getPlanJobId())
+                || schedule.getScenarioJobIds() == null
+                || !schedule.getScenarioJobIds().contains(scenarioJobId)) {
+            throw new BadRequestException("Select a scenario job belonging to this schedule.");
+        }
+        Long previousJobId = schedule.getPlanJobId();
+        if (previousJobId != null) {
+            schedule.getScenarioJobIds().add(previousJobId);
+        }
+        schedule.setPlanJobId(scenarioJobId);
+        return importResult(tenant, scheduleId);
+    }
+
+    public ScheduleScenarioComparisonDto compareScenariosDetailed(
+            String tenant, Long scheduleId, Long leftJobId, Long rightJobId) {
+        Schedule schedule = requireSchedule(tenant, scheduleId);
+        ScenarioComparison assignmentComparison =
+                compareScenarios(tenant, scheduleId, leftJobId, rightJobId);
+        return new ScheduleScenarioComparisonDto(assignmentComparison,
+                scenarioMetrics(tenant, schedule, leftJobId),
+                scenarioMetrics(tenant, schedule, rightJobId));
+    }
+
+    private ScheduleScenarioComparisonDto.ScenarioMetrics scenarioMetrics(
+            String tenant, Schedule schedule, Long jobId) {
+        PlanJobStatusDto status = planJobs.getStatus(jobId).getBody();
+        if (status == null || !status.resultAvailable()) {
+            throw new BadRequestException("A scenario must have a completed result before it can be compared.");
+        }
+        SolveResult result = planJobs.getResult(jobId).getBody();
+        if (result == null || result.solution() == null
+                || !(result.status() == IEnumSolverStatus.Types.OPTIMAL
+                || result.status() == IEnumSolverStatus.Types.FEASIBLE
+                || result.status() == IEnumSolverStatus.Types.STOPPED_FEASIBLE)) {
+            throw new BadRequestException("Only a feasible scenario result can be compared.");
+        }
+        PlanningRequest request = planJobs.getRequest(jobId).getBody();
+        if (request == null) {
+            throw new IllegalStateException("Plan Core returned no stored scenario request.");
+        }
+        ProductionOutcomeCalculator.Outcome production = scenarioProductionOutcome(
+                tenant, schedule, jobId, request, result);
+        long achievedObjectives = production.lines().stream()
+                .filter(value -> value.targetQuantity() != null && value.targetQuantity() > 0)
+                .filter(value -> value.plannedQuantity() != null
+                        && value.plannedQuantity() >= value.targetQuantity())
+                .count();
+        long totalObjectives = production.lines().stream()
+                .filter(value -> value.targetQuantity() != null && value.targetQuantity() > 0)
+                .count();
+        long lateOrders = production.orders().stream()
+                .filter(ScheduleProductionOrderMetricDto::late).count();
+        long cumulativeLateDays = production.orders().stream()
+                .map(ScheduleProductionOrderMetricDto::lateDays)
+                .filter(Objects::nonNull).mapToLong(Long::longValue).sum();
+        int changes = scenarioAssignmentChanges(schedule, jobId);
+        return new ScheduleScenarioComparisonDto.ScenarioMetrics(jobId,
+                estimatedScenarioCost(tenant, schedule, request, result), lateOrders,
+                cumulativeLateDays, achievedObjectives, totalObjectives, changes);
+    }
+
+    private ProductionOutcomeCalculator.Outcome scenarioProductionOutcome(
+            String tenant, Schedule schedule, Long jobId, PlanningRequest request, SolveResult result) {
+        if (!Boolean.TRUE.equals(schedule.getIncludeProduction())) {
+            return new ProductionOutcomeCalculator.Outcome(0, 0, 0, List.of(), List.of(), List.of());
+        }
+        ApsProductionModel productionModel = requireProductionSnapshot(schedule);
+        if (schedule.getProductionDataVersion() == null || productionModel.getDataVersion() == null
+                || !Objects.equals(schedule.getProductionDataVersion(), productionModel.getDataVersion())) {
+            throw new BadRequestException(
+                    "APS production data changed after the schedule was generated; refresh it before comparing.");
+        }
+        Map<String, Task> submittedTasks = new HashMap<>();
+        request.tasks().forEach(task -> submittedTasks.put(task.id(), task));
+        Map<String, Employee> submittedResources = new HashMap<>();
+        employees.findByTenantIgnoreCase(tenant).stream()
+                .filter(value -> value.getId() != null && value.getSite() != null
+                        && Objects.equals(value.getSite().getId(), schedule.getSite().getId()))
+                .forEach(value -> submittedResources.put(
+                        PlanningRequestBuilder.resourceId(schedule.getId(), value.getId()), value));
+        List<MachineShiftRequirement> machineNeeds = machineShiftRequirements.findByTenantIgnoreCase(tenant);
+        Map<String, Machine> submittedMachines = new HashMap<>();
+        Map<Long, ShiftTemplate> shiftsById = new HashMap<>();
+        machineNeeds.stream().filter(value -> value.getMachine() != null && value.getMachine().getId() != null)
+                .forEach(value -> submittedMachines.put(PlanningRequestBuilder.machineResourceId(
+                        schedule.getId(), value.getMachine().getId()), value.getMachine()));
+        machineNeeds.stream().filter(value -> value.getShiftTemplate() != null
+                        && value.getShiftTemplate().getId() != null)
+                .forEach(value -> shiftsById.putIfAbsent(value.getShiftTemplate().getId(), value.getShiftTemplate()));
+        if (shiftTemplates != null) {
+            shiftTemplates.findByTenantIgnoreCase(tenant).stream()
+                    .filter(value -> value.getId() != null)
+                    .forEach(value -> shiftsById.putIfAbsent(value.getId(), value));
+        }
+        Set<String> fixedTaskIds = assignments.findByTenantIgnoreCaseAndScheduleId(tenant, schedule.getId()).stream()
+                .filter(value -> Boolean.TRUE.equals(value.getLocked()) || fixedOutsideReoptimization(schedule, value))
+                .map(ScheduleAssignment::getSourceTaskId).collect(Collectors.toSet());
+        List<eu.isygoit.dto.response.Assignment> productionAssignments =
+                result.solution().assignments().stream()
+                        .filter(value -> ProductionTaskIds.isProduction(value.taskId())).toList();
+        Set<String> selectedTaskIds = result.solution().assignments().stream()
+                .map(eu.isygoit.dto.response.Assignment::taskId).collect(Collectors.toSet());
+        if (fixedTaskIds.stream().anyMatch(value -> !selectedTaskIds.contains(value))) {
+            throw new BadRequestException("The scenario omitted a locked or out-of-window assignment.");
+        }
+        ProductionResultImporter.Imported imported;
+        try {
+            imported = ProductionResultImporter.importAll(tenant, schedule, jobId, productionAssignments,
+                    submittedTasks, submittedResources, submittedMachines, teams.findByTenantIgnoreCase(tenant),
+                    shiftsById, fixedTaskIds, productionModel);
+        } catch (IllegalArgumentException exception) {
+            throw importDivergence(schedule, jobId, exception.getMessage());
+        }
+        try {
+            List<ScheduleProductionLineSnapshot> lines = snapshotProductionLines(tenant, schedule, productionModel);
+            List<ScheduleProductionActualSnapshot> actuals = snapshotProductionActuals(
+                    tenant, schedule, productionModel);
+            List<ScheduleOrderAllocation> allocations = ProductionOrderAllocator.allocate(
+                    tenant, schedule, productionModel, imported.runs());
+            return ProductionOutcomeCalculator.calculate(schedule, lines, imported.runs(), allocations, actuals);
+        } catch (IllegalArgumentException | IllegalStateException exception) {
+            throw importDivergence(schedule, jobId, exception.getMessage());
+        }
+    }
+
+    private double estimatedScenarioCost(String tenant, Schedule schedule, PlanningRequest request,
+                                         SolveResult result) {
+        Map<String, Employee> employeesByResource = new HashMap<>();
+        employees.findByTenantIgnoreCase(tenant).stream()
+                .filter(value -> value.getId() != null && value.getSite() != null
+                        && Objects.equals(value.getSite().getId(), schedule.getSite().getId()))
+                .forEach(value -> employeesByResource.put(
+                        PlanningRequestBuilder.resourceId(schedule.getId(), value.getId()), value));
+        Map<String, Task> tasksById = new HashMap<>();
+        request.tasks().forEach(task -> tasksById.put(task.id(), task));
+        List<EmployeeContract> tenantContracts = contracts.findByTenantIgnoreCase(tenant);
+        Map<Long, ShiftTemplate> shiftsById = new HashMap<>();
+        if (shiftTemplates != null) {
+            shiftTemplates.findByTenantIgnoreCase(tenant).stream()
+                    .filter(value -> value.getId() != null)
+                    .forEach(value -> shiftsById.put(value.getId(), value));
+        }
+        Map<Long, CoverageRequirement> coverageById = new HashMap<>();
+        coverageRequirements.findByTenantIgnoreCase(tenant).stream()
+                .filter(value -> value.getId() != null)
+                .forEach(value -> coverageById.put(value.getId(), value));
+        Map<Long, MachineShiftRequirement> machineNeedsById = new HashMap<>();
+        machineShiftRequirements.findByTenantIgnoreCase(tenant).stream()
+                .filter(value -> value.getId() != null)
+                .forEach(value -> machineNeedsById.put(value.getId(), value));
+        shiftsById.putAll(machineNeedsById.values().stream()
+                .filter(value -> value.getShiftTemplate() != null && value.getShiftTemplate().getId() != null)
+                .collect(Collectors.toMap(value -> value.getShiftTemplate().getId(),
+                        MachineShiftRequirement::getShiftTemplate, (left, right) -> left)));
+        ZoneId zone = ZoneId.of(schedule.getSite().getTimezone());
+        double totalCost = 0;
+        for (var assignment : result.solution().assignments()) {
+            String employeeResourceId = assignment.resources().stream()
+                    .filter(value -> "employee".equals(value.role()))
+                    .map(eu.isygoit.dto.response.ResourceAssignment::resourceId)
+                    .findFirst().orElseThrow(() ->
+                            new BadRequestException("A scenario assignment has no employee resource."));
+            Employee employee = employeesByResource.get(employeeResourceId);
+            if (employee == null) {
+                throw new BadRequestException("A scenario assignment references an unknown employee resource.");
+            }
+            LocalDate workDate = assignment.start().atZone(zone).toLocalDate();
+            EmployeeContract contract = tenantContracts.stream()
+                    .filter(value -> value.getEmployee() != null
+                            && Objects.equals(value.getEmployee().getId(), employee.getId())
+                            && Boolean.TRUE.equals(value.getActive())
+                            && (value.getStartDate() == null || !workDate.isBefore(value.getStartDate()))
+                            && (value.getEndDate() == null || !workDate.isAfter(value.getEndDate())))
+                    .findFirst().orElse(null);
+            if (contract == null || contract.getHourlyRate() == null) {
+                throw new BadRequestException(
+                        "A scenario employee is missing an active contract with an hourly rate.");
+            }
+            long minutes = Math.max(0, ChronoUnit.MINUTES.between(assignment.start(), assignment.end())
+                    - scenarioPauseMinutes(assignment.taskId(), tasksById, shiftsById,
+                    coverageById, machineNeedsById));
+            totalCost += contract.getHourlyRate().doubleValue() * minutes / 60.0;
+        }
+        return totalCost;
+    }
+
+    private int scenarioPauseMinutes(String taskId, Map<String, Task> tasksById,
+                                      Map<Long, ShiftTemplate> shiftsById,
+                                      Map<Long, CoverageRequirement> coverageById,
+                                      Map<Long, MachineShiftRequirement> machineNeedsById) {
+        Task task = tasksById.get(taskId);
+        Long shiftId = task == null ? null : numericId(task.attributes().get("shiftTemplateId"));
+        Matcher coverage = TASK_ID.matcher(taskId);
+        Matcher machine = MACHINE_TASK_ID.matcher(taskId);
+        if (shiftId == null && coverage.matches()) {
+            CoverageRequirement requirement = coverageById.get(Long.valueOf(coverage.group(1)));
+            shiftId = requirement == null || requirement.getShiftTemplate() == null
+                    ? null : requirement.getShiftTemplate().getId();
+        }
+        if (shiftId == null && machine.matches()) {
+            MachineShiftRequirement requirement = machineNeedsById.get(Long.valueOf(machine.group(1)));
+            shiftId = requirement == null || requirement.getShiftTemplate() == null
+                    ? null : requirement.getShiftTemplate().getId();
+        }
+        if (shiftId == null) {
+            return 0;
+        }
+        ShiftTemplate selectedShift = shiftsById.get(shiftId);
+        return selectedShift == null ? 0 : Objects.requireNonNullElse(selectedShift.getPauseMinutes(), 0);
+    }
+
+    private static Long numericId(Object value) {
+        if (value instanceof Number number) {
+            return number.longValue();
+        }
+        if (value == null) {
+            return null;
+        }
+        try {
+            return Long.valueOf(String.valueOf(value));
+        } catch (NumberFormatException exception) {
+            return null;
+        }
+    }
+
+    private int scenarioAssignmentChanges(Schedule schedule, Long jobId) {
+        if (Objects.equals(schedule.getPlanJobId(), jobId)) {
+            return 0;
+        }
+        ResponseEntity<ScenarioComparison> response = planJobs.compare(schedule.getPlanJobId(), jobId);
+        ScenarioComparison comparison = response == null ? null : response.getBody();
+        if (comparison == null) {
+            throw new IllegalStateException("Plan Core returned no scenario assignment comparison.");
+        }
+        return comparison.added().size() + comparison.removed().size() + comparison.moved().size();
     }
 
     public ScheduleExplanationDto explainJob(String tenant, Long scheduleId) {
@@ -1441,6 +1854,26 @@ public class ScheduleService extends CodeAssignableTenantService<Long, Schedule,
 
     private List<ScheduleVerifier.Violation> verifyAssignments(String tenant, Schedule schedule,
                                                                 List<ScheduleAssignment> currentAssignments) {
+        List<ScheduleLineRun> productionRuns = lineRuns == null ? List.of()
+                : lineRuns.findByTenantIgnoreCaseAndScheduleId(tenant, schedule.getId());
+        return verifyAssignments(tenant, schedule, currentAssignments, productionRuns);
+    }
+
+    private List<ScheduleVerifier.Violation> verifyAssignments(String tenant, Schedule schedule,
+                                                                List<ScheduleAssignment> currentAssignments,
+                                                                List<ScheduleLineRun> productionRuns) {
+        ApsProductionModel productionModel = null;
+        if (Boolean.TRUE.equals(schedule.getIncludeProduction())) {
+            if (lineRuns == null) {
+                throw new IllegalStateException(
+                        "Production run storage is not configured for production schedule verification.");
+            }
+            if (productionClient == null) {
+                throw new ApsUnavailableException(
+                        "The APS service is not configured for production schedule verification.", null);
+            }
+            productionModel = productionClient.snapshot(schedule.getSite().getId());
+        }
         return verifier.verify(schedule, currentAssignments,
                 coverageRequirements.findByTenantIgnoreCase(tenant),
                 availabilities.findByTenantIgnoreCase(tenant),
@@ -1449,7 +1882,7 @@ public class ScheduleService extends CodeAssignableTenantService<Long, Schedule,
                 contracts.findByTenantIgnoreCase(tenant),
                 calendarEntries.findByTenantIgnoreCase(tenant),
                 machineShiftRequirements.findByTenantIgnoreCase(tenant),
-                teams.findByTenantIgnoreCase(tenant));
+                teams.findByTenantIgnoreCase(tenant), productionModel, productionRuns);
     }
 
     private boolean hasActiveContract(Employee employee, LocalDate date, List<EmployeeContract> employeeContracts) {
@@ -1592,17 +2025,17 @@ public class ScheduleService extends CodeAssignableTenantService<Long, Schedule,
                 result.add(finding(tenant, schedule, "APS_UNAVAILABLE", ScheduleFindingSeverity.BLOCKING,
                         exception.getMessage(), "Schedule", schedule.getId()));
             }
-            if (SolverOptions.ENGINE_TIMEFOLD.equals(SolverOptions.normalizeEngine(schedule.getEngine()))) {
-                result.add(finding(tenant, schedule, "PRODUCTION_ENGINE_UNSUPPORTED",
+            if (!SolverOptions.ENGINE_CP_SAT.equals(SolverOptions.normalizeEngine(schedule.getEngine()))) {
+                result.add(finding(tenant, schedule, "ENGINE_NOT_SUPPORTED",
                         ScheduleFindingSeverity.BLOCKING,
-                        "Production planning requires CP-SAT because Timefold does not support the production constraints.",
+                        "Production planning requires the CP-SAT engine; choose CP-SAT instead of Timefold or Auto.",
                         "Schedule", schedule.getId()));
             }
         }
         PlanningRequestBuilder.BuildResult built = requestBuilder.build(schedule, siteEmployees, activeRequirements,
                 activeMachineRequirements, teams.findByTenantIgnoreCase(tenant),
                 tenantAvailabilities, tenantBlocks, tenantLeaves, tenantContracts, tenantCalendar,
-                tenantPreferences, existingAssignments, productionModel);
+                tenantPreferences, existingAssignments, productionModel, eventsForSchedule(tenant, schedule));
         boolean hasMachineRequirements = !activeMachineRequirements.isEmpty();
         if (hasMachineRequirements && SolverOptions.ENGINE_TIMEFOLD.equals(
                 SolverOptions.normalizeEngine(schedule.getEngine()))) {
@@ -1624,7 +2057,35 @@ public class ScheduleService extends CodeAssignableTenantService<Long, Schedule,
                     "Schedule", schedule.getId()));
         }
         addCapacityFinding(tenant, schedule, built.request().tasks(), result);
+        if (Boolean.TRUE.equals(schedule.getIncludeProduction()) && productionModel != null
+                && SolverOptions.ENGINE_CP_SAT.equals(
+                SolverOptions.normalizeEngine(built.request().solverOptions().engine()))) {
+            addPlanCoreCapabilityFinding(tenant, schedule, built.request(), result);
+        }
+        if (Boolean.TRUE.equals(schedule.getIncludeProduction()) && productionModel != null) {
+            List<Machine> productionMachines = machines == null
+                    ? activeMachineRequirements.stream().map(MachineShiftRequirement::getMachine)
+                    .filter(Objects::nonNull).distinct().toList()
+                    : machines.findByTenantIgnoreCase(tenant);
+            List<ShiftTemplate> productionShifts = shiftTemplates == null
+                    ? activeMachineRequirements.stream().map(MachineShiftRequirement::getShiftTemplate)
+                    .filter(Objects::nonNull).distinct().toList()
+                    : shiftTemplates.findByTenantIgnoreCase(tenant);
+            List<Skill> productionSkills = skills == null
+                    ? activeMachineRequirements.stream().filter(Objects::nonNull)
+                    .flatMap(value -> value.getSkillNeeds() == null
+                            ? java.util.stream.Stream.empty() : value.getSkillNeeds().stream())
+                    .map(CoverageSkillNeed::getSkill).filter(Objects::nonNull).distinct().toList()
+                    : skills.findByTenantIgnoreCase(tenant);
+            productionPreflight.inspect(schedule, productionModel, productionMachines, productionShifts,
+                            productionSkills, activeMachineRequirements, built.warnings(), built.request().tasks())
+                    .forEach(value -> result.add(finding(tenant, schedule, value.code(), value.severity(),
+                            value.message(), value.objectType(), value.objectId())));
+        }
         for (String warning : built.warnings()) {
+            if (ProductionPreflight.isProductionWarning(warning)) {
+                continue;
+            }
             String[] parts = warning.split(":", 2);
             boolean noQualifiedEmployee = "NO_QUALIFIED_EMPLOYEE".equals(parts[0]);
             boolean noAvailableEmployee = "NO_AVAILABLE_EMPLOYEE".equals(parts[0]);
@@ -1678,6 +2139,78 @@ public class ScheduleService extends CodeAssignableTenantService<Long, Schedule,
         }
         List<ScheduleFinding> saved = findings.saveAll(result);
         return saved;
+    }
+
+    private void addPlanCoreCapabilityFinding(String tenant, Schedule schedule, PlanningRequest request,
+                                              List<ScheduleFinding> result) {
+        String engine = request.solverOptions().engine();
+        try {
+            ResponseEntity<CapabilitiesDto> response = planJobs.getCapabilities();
+            CapabilitiesDto capabilities = response == null ? null : response.getBody();
+            List<String> unsupported = unsupportedCapabilities(capabilities, request, engine);
+            if (!unsupported.isEmpty()) {
+                result.add(finding(tenant, schedule, "PLAN_CORE_TOO_OLD", ScheduleFindingSeverity.BLOCKING,
+                        "Plan Core does not advertise the capabilities required by this production request: "
+                                + String.join(", ", unsupported) + ".",
+                        "PlanCore", null));
+            }
+        } catch (RuntimeException exception) {
+            log.warn("Plan Core capabilities unavailable for production schedule {}", schedule.getId(), exception);
+            result.add(finding(tenant, schedule, "PLAN_CORE_TOO_OLD", ScheduleFindingSeverity.BLOCKING,
+                    "Plan Core capabilities could not be verified; production generation is blocked.",
+                    "PlanCore", null));
+        }
+    }
+
+    private List<String> unsupportedCapabilities(CapabilitiesDto capabilities, PlanningRequest request, String engine) {
+        if (capabilities == null) {
+            return List.of("capabilities endpoint response");
+        }
+        Set<String> unsupported = new TreeSet<>();
+        boolean solverAvailable = capabilities.getSolvers() != null
+                && capabilities.getSolvers().stream().filter(Objects::nonNull)
+                .anyMatch(solver -> engine.equals(solver.getId()) && solver.isAvailable());
+        if (!solverAvailable) {
+            unsupported.add("available solver " + engine);
+        }
+
+        Map<String, CapabilitiesDto.ConstraintCapability> constraintCapabilities = new HashMap<>();
+        if (capabilities.getConstraints() != null) {
+            capabilities.getConstraints().stream().filter(Objects::nonNull)
+                    .filter(value -> value.getType() != null)
+                    .forEach(value -> constraintCapabilities.putIfAbsent(value.getType(), value));
+        }
+        for (Constraint constraint : request.constraints()) {
+            CapabilitiesDto.ConstraintCapability capability = constraintCapabilities.get(constraint.type());
+            CapabilitiesDto.EngineSupport support = capability == null || capability.getEngines() == null
+                    ? null : capability.getEngines().get(engine);
+            boolean supported = support != null && switch (constraint.enforcement()) {
+                case STRICTLY_REQUIRED, CONFIGURABLE_HARD -> support.isHardCapable();
+                case SOFT -> support.isSoftCapable();
+                case RELAXABLE_WITH_AUTHORIZATION -> support.isRelaxable();
+            };
+            if (!supported) {
+                unsupported.add("constraint " + constraint.type() + " (" + constraint.enforcement() + ")");
+            }
+        }
+
+        Map<String, CapabilitiesDto.ObjectiveCapability> objectiveCapabilities = new HashMap<>();
+        if (capabilities.getObjectives() != null) {
+            capabilities.getObjectives().stream().filter(Objects::nonNull)
+                    .filter(value -> value.getType() != null)
+                    .forEach(value -> objectiveCapabilities.putIfAbsent(value.getType(), value));
+        }
+        for (Objective objective : request.objectives()) {
+            if (objective.weight() == 0) {
+                continue;
+            }
+            CapabilitiesDto.ObjectiveCapability capability = objectiveCapabilities.get(objective.type());
+            if (capability == null || capability.getEngines() == null
+                    || !capability.getEngines().contains(engine)) {
+                unsupported.add("objective " + objective.type());
+            }
+        }
+        return new ArrayList<>(unsupported);
     }
 
     private void addCapacityFinding(String tenant, Schedule schedule, List<Task> tasks,
@@ -1746,7 +2279,14 @@ public class ScheduleService extends CodeAssignableTenantService<Long, Schedule,
                 availabilities.findByTenantIgnoreCase(tenant), availabilityBlocks.findByTenantIgnoreCase(tenant),
                 leaveRequests.findByTenantIgnoreCase(tenant), contracts.findByTenantIgnoreCase(tenant),
                 calendarEntries.findByTenantIgnoreCase(tenant), preferences.findByTenantIgnoreCase(tenant),
-                assignments.findByTenantIgnoreCaseAndScheduleId(tenant, schedule.getId()), productionModel);
+                assignments.findByTenantIgnoreCaseAndScheduleId(tenant, schedule.getId()), productionModel,
+                eventsForSchedule(tenant, schedule));
+    }
+
+    private List<ProductionEvent> eventsForSchedule(String tenant, Schedule schedule) {
+        return productionEvents == null ? List.of()
+                : productionEvents.findByTenantIgnoreCaseAndScheduleIdOrderByOccurredAtDesc(
+                tenant, schedule.getId());
     }
 
     private String safeCoreMessage(ValidationReportDto.Issue issue) {
@@ -1919,6 +2459,43 @@ public class ScheduleService extends CodeAssignableTenantService<Long, Schedule,
                         value.getObjectType(), value.getObjectId(),
                         FindingObjectLabeler.label(value.getObjectType(), value.getObjectId(), labelCatalog)))
                 .toList();
+        List<ScheduleLineRunDto> productionRunDtos = lineRuns == null ? List.of()
+                : lineRuns.findByTenantIgnoreCaseAndScheduleId(tenant, schedule.getId()).stream()
+                .sorted(Comparator.comparing(ScheduleLineRun::getWorkDate)
+                        .thenComparing(ScheduleLineRun::getLineName, Comparator.nullsLast(String::compareTo))
+                        .thenComparing(value -> value.getShiftTemplate().getName(),
+                                Comparator.nullsLast(String::compareTo)))
+                .map(value -> new ScheduleLineRunDto(value.getLineId(), value.getLineCode(), value.getLineName(),
+                        value.getWorkDate(), value.getShiftTemplate().getId(), value.getShiftTemplate().getName(),
+                        value.getGuaranteedQuantity(), value.getPlannedQuantity()))
+                .toList();
+        List<ScheduleOrderAllocationDto> productionOrderAllocationDtos = orderAllocations == null ? List.of()
+                : orderAllocations.findByTenantIgnoreCaseAndScheduleId(tenant, schedule.getId()).stream()
+                .sorted(Comparator.comparing(ScheduleOrderAllocation::getDueDate)
+                        .thenComparingInt(value -> productionPriorityRank(value.getPriority()))
+                        .thenComparing(ScheduleOrderAllocation::getOrderId))
+                .map(value -> new ScheduleOrderAllocationDto(value.getOrderId(), value.getOrderCode(),
+                        value.getOrderReference(), value.getProjectId(), value.getProjectName(), value.getLineId(),
+                        value.getLineCode(), value.getLineName(), value.getPriority(), value.getSplitAllowed(),
+                        value.getMinLotSize(), value.getRequestedQuantity(), value.getPlannedQuantity(),
+                        value.getDueDate(), value.getPlannedFinishDate(), value.getLateDays()))
+                .toList();
+        Map<Long, String> productionLineNames = scheduleProductionLineSnapshotRepository == null ? Map.of()
+                : scheduleProductionLineSnapshotRepository
+                .findByTenantIgnoreCaseAndScheduleId(tenant, schedule.getId()).stream()
+                .collect(Collectors.toMap(ScheduleProductionLineSnapshot::getLineId,
+                        ScheduleProductionLineSnapshot::getLineName, (left, right) -> left));
+        List<ScheduleProductionActualDto> productionActualDtos =
+                scheduleProductionActualSnapshotRepository == null ? List.of()
+                        : scheduleProductionActualSnapshotRepository
+                        .findByTenantIgnoreCaseAndScheduleId(tenant, schedule.getId()).stream()
+                        .sorted(Comparator.comparing(ScheduleProductionActualSnapshot::getWorkDate)
+                                .thenComparing(ScheduleProductionActualSnapshot::getShiftTemplateId))
+                        .map(value -> new ScheduleProductionActualDto(value.getActualId(), value.getLineId(),
+                                productionLineNames.get(value.getLineId()), value.getWorkDate(),
+                                value.getShiftTemplateId(), value.getShiftName(), value.getProducedQuantity(),
+                                value.getScrapQuantity()))
+                        .toList();
         return new ScheduleDto(schedule.getId(), schedule.getCode(), schedule.getSite().getId(),
                 schedule.getSite().getName(), schedule.getRuleSet().getId(), schedule.getRuleSet().getName(),
                 schedule.getStartDate(), schedule.getEndDate(), schedule.getStatus(), schedule.getEngine(),
@@ -1929,7 +2506,86 @@ public class ScheduleService extends CodeAssignableTenantService<Long, Schedule,
                 Boolean.TRUE.equals(schedule.getAllowUncoveredNeeds()), schedule.getSite().getTimezone(),
                 schedule.getBreakLoadMode(), schedule.getBreakCoveragePolicy(),
                 schedule.getBreakStaggerWindowMinutes(), schedule.getBreakMinPresentPercent(),
-                Boolean.TRUE.equals(schedule.getIncludeProduction()));
+                Boolean.TRUE.equals(schedule.getIncludeProduction()), productionRunDtos,
+                productionOrderAllocationDtos, productionActualDtos,
+                schedule.getOptimizationProfile() == null ? null : schedule.getOptimizationProfile().getId(),
+                schedule.getOptimizationProfile() == null ? null : schedule.getOptimizationProfile().getName());
+    }
+
+    private List<ScheduleProductionLineSnapshot> snapshotProductionLines(
+            String tenant, Schedule schedule, ApsProductionModel model) {
+        return (List<ScheduleProductionLineSnapshot>) model.getLines().stream().filter(line -> line.getId() != null)
+                .map(line -> ScheduleProductionLineSnapshot.builder()
+                        .tenant(tenant).schedule(schedule).lineId(line.getId()).lineCode(line.getCode())
+                        .lineName(line.getName()).outputLabel(line.getOutputLabel()).unit(line.getUnit())
+                        .projectId(line.getProject() == null ? null : line.getProject().getId())
+                        .projectName(line.getProject() == null ? null : line.getProject().getName())
+                        .targetQuantity(line.getTargetQuantity())
+                        .targetPeriod(line.getTargetPeriod() == null ? null : line.getTargetPeriod().name())
+                        .build())
+                .toList();
+    }
+
+    private List<ScheduleProductionActualSnapshot> snapshotProductionActuals(
+            String tenant, Schedule schedule, ApsProductionModel model) {
+        if (model.getActuals() == null) {
+            return List.of();
+        }
+        return (List<ScheduleProductionActualSnapshot>) model.getActuals().stream()
+                .filter(actual -> actual.getId() != null && actual.getLineId() != null
+                        && actual.getWorkDate() != null && actual.getShiftTemplateId() != null)
+                .map(actual -> ScheduleProductionActualSnapshot.builder()
+                        .tenant(tenant).schedule(schedule).actualId(actual.getId()).lineId(actual.getLineId())
+                        .workDate(actual.getWorkDate()).shiftTemplateId(actual.getShiftTemplateId())
+                        .shiftName(actual.getShiftName())
+                        .producedQuantity(Objects.requireNonNullElse(actual.getProducedQuantity(), 0L))
+                        .scrapQuantity(Objects.requireNonNullElse(actual.getScrapQuantity(), 0L))
+                        .build())
+                .toList();
+    }
+
+    private ProductionOutcomeCalculator.Outcome calculateProductionOutcome(String tenant, Schedule schedule) {
+        if (scheduleProductionLineSnapshotRepository == null || lineRuns == null || orderAllocations == null) {
+            throw new IllegalStateException("Production outcome persistence is not configured.");
+        }
+        return ProductionOutcomeCalculator.calculate(schedule,
+                scheduleProductionLineSnapshotRepository.findByTenantIgnoreCaseAndScheduleId(tenant, schedule.getId()),
+                lineRuns.findByTenantIgnoreCaseAndScheduleId(tenant, schedule.getId()),
+                orderAllocations.findByTenantIgnoreCaseAndScheduleId(tenant, schedule.getId()),
+                scheduleProductionActualSnapshotRepository == null ? List.of()
+                        : scheduleProductionActualSnapshotRepository.findByTenantIgnoreCaseAndScheduleId(
+                        tenant, schedule.getId()));
+    }
+
+    private static String actualShiftKey(LocalDate workDate, Long shiftTemplateId) {
+        return workDate + ":" + shiftTemplateId;
+    }
+
+    private void replaceProductionOutcomeFindings(String tenant, Schedule schedule,
+                                                   List<ProductionOutcomeCalculator.FindingDraft> drafts) {
+        List<ScheduleFinding> previous = findings.findByTenantIgnoreCaseAndScheduleId(tenant, schedule.getId())
+                .stream().filter(value -> PRODUCTION_OUTCOME_FINDING_CODES.contains(value.getCode())).toList();
+        if (!previous.isEmpty()) {
+            findings.deleteAll(previous);
+            findings.flush();
+        }
+        findings.saveAll(drafts.stream()
+                .map(value -> finding(tenant, schedule, value.code(), value.severity(), value.message(),
+                        value.objectType(), value.objectId()))
+                .toList());
+    }
+
+    private int productionPriorityRank(String priority) {
+        if (priority == null) {
+            return Integer.MAX_VALUE;
+        }
+        return switch (priority) {
+            case "CRITICAL" -> 0;
+            case "HIGH" -> 1;
+            case "NORMAL" -> 2;
+            case "LOW" -> 3;
+            default -> Integer.MAX_VALUE;
+        };
     }
 
     /** The shift's breaks resolved on the assignment's start (for display, e.g. hatching on the Gantt bars). */
@@ -2041,9 +2697,22 @@ public class ScheduleService extends CodeAssignableTenantService<Long, Schedule,
                 }
             }
         }
+        Map<Long, String> productionLineNames = new HashMap<>();
+        if (types.contains("ProductionLine") && scheduleProductionLineSnapshotRepository != null) {
+            scheduleProductionLineSnapshotRepository.findByTenantIgnoreCaseAndScheduleId(tenant, schedule.getId())
+                    .forEach(line -> productionLineNames.put(line.getLineId(),
+                            joinLabel(line.getLineCode(), line.getLineName(), line.getOutputLabel())));
+        }
+        Map<Long, String> productionOrderNames = new HashMap<>();
+        if (types.contains("ProductionOrder") && orderAllocations != null) {
+            orderAllocations.findByTenantIgnoreCaseAndScheduleId(tenant, schedule.getId())
+                    .forEach(order -> productionOrderNames.put(order.getOrderId(),
+                            joinLabel(order.getOrderReference(), order.getOrderCode(), order.getLineName())));
+        }
         return new FindingObjectLabeler.Catalog(machineRequirementNames, coverageNames, employeeNames,
                 machineNames, contractNames, assignmentNames,
-                schedule.getId() == null ? Map.of() : Map.of(schedule.getId(), Objects.toString(schedule.getCode(), "")));
+                schedule.getId() == null ? Map.of() : Map.of(schedule.getId(), Objects.toString(schedule.getCode(), "")),
+                productionLineNames, productionOrderNames);
     }
 
     private String employeeLabel(Employee employee) {

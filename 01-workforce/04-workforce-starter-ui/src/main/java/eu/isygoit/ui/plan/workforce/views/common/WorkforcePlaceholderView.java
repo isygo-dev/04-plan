@@ -27,9 +27,7 @@ import java.util.Map;
  */
 @SpringComponent
 @RouteScope
-@Route(value = "workforce/events", layout = WorkforceMainLayout.class)
-@RouteAlias(value = "workforce/production-dashboard", layout = WorkforceMainLayout.class)
-@RouteAlias(value = "workforce/optimization-profiles", layout = WorkforceMainLayout.class)
+@Route(value = "workforce/production-dashboard", layout = WorkforceMainLayout.class)
 @RouteAlias(value = "workforce/machine-unavailability", layout = WorkforceMainLayout.class)
 @PermitAll
 public class WorkforcePlaceholderView extends ManagementVerticalView implements BeforeEnterObserver, HasDynamicTitle {
@@ -41,12 +39,10 @@ public class WorkforcePlaceholderView extends ManagementVerticalView implements 
     private record Planned(String slug, String step, VaadinIcon icon) {
     }
 
-    private static final Planned DEFAULT = new Planned("events", "L10", VaadinIcon.WARNING);
+    private static final Planned DEFAULT = new Planned("production-dashboard", "L11", VaadinIcon.DASHBOARD);
 
     private static final Map<String, Planned> PLANNED = Map.of(
-            "workforce/events", DEFAULT,
             "workforce/production-dashboard", new Planned("production-dashboard", "L11", VaadinIcon.DASHBOARD),
-            "workforce/optimization-profiles", new Planned("optimization-profiles", "L9", VaadinIcon.SLIDERS),
             "workforce/machine-unavailability", new Planned("machine-unavailability", "L6", VaadinIcon.TOOLS));
 
     private Planned current = DEFAULT;

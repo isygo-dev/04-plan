@@ -19,7 +19,7 @@ import eu.isygoit.ui.common.component.PhoneField;
 import eu.isygoit.ui.common.dialog.DetailHero;
 import eu.isygoit.ui.common.files.AdditionalFilesManager;
 import eu.isygoit.ui.common.files.OneFilesManager;
-import eu.isygoit.ui.plan.workforce.views.common.WorkforceDetailsDialog;
+import eu.isygoit.ui.plan.workforce.views.common.dialog.WorkforceDetailsDialog;
 import eu.isygoit.ui.plan.workforce.views.common.WorkforceDialogLayout;
 import eu.isygoit.ui.plan.workforce.views.common.WorkforceEnumTag;
 import lombok.extern.slf4j.Slf4j;

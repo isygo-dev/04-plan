@@ -9,6 +9,7 @@ import com.vaadin.flow.spring.annotation.SpringComponent;
 import eu.isygoit.dto.common.PaginatedResponseDto;
 import eu.isygoit.dto.data.TeamDto;
 import eu.isygoit.i18n.I18n;
+import eu.isygoit.ui.plan.workforce.views.common.dialog.WorkforceEntityDetailsDialog;
 import eu.isygoit.plan.feign.aps.ApsProjectFeignService;
 import eu.isygoit.plan.feign.aps.ApsProjectRef;
 import eu.isygoit.plan.feign.workforce.EmployeeFeignService;
@@ -18,6 +19,7 @@ import eu.isygoit.ui.common.view.AbstractPaginatedView;
 import eu.isygoit.ui.plan.workforce.layout.WorkforceMainLayout;
 import eu.isygoit.ui.plan.workforce.views.common.WorkforceCriteriaSupport;
 import eu.isygoit.ui.plan.workforce.views.common.WorkforceGridColumns;
+import eu.isygoit.ui.plan.workforce.views.teams.dialog.TeamFormDialog;
 import jakarta.annotation.security.PermitAll;
 import org.springframework.beans.factory.annotation.Autowired;
 
@@ -113,6 +115,8 @@ public class TeamView extends AbstractPaginatedView<TeamDto> {
                 .setHeader(I18n.t("team.member.title")).setAutoWidth(true);
         WorkforceGridColumns.activeColumn(grid, I18n.t("team.field.active"), TeamDto::getActive);
         WorkforceGridColumns.actionsColumn(grid, List.of(
+                WorkforceGridColumns.RowAction.<TeamDto>of(VaadinIcon.EYE,
+                        I18n.t("common.action.view"), this::openDetailsDialog),
                 WorkforceGridColumns.RowAction.<TeamDto>of(VaadinIcon.EDIT,
                         I18n.t("team.card.edit"), this::openUpdateDialog)));
         return true;
@@ -141,6 +145,24 @@ public class TeamView extends AbstractPaginatedView<TeamDto> {
 
     public void openUpdateDialog(TeamDto team) {
         new TeamFormDialog(this, service, siteService, employeeService, projectService, team, this::refresh).open();
+    }
+
+    public void openDetailsDialog(TeamDto team) {
+        WorkforceEntityDetailsDialog.open(team.getName(), team,
+                WorkforceEntityDetailsDialog.field("team.field.name", VaadinIcon.USERS, team.getName()),
+                WorkforceEntityDetailsDialog.field("team.field.site", VaadinIcon.MAP_MARKER,
+                        team.getSite() == null ? null : team.getSite().getName()),
+                WorkforceEntityDetailsDialog.field("team.field.manager", VaadinIcon.USER,
+                        team.getManager() == null ? null : team.getManager().getFullName()),
+                WorkforceEntityDetailsDialog.field("team.member.title", VaadinIcon.USERS,
+                        team.getMembers() == null ? null : team.getMembers().stream()
+                                .map(member -> member.getEmployee() == null
+                                        ? null : member.getEmployee().getFullName())
+                                .filter(name -> name != null && !name.isBlank())
+                                .collect(java.util.stream.Collectors.joining(", "))),
+                WorkforceEntityDetailsDialog.field("team.field.homeProject", VaadinIcon.BUILDING,
+                        projectName(team.getHomeProjectId())),
+                WorkforceEntityDetailsDialog.active("team.field.active", VaadinIcon.CHECK, team.getActive()));
     }
 
     @Override

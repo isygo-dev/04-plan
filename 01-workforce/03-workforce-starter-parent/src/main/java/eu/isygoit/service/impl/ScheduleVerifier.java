@@ -8,6 +8,7 @@ import eu.isygoit.enums.LeaveRequestStatus;
 import eu.isygoit.enums.ShiftCategory;
 import eu.isygoit.enums.WorkforceRuleType;
 import eu.isygoit.model.*;
+import eu.isygoit.remote.aps.ApsProductionModel;
 
 import java.time.DayOfWeek;
 import java.time.Duration;
@@ -36,6 +37,7 @@ public class ScheduleVerifier {
     private static final Pattern TASK_ID = Pattern.compile("^coverage-(\\d+)-\\d{4}-\\d{2}-\\d{2}-\\d+$");
     private static final Pattern MACHINE_TASK_ID =
             Pattern.compile("^machine-(\\d+)-(\\d{4}-\\d{2}-\\d{2})-(\\d+)$");
+    private final ProductionVerifier productionVerifier = new ProductionVerifier();
 
     public record Violation(String code, String objectType, String objectId, String message) {
     }
@@ -60,6 +62,21 @@ public class ScheduleVerifier {
                                   List<WorkforceCalendarEntry> calendarEntries,
                                   List<MachineShiftRequirement> machineRequirements,
                                   List<Team> teams) {
+        return verify(schedule, assignments, requirements, availabilities, blocks, leaves, contracts,
+                calendarEntries, machineRequirements, teams, null, List.of());
+    }
+
+    public List<Violation> verify(Schedule schedule, List<ScheduleAssignment> assignments,
+                                  List<CoverageRequirement> requirements,
+                                  List<EmployeeAvailability> availabilities,
+                                  List<EmployeeAvailabilityBlock> blocks,
+                                  List<LeaveRequest> leaves,
+                                  List<EmployeeContract> contracts,
+                                  List<WorkforceCalendarEntry> calendarEntries,
+                                  List<MachineShiftRequirement> machineRequirements,
+                                  List<Team> teams,
+                                  ApsProductionModel productionModel,
+                                  List<ScheduleLineRun> productionRuns) {
         ZoneId zone = ZoneId.of(schedule.getSite().getTimezone());
         List<Violation> violations = new ArrayList<>();
         Map<Long, CoverageRequirement> requirementsById = new HashMap<>();
@@ -132,6 +149,8 @@ public class ScheduleVerifier {
         verifyMachineCoverage(schedule, assignments, machineRequirements, calendarEntries, violations);
         verifyMachineOverlaps(assignments, violations);
         verifyBreakCoverage(schedule, assignments, violations);
+        violations.addAll(productionVerifier.verify(schedule, assignments, productionRuns, productionModel,
+                machineRequirements, calendarEntries));
         return violations.stream().distinct()
                 .sorted(Comparator.comparing(Violation::code).thenComparing(Violation::objectId,
                         Comparator.nullsFirst(Comparator.naturalOrder())))

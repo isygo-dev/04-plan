@@ -9,6 +9,7 @@ import com.vaadin.flow.spring.annotation.SpringComponent;
 import eu.isygoit.dto.common.PaginatedResponseDto;
 import eu.isygoit.dto.data.ProductionLineDto;
 import eu.isygoit.i18n.I18n;
+import eu.isygoit.plan.feign.aps.ProductionActualFeignService;
 import eu.isygoit.plan.feign.aps.ProductionLineFeignService;
 import eu.isygoit.plan.feign.aps.ProjectFeignService;
 import eu.isygoit.plan.feign.workforce.WorkforceMachineFeignService;
@@ -18,6 +19,9 @@ import eu.isygoit.ui.common.view.AbstractPaginatedView;
 import eu.isygoit.ui.plan.aps.layout.ApsMainLayout;
 import eu.isygoit.ui.plan.aps.views.common.ApsCriteriaSupport;
 import eu.isygoit.ui.plan.aps.views.common.ApsGridColumns;
+import eu.isygoit.ui.plan.aps.views.common.dialog.ApsEntityDetailsDialog;
+import eu.isygoit.ui.plan.aps.views.lines.dialog.ProductionActualDialog;
+import eu.isygoit.ui.plan.aps.views.lines.dialog.ProductionLineFormDialog;
 import jakarta.annotation.security.PermitAll;
 import org.springframework.beans.factory.annotation.Autowired;
 
@@ -35,16 +39,19 @@ import java.util.Map;
 public class ProductionLineView extends AbstractPaginatedView<ProductionLineDto> {
 
     private final ProductionLineFeignService service;
+    private final ProductionActualFeignService actuals;
     private final ProjectFeignService projects;
     private final WorkforceMachineFeignService machines;
     private final WorkforceSkillFeignService skills;
     private final WorkforceShiftTemplateFeignService shifts;
 
     @Autowired
-    public ProductionLineView(ProductionLineFeignService service, ProjectFeignService projects,
+    public ProductionLineView(ProductionLineFeignService service, ProductionActualFeignService actuals,
+                              ProjectFeignService projects,
                               WorkforceMachineFeignService machines, WorkforceSkillFeignService skills,
                               WorkforceShiftTemplateFeignService shifts) {
         this.service = service;
+        this.actuals = actuals;
         this.projects = projects;
         this.machines = machines;
         this.skills = skills;
@@ -89,8 +96,13 @@ public class ProductionLineView extends AbstractPaginatedView<ProductionLineDto>
         grid.addColumn(value -> value.getDependencies() == null ? 0 : value.getDependencies().size())
                 .setHeader(I18n.t("aps.line.tab.dependencies")).setAutoWidth(true);
         ApsGridColumns.activeColumn(grid, I18n.t("aps.line.field.active"), ProductionLineDto::getActive);
-        ApsGridColumns.actionsColumn(grid, List.of(ApsGridColumns.RowAction.of(
-                VaadinIcon.EDIT, I18n.t("aps.line.action.edit"), this::openUpdateDialog)));
+        ApsGridColumns.actionsColumn(grid, List.of(
+                ApsGridColumns.RowAction.<ProductionLineDto>of(VaadinIcon.EYE,
+                        I18n.t("common.action.view"), this::openDetailsDialog),
+                ApsGridColumns.RowAction.<ProductionLineDto>of(
+                        VaadinIcon.EDIT, I18n.t("aps.line.action.edit"), this::openUpdateDialog),
+                ApsGridColumns.RowAction.<ProductionLineDto>of(VaadinIcon.CHECK,
+                        I18n.t("aps.actual.action.declare"), this::openProductionActualDialog)));
         return true;
     }
 
@@ -115,6 +127,52 @@ public class ProductionLineView extends AbstractPaginatedView<ProductionLineDto>
 
     public void openUpdateDialog(ProductionLineDto value) {
         new ProductionLineFormDialog(this, service, projects, machines, skills, shifts, value, this::refresh).open();
+    }
+
+    public void openProductionActualDialog(ProductionLineDto value) {
+        new ProductionActualDialog(this, actuals, value, this::refresh).open();
+    }
+
+    public void openDetailsDialog(ProductionLineDto value) {
+        ApsEntityDetailsDialog.open(value.getName(), value,
+                ApsEntityDetailsDialog.field("aps.line.field.code", VaadinIcon.CODE, value.getCode()),
+                ApsEntityDetailsDialog.field("aps.line.field.project", VaadinIcon.BUILDING,
+                        value.getProject() == null ? null : value.getProject().getName()),
+                ApsEntityDetailsDialog.field("aps.line.field.name", VaadinIcon.COG, value.getName()),
+                ApsEntityDetailsDialog.field("aps.line.field.output", VaadinIcon.COG, value.getOutputLabel()),
+                ApsEntityDetailsDialog.field("aps.line.field.unit", VaadinIcon.COG, value.getUnit()),
+                ApsEntityDetailsDialog.field("aps.line.field.rate", VaadinIcon.BAR_CHART,
+                        value.getRatePerShift()),
+                ApsEntityDetailsDialog.field("aps.line.field.target", VaadinIcon.FLAG,
+                        value.getTargetQuantity()),
+                ApsEntityDetailsDialog.enumeration("aps.line.field.targetPeriod", VaadinIcon.CALENDAR,
+                        value.getTargetPeriod(), "aps.period."),
+                ApsEntityDetailsDialog.field("aps.line.field.yield", VaadinIcon.BAR_CHART,
+                        value.getYieldPercent()),
+                ApsEntityDetailsDialog.field("aps.line.field.setupClass", VaadinIcon.COG, value.getSetupClass()),
+                ApsEntityDetailsDialog.field("aps.line.field.supervisorSkill", VaadinIcon.STAR,
+                        value.getSupervisorSkillName()),
+                ApsEntityDetailsDialog.field("aps.line.field.supervisorLevel", VaadinIcon.STAR,
+                        value.getSupervisorMinLevel()),
+                ApsEntityDetailsDialog.field("aps.line.field.shifts", VaadinIcon.CLOCK,
+                        value.getAllowedShifts() == null ? null : value.getAllowedShifts().stream()
+                                .map(shift -> shift.getShiftName())
+                                .filter(name -> name != null && !name.isBlank())
+                                .collect(java.util.stream.Collectors.joining(", "))),
+                ApsEntityDetailsDialog.field("aps.line.tab.machines", VaadinIcon.COG,
+                        value.getMachineNeeds() == null ? null : value.getMachineNeeds().stream()
+                                .map(need -> need.getLabel() + " × " + need.getMachineCount())
+                                .collect(java.util.stream.Collectors.joining(", "))),
+                ApsEntityDetailsDialog.field("aps.line.field.compatibleMachines", VaadinIcon.COG,
+                        value.getNeedMachines() == null ? null : value.getNeedMachines().stream()
+                                .map(machine -> machine.getNeedLabel() + ": " + machine.getMachineName()
+                                        + " (" + machine.getSpeedPercent() + "%)")
+                                .collect(java.util.stream.Collectors.joining(", "))),
+                ApsEntityDetailsDialog.field("aps.line.tab.dependencies", VaadinIcon.EXCHANGE,
+                        value.getDependencies() == null ? null : value.getDependencies().stream()
+                                .map(dependency -> dependency.getUpstreamLineName() + " (" + dependency.getType() + ")")
+                                .collect(java.util.stream.Collectors.joining(", "))),
+                ApsEntityDetailsDialog.active("aps.line.field.active", VaadinIcon.CHECK, value.getActive()));
     }
 
     @Override protected String getTitleKey() { return "aps.line.view.title"; }

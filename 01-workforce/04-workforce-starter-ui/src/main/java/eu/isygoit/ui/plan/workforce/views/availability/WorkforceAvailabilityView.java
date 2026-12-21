@@ -20,11 +20,11 @@ import eu.isygoit.enums.CalendarEntryType;
 import eu.isygoit.enums.LeaveRequestStatus;
 import eu.isygoit.i18n.I18n;
 import eu.isygoit.plan.feign.workforce.*;
-import eu.isygoit.ui.common.dialog.AbstractEditionDialog;
 import eu.isygoit.ui.common.component.PageHeader;
 import eu.isygoit.ui.common.notification.AppNotifications;
 import eu.isygoit.ui.plan.workforce.layout.WorkforceMainLayout;
 import eu.isygoit.ui.common.view.AbstractPaginatedView;
+import eu.isygoit.ui.plan.workforce.views.availability.dialog.AvailabilityFormDialog;
 import jakarta.annotation.security.PermitAll;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -297,26 +297,4 @@ public class WorkforceAvailabilityView extends VerticalLayout {
         new AvailabilityFormDialog(I18n.t(titleKey), fields, saveAction).open();
     }
 
-    private final class AvailabilityFormDialog extends AbstractEditionDialog {
-        private final Runnable saveAction;
-
-        private AvailabilityFormDialog(String title, Component fields, Runnable saveAction) {
-            super(title);
-            this.saveAction = saveAction;
-            addContent(fields);
-        }
-
-        @Override
-        protected boolean onOk() {
-            try {
-                saveAction.run();
-                AppNotifications.success(I18n.t("workforce.common.saved"));
-                return true;
-            } catch (Exception ex) {
-                log.warn("Unable to save Workforce availability record", ex);
-                AppNotifications.error(I18n.t("workforce.common.save.error"));
-                return false;
-            }
-        }
-    }
 }

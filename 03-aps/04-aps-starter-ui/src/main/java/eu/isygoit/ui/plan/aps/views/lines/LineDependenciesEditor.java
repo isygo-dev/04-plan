@@ -27,14 +27,14 @@ import java.util.Set;
  * the type of the dependency (delay in shifts, quantity threshold, or condition). All the dependencies of a line must
  * hold at the same time.
  */
-final class LineDependenciesEditor extends VerticalLayout {
+public class LineDependenciesEditor extends VerticalLayout {
 
     private final List<DependencyRow> rows = new ArrayList<>();
     private final VerticalLayout rowsBox = new VerticalLayout();
     private final Span cycleError = new Span();
     private List<ProductionLineDto> candidates = List.of();
 
-    LineDependenciesEditor() {
+    public LineDependenciesEditor() {
         setPadding(false);
         setSpacing(true);
         Span intro = new Span(I18n.t("aps.line.dep.intro"));
@@ -51,7 +51,7 @@ final class LineDependenciesEditor extends VerticalLayout {
     /**
      * Sets the lines that can be chosen as upstream lines (the other active lines of the site).
      */
-    void setCandidates(List<ProductionLineDto> lines) {
+    public void setCandidates(List<ProductionLineDto> lines) {
         this.candidates = lines == null ? List.of() : lines;
         for (DependencyRow row : rows) {
             ProductionLineDto current = row.upstream.getValue();
@@ -63,7 +63,7 @@ final class LineDependenciesEditor extends VerticalLayout {
         }
     }
 
-    void setValue(List<LineDependencyDto> dependencies) {
+    public void setValue(List<LineDependencyDto> dependencies) {
         rows.clear();
         rowsBox.removeAll();
         if (dependencies != null) {
@@ -71,7 +71,7 @@ final class LineDependenciesEditor extends VerticalLayout {
         }
     }
 
-    List<LineDependencyDto> getValue() {
+    public List<LineDependencyDto> getValue() {
         List<LineDependencyDto> result = new ArrayList<>();
         for (DependencyRow row : rows) {
             ProductionLineDto upstream = row.upstream.getValue();
@@ -104,7 +104,7 @@ final class LineDependenciesEditor extends VerticalLayout {
     /**
      * Shows the message (for example a dependency cycle refused by the service) under the table; null hides it.
      */
-    void showError(String message) {
+    public void showError(String message) {
         cycleError.setText(message == null ? "" : message);
         cycleError.setVisible(message != null && !message.isBlank());
     }
@@ -113,7 +113,7 @@ final class LineDependenciesEditor extends VerticalLayout {
      * @return a message when a dependency is incomplete: no upstream line, no type, a missing parameter, a repeated
      * dependency
      */
-    Optional<String> validate() {
+    public Optional<String> validate() {
         Set<String> seen = new HashSet<>();
         for (DependencyRow row : rows) {
             if (row.upstream.getValue() == null || row.type.getValue() == null) {

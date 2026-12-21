@@ -31,8 +31,10 @@ public final class QualificationCard extends BaseCodeAssignableCard<Qualificatio
 
     @Override
     protected List<Button> buildActionButtons() {
-        return List.of(WorkforceCardActions.icon(VaadinIcon.EDIT,
-                "workforce.card.action.edit.tooltip", () -> parentView.openUpdateDialog(item)));
+        return List.of(WorkforceCardActions.icon(VaadinIcon.EYE,
+                        "common.action.view", () -> parentView.openDetailsDialog(item)),
+                WorkforceCardActions.icon(VaadinIcon.EDIT,
+                        "workforce.card.action.edit.tooltip", () -> parentView.openUpdateDialog(item)));
     }
 
     @Override

@@ -1,6 +1,9 @@
 package eu.isygoit.service.impl;
 
 import java.time.LocalDate;
+import java.time.DateTimeException;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 /**
  * Identifiers of the Plan Core tasks that represent production, and the tags derived from them. One class builds and
@@ -19,6 +22,14 @@ final class ProductionTaskIds {
 
     static final String RUN_PREFIX = "run-";
     static final String OPERATOR_PREFIX = "lineop-";
+    private static final Pattern OPERATOR_ID =
+            Pattern.compile("^lineop-(\\d+)-(\\d+)-(\\d{4}-\\d{2}-\\d{2})-(\\d+)-(\\d+)$");
+
+    record OperatorTask(Long lineId, int needIndex, LocalDate workDate, Long shiftTemplateId, int ordinal) {
+        String runId() {
+            return ProductionTaskIds.runId(lineId, workDate, shiftTemplateId);
+        }
+    }
 
     private ProductionTaskIds() {
     }
@@ -56,6 +67,23 @@ final class ProductionTaskIds {
 
     static boolean isProduction(String taskId) {
         return isRun(taskId) || isOperator(taskId);
+    }
+
+    static OperatorTask operatorTask(String taskId) {
+        if (taskId == null) {
+            return null;
+        }
+        Matcher matcher = OPERATOR_ID.matcher(taskId);
+        if (!matcher.matches()) {
+            return null;
+        }
+        try {
+            return new OperatorTask(Long.valueOf(matcher.group(1)), Integer.parseInt(matcher.group(2)),
+                    LocalDate.parse(matcher.group(3)), Long.valueOf(matcher.group(4)),
+                    Integer.parseInt(matcher.group(5)));
+        } catch (NumberFormatException | DateTimeException exception) {
+            return null;
+        }
     }
 
     /**

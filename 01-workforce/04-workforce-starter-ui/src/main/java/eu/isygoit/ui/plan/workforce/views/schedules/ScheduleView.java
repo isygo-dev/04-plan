@@ -24,8 +24,10 @@ import com.vaadin.flow.component.menubar.MenuBar;
 import com.vaadin.flow.component.menubar.MenuBarVariant;
 import com.vaadin.flow.component.orderedlayout.HorizontalLayout;
 import com.vaadin.flow.component.orderedlayout.VerticalLayout;
+import com.vaadin.flow.component.progressbar.ProgressBar;
 import com.vaadin.flow.component.tabs.Tab;
 import com.vaadin.flow.component.tabs.TabSheet;
+import com.vaadin.flow.data.renderer.ComponentRenderer;
 import com.vaadin.flow.router.Route;
 import com.vaadin.flow.server.StreamResource;
 import com.vaadin.flow.spring.annotation.RouteScope;
@@ -36,6 +38,9 @@ import eu.isygoit.enums.ScheduleFindingSeverity;
 import eu.isygoit.enums.ScheduleStatus;
 import eu.isygoit.enums.WorkforceRuleType;
 import eu.isygoit.i18n.I18n;
+import eu.isygoit.plan.feign.aps.ApsProductionActualView;
+import eu.isygoit.plan.feign.aps.ApsProductionModelView;
+import eu.isygoit.plan.feign.aps.ApsProductionModelFeignService;
 import eu.isygoit.plan.feign.workforce.*;
 import eu.isygoit.ui.common.component.PageHeader;
 import eu.isygoit.ui.common.notification.AppNotifications;
@@ -44,6 +49,11 @@ import eu.isygoit.ui.plan.workforce.views.common.WorkforceCardActions;
 import eu.isygoit.ui.plan.workforce.views.common.WorkforceEnumTag;
 import eu.isygoit.ui.plan.workforce.views.common.WorkforceListCard;
 import eu.isygoit.dto.response.ScenarioComparison;
+import eu.isygoit.ui.plan.workforce.views.schedules.dialog.ScheduleAssignmentEditDialog;
+import eu.isygoit.ui.plan.workforce.views.schedules.dialog.ScheduleAssignmentSwapDialog;
+import eu.isygoit.ui.plan.workforce.views.schedules.dialog.ScheduleCreateDialog;
+import eu.isygoit.ui.plan.workforce.views.schedules.dialog.ScheduleOptionsDialog;
+import eu.isygoit.ui.plan.workforce.views.schedules.dialog.SchedulePublishedVersionDialog;
 import jakarta.annotation.security.PermitAll;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -52,6 +62,7 @@ import org.springframework.util.StringUtils;
 
 import java.io.ByteArrayInputStream;
 import java.nio.charset.StandardCharsets;
+import java.text.NumberFormat;
 import java.time.LocalDate;
 import java.util.*;
 import java.util.stream.Collectors;
@@ -65,7 +76,9 @@ public class ScheduleView extends Div {
     private final ScheduleFeignService service;
     private final SiteFeignService sites;
     private final RuleSetFeignService ruleSets;
+    private final OptimizationProfileFeignService optimizationProfiles;
     private final EmployeeFeignService employees;
+    private final ApsProductionModelFeignService productionModels;
     private final Div scheduleList = WorkforceListCard.collection();
     private final Div detail = new Div();
     private List<ScheduleDto> scheduleItems = new ArrayList<>();
@@ -73,11 +86,15 @@ public class ScheduleView extends Div {
 
     @Autowired
     public ScheduleView(ScheduleFeignService service, SiteFeignService sites,
-                        RuleSetFeignService ruleSets, EmployeeFeignService employees) {
+                        RuleSetFeignService ruleSets, EmployeeFeignService employees,
+                        ApsProductionModelFeignService productionModels,
+                        OptimizationProfileFeignService optimizationProfiles) {
         this.service = service;
         this.sites = sites;
         this.ruleSets = ruleSets;
+        this.optimizationProfiles = optimizationProfiles;
         this.employees = employees;
+        this.productionModels = productionModels;
         addClassNames("management-view", "administration-view", "schedule-view");
         Button create = new Button(I18n.t("schedule.view.create"), VaadinIcon.PLUS.create(),
                 event -> createDialog().open());
@@ -193,17 +210,18 @@ public class ScheduleView extends Div {
     }
 
     private ScheduleCreateDialog createDialog() {
-        return new ScheduleCreateDialog(service, sites, ruleSets, this::refresh);
+        return new ScheduleCreateDialog(service, sites, ruleSets, productionModels, optimizationProfiles, this::refresh);
     }
 
     private void showDetails(ScheduleDto schedule) {
         selectedSchedule = schedule;
         renderScheduleList();
         detail.removeAll();
+        boolean hasResult = hasResult(schedule);
+        ScheduleMetricsDto metrics = hasMetrics(schedule) ? loadMetrics(schedule) : null;
         detail.add(hero(schedule), actionBar(schedule));
-        boolean hasResult = !schedule.assignments().isEmpty();
-        if (!hasResult) {
-            detail.add(overview(schedule));
+        if (!hasResult && !schedule.includeProduction()) {
+            detail.add(overview(schedule, metrics));
             return;
         }
         // The result is organised in tabs: overview (figures and findings), diagram, tables, assignments.
@@ -211,7 +229,17 @@ public class ScheduleView extends Div {
         tabs.addClassName("schedule-tabs");
         long blocking = schedule.findings().stream()
                 .filter(value -> value.severity() == ScheduleFindingSeverity.BLOCKING).count();
-        tabs.add(tab("schedule.tab.overview", blocking, true), overview(schedule));
+        tabs.add(tab("schedule.tab.overview", blocking, true), overview(schedule, metrics));
+        if (schedule.includeProduction()) {
+            tabs.add(tab("schedule.tab.production",
+                            schedule.productionRuns().size() + schedule.productionOrderAllocations().size()
+                                    + schedule.productionActuals().size(), false),
+                    productionPanel(schedule, metrics));
+        }
+        if (!hasResult) {
+            detail.add(tabs);
+            return;
+        }
         tabs.add(tab("schedule.tab.gantt", 0, false), ganttPanel(schedule));
         tabs.add(tab("schedule.tab.tables", 0, false), tablesPanel(schedule));
         tabs.add(tab("schedule.tab.assignments", schedule.assignments().size(), false),
@@ -244,6 +272,9 @@ public class ScheduleView extends Div {
         meta.add(ScheduleWidgets.metaItem(VaadinIcon.MAP_MARKER, Objects.toString(schedule.siteName(), "—")),
                 ScheduleWidgets.metaItem(VaadinIcon.CALENDAR, schedule.startDate() + " – " + schedule.endDate()),
                 ScheduleWidgets.metaItem(VaadinIcon.SLIDERS, Objects.toString(schedule.ruleSetName(), "—")),
+                ScheduleWidgets.metaItem(VaadinIcon.SLIDERS,
+                        I18n.t("schedule.options.strategy") + ": "
+                                + Objects.toString(schedule.optimizationProfileName(), "—")),
                 ScheduleWidgets.metaItem(VaadinIcon.COG, Objects.toString(schedule.engine(), "—")));
         if (StringUtils.hasText(schedule.planJobStatus())) {
             meta.add(ScheduleWidgets.metaItem(VaadinIcon.CLOUD, schedule.planJobStatus()));
@@ -363,7 +394,9 @@ public class ScheduleView extends Div {
             root.getSubMenu().addItem(I18n.t("schedule.action.explain"),
                     event -> explanationDialog(schedule).open());
         }
-        if (schedule.planJobId() != null && !schedule.scenarioJobIds().isEmpty()) {
+        if (schedule.planJobId() != null && schedule.scenarioJobIds() != null
+                && schedule.scenarioJobIds().stream()
+                .anyMatch(jobId -> !Objects.equals(jobId, schedule.planJobId()))) {
             root.getSubMenu().addItem(I18n.t("schedule.action.compareScenario"),
                     event -> compareScenariosDialog(schedule).open());
         }
@@ -386,12 +419,12 @@ public class ScheduleView extends Div {
     }
 
     /** Next-step guidance, the key figures and the findings. */
-    private Component overview(ScheduleDto schedule) {
+    private Component overview(ScheduleDto schedule, ScheduleMetricsDto metrics) {
         Div overview = ScheduleWidgets.box("schedule-main");
         overview.add(nextStepHint(schedule));
         if (schedule.status() == ScheduleStatus.GENERATED || schedule.status() == ScheduleStatus.VALIDATED
                 || schedule.status() == ScheduleStatus.PUBLISHED) {
-            Component kpis = kpiPanel(schedule);
+            Component kpis = kpiPanel(metrics);
             if (kpis != null) {
                 overview.add(kpis);
             }
@@ -403,7 +436,7 @@ public class ScheduleView extends Div {
     }
 
     private Component nextStepHint(ScheduleDto schedule) {
-        boolean hasResult = !schedule.assignments().isEmpty();
+        boolean hasResult = hasResult(schedule);
         return switch (schedule.status()) {
             case DRAFT -> ScheduleWidgets.callout(VaadinIcon.INFO_CIRCLE_O, "info", I18n.t("schedule.hint.draft"));
             case GENERATING -> ScheduleWidgets.callout(VaadinIcon.HOURGLASS, "info",
@@ -418,45 +451,62 @@ public class ScheduleView extends Div {
         };
     }
 
-    /** The key figures of the schedule as tiles (null when they cannot be computed). */
-    private Component kpiPanel(ScheduleDto schedule) {
+    /** Whether the schedule has imported assignments or production results. */
+    private boolean hasResult(ScheduleDto schedule) {
+        return !schedule.assignments().isEmpty() || !schedule.productionRuns().isEmpty()
+                || !schedule.productionOrderAllocations().isEmpty();
+    }
+
+    private boolean hasMetrics(ScheduleDto schedule) {
+        return schedule.status() == ScheduleStatus.GENERATED || schedule.status() == ScheduleStatus.VALIDATED
+                || schedule.status() == ScheduleStatus.PUBLISHED;
+    }
+
+    private ScheduleMetricsDto loadMetrics(ScheduleDto schedule) {
         try {
             ResponseEntity<ScheduleMetricsDto> response = service.metrics(schedule.id());
             if (response == null || response.getBody() == null) {
                 throw new IllegalStateException("No schedule metrics were returned.");
             }
-            ScheduleMetricsDto metrics = response.getBody();
-            Div tiles = ScheduleWidgets.box("schedule-kpis");
-            tiles.add(ScheduleWidgets.kpi(I18n.t("schedule.kpi.coverage"),
-                    String.format(Locale.ROOT, "%.1f %%", metrics.coveragePercent()),
-                    ScheduleWidgets.coverageTone(metrics.coveragePercent())));
-            if (metrics.requiredMachineOperatorSlots() > 0) {
-                tiles.add(ScheduleWidgets.kpi(I18n.t("schedule.kpi.machineCoverage"),
-                        String.format(Locale.ROOT, "%.1f %%", metrics.machineCoveragePercent()),
-                        ScheduleWidgets.coverageTone(metrics.machineCoveragePercent())));
-                tiles.add(ScheduleWidgets.kpi(I18n.t("schedule.kpi.machineSlots"),
-                        metrics.filledMachineOperatorSlots() + " / " + metrics.requiredMachineOperatorSlots(),
-                        ScheduleWidgets.Tone.INFO));
-            }
-            tiles.add(ScheduleWidgets.kpi(I18n.t("schedule.kpi.plannedHours"),
-                    String.format(Locale.ROOT, "%.1f h", metrics.plannedHours()), ScheduleWidgets.Tone.NEUTRAL));
-            tiles.add(ScheduleWidgets.kpi(I18n.t("schedule.kpi.overtime"),
-                    String.format(Locale.ROOT, "%.1f h", metrics.contractOvertimeHours()),
-                    metrics.contractOvertimeHours() > 0 ? ScheduleWidgets.Tone.WARN : ScheduleWidgets.Tone.GOOD));
-            tiles.add(ScheduleWidgets.kpi(I18n.t("schedule.kpi.employees"),
-                    String.valueOf(metrics.employeeCount()), ScheduleWidgets.Tone.NEUTRAL));
-            tiles.add(ScheduleWidgets.kpi(I18n.t("schedule.kpi.nightShifts"),
-                    String.valueOf(metrics.nightShifts()), ScheduleWidgets.Tone.NEUTRAL));
-            tiles.add(ScheduleWidgets.kpi(I18n.t("schedule.kpi.weekendShifts"),
-                    String.valueOf(metrics.weekendShifts()), ScheduleWidgets.Tone.NEUTRAL));
-            tiles.add(ScheduleWidgets.kpi(I18n.t("schedule.kpi.cost"),
-                    String.format(Locale.ROOT, "%.0f", metrics.estimatedCost()), ScheduleWidgets.Tone.NEUTRAL));
-            return ScheduleWidgets.panel(I18n.t("schedule.panel.kpis"), null, tiles);
+            return response.getBody();
         } catch (RuntimeException exception) {
             log.error("Failed to calculate metrics for Workforce schedule {}", schedule.id(), exception);
             AppNotifications.error(I18n.t("schedule.metrics.error"));
             return null;
         }
+    }
+
+    /** The key figures of the schedule as tiles (null when they cannot be computed). */
+    private Component kpiPanel(ScheduleMetricsDto metrics) {
+        if (metrics == null) {
+            return null;
+        }
+        Div tiles = ScheduleWidgets.box("schedule-kpis");
+        tiles.add(ScheduleWidgets.kpi(I18n.t("schedule.kpi.coverage"),
+                String.format(Locale.ROOT, "%.1f %%", metrics.coveragePercent()),
+                ScheduleWidgets.coverageTone(metrics.coveragePercent())));
+        if (metrics.requiredMachineOperatorSlots() > 0) {
+            tiles.add(ScheduleWidgets.kpi(I18n.t("schedule.kpi.machineCoverage"),
+                    String.format(Locale.ROOT, "%.1f %%", metrics.machineCoveragePercent()),
+                    ScheduleWidgets.coverageTone(metrics.machineCoveragePercent())));
+            tiles.add(ScheduleWidgets.kpi(I18n.t("schedule.kpi.machineSlots"),
+                    metrics.filledMachineOperatorSlots() + " / " + metrics.requiredMachineOperatorSlots(),
+                    ScheduleWidgets.Tone.INFO));
+        }
+        tiles.add(ScheduleWidgets.kpi(I18n.t("schedule.kpi.plannedHours"),
+                String.format(Locale.ROOT, "%.1f h", metrics.plannedHours()), ScheduleWidgets.Tone.NEUTRAL));
+        tiles.add(ScheduleWidgets.kpi(I18n.t("schedule.kpi.overtime"),
+                String.format(Locale.ROOT, "%.1f h", metrics.contractOvertimeHours()),
+                metrics.contractOvertimeHours() > 0 ? ScheduleWidgets.Tone.WARN : ScheduleWidgets.Tone.GOOD));
+        tiles.add(ScheduleWidgets.kpi(I18n.t("schedule.kpi.employees"),
+                String.valueOf(metrics.employeeCount()), ScheduleWidgets.Tone.NEUTRAL));
+        tiles.add(ScheduleWidgets.kpi(I18n.t("schedule.kpi.nightShifts"),
+                String.valueOf(metrics.nightShifts()), ScheduleWidgets.Tone.NEUTRAL));
+        tiles.add(ScheduleWidgets.kpi(I18n.t("schedule.kpi.weekendShifts"),
+                String.valueOf(metrics.weekendShifts()), ScheduleWidgets.Tone.NEUTRAL));
+        tiles.add(ScheduleWidgets.kpi(I18n.t("schedule.kpi.cost"),
+                String.format(Locale.ROOT, "%.0f", metrics.estimatedCost()), ScheduleWidgets.Tone.NEUTRAL));
+        return ScheduleWidgets.panel(I18n.t("schedule.panel.kpis"), null, tiles);
     }
 
     /** The findings of the preflight check or the validation, blocking ones first. */
@@ -513,6 +563,261 @@ public class ScheduleView extends Div {
                 value -> service.saveMyGanttPreferences(new UserPreferenceDto(value))));
     }
 
+    private Component productionPanel(ScheduleDto schedule, ScheduleMetricsDto metrics) {
+        Div production = ScheduleWidgets.box("schedule-production");
+        if (metrics != null) {
+            long lateOrders = metrics.productionOrders().stream()
+                    .filter(ScheduleProductionOrderMetricDto::late).count();
+            long onTimeOrders = metrics.productionOrders().size() - lateOrders;
+            long overproducingLines = metrics.productionLines().stream()
+                    .filter(value -> Objects.requireNonNullElse(value.overproductionQuantity(), 0L) > 0).count();
+            production.add(ScheduleWidgets.callout(VaadinIcon.INFO_CIRCLE_O, "info",
+                    I18n.t("schedule.production.outcomeSummary", String.valueOf(onTimeOrders),
+                            String.valueOf(lateOrders), String.valueOf(overproducingLines))));
+        }
+        TabSheet subTabs = new TabSheet();
+        subTabs.addClassName("schedule-production-tabs");
+        subTabs.add(new Tab(I18n.t("schedule.production.tab.lines")),
+                productionLinesPanel(schedule, metrics));
+        subTabs.add(new Tab(I18n.t("schedule.production.tab.orders")), productionOrdersPanel(schedule));
+        production.add(subTabs);
+        return production;
+    }
+
+    private Component productionLinesPanel(ScheduleDto schedule, ScheduleMetricsDto metrics) {
+        Div lines = ScheduleWidgets.box("schedule-main");
+        if (metrics == null || metrics.productionLines().isEmpty()) {
+            lines.add(ScheduleWidgets.callout(VaadinIcon.INFO_CIRCLE_O, "info",
+                    I18n.t("schedule.production.lines.empty")));
+        } else {
+            lines.add(productionLineMetricsGrid(metrics.productionLines()));
+        }
+        lines.add(productionRunsPanel(schedule));
+        lines.add(productionActualsPanel(schedule));
+        return lines;
+    }
+
+    private Component productionActualsPanel(ScheduleDto schedule) {
+        List<ScheduleProductionActualDto> actuals = productionActuals(schedule);
+        if (actuals.isEmpty()) {
+            return ScheduleWidgets.panel(I18n.t("schedule.production.actuals.title"), null,
+                    ScheduleWidgets.callout(VaadinIcon.INFO_CIRCLE_O, "info",
+                            I18n.t("schedule.production.actuals.empty")));
+        }
+        Grid<ScheduleProductionActualDto> grid = new Grid<>(ScheduleProductionActualDto.class, false);
+        grid.addClassName("schedule-grid");
+        grid.addColumn(value -> value.workDate() == null ? "—" : value.workDate().toString())
+                .setHeader(I18n.t("schedule.production.actuals.date")).setAutoWidth(true);
+        grid.addColumn(value -> productionLineLabel(value.lineName(), null, value.lineId()))
+                .setHeader(I18n.t("schedule.production.line")).setAutoWidth(true).setFlexGrow(2);
+        grid.addColumn(value -> StringUtils.hasText(value.shiftName()) ? value.shiftName()
+                        : Objects.toString(value.shiftTemplateId(), "—"))
+                .setHeader(I18n.t("schedule.production.shift")).setAutoWidth(true);
+        grid.addColumn(value -> Objects.toString(value.producedQuantity(), "—"))
+                .setHeader(I18n.t("schedule.production.actuals.produced")).setAutoWidth(true);
+        grid.addColumn(value -> Objects.toString(value.scrapQuantity(), "—"))
+                .setHeader(I18n.t("schedule.production.actuals.scrap")).setAutoWidth(true);
+        grid.setItems(actuals);
+        grid.setAllRowsVisible(actuals.size() <= 10);
+        return ScheduleWidgets.panel(I18n.t("schedule.production.actuals.title"), null, grid);
+    }
+
+    private List<ScheduleProductionActualDto> productionActuals(ScheduleDto schedule) {
+        try {
+            ResponseEntity<ApsProductionModelView> response = productionModels.getModel(schedule.siteId());
+            if (response == null || !response.getStatusCode().is2xxSuccessful() || response.getBody() == null) {
+                throw new IllegalStateException("APS returned no production model.");
+            }
+            List<ApsProductionActualView> recordedActuals = response.getBody().getActuals();
+            if (recordedActuals == null) {
+                return List.of();
+            }
+            return recordedActuals.stream()
+                    .filter(actual -> actual.getWorkDate() != null
+                            && !actual.getWorkDate().isBefore(schedule.startDate())
+                            && !actual.getWorkDate().isAfter(schedule.endDate()))
+                    .sorted(Comparator.comparing(ApsProductionActualView::getWorkDate).reversed())
+                    .limit(20)
+                    .map(actual -> new ScheduleProductionActualDto(actual.getId(), actual.getLineId(),
+                            actual.getLineName(), actual.getWorkDate(), actual.getShiftTemplateId(),
+                            actual.getShiftName(), actual.getProducedQuantity(), actual.getScrapQuantity()))
+                    .toList();
+        } catch (RuntimeException exception) {
+            log.warn("Failed to load live production actuals for schedule {}; using its imported snapshot",
+                    schedule.id(), exception);
+            return schedule.productionActuals().stream()
+                    .sorted(Comparator.comparing(ScheduleProductionActualDto::workDate).reversed())
+                    .limit(20).toList();
+        }
+    }
+
+    private Component productionLineMetricsGrid(List<ScheduleProductionLineMetricDto> metrics) {
+        Grid<ScheduleProductionLineMetricDto> grid = new Grid<>(ScheduleProductionLineMetricDto.class, false);
+        grid.addClassName("schedule-grid");
+        grid.addColumn(value -> productionLineLabel(value.lineName(), value.lineCode(), value.lineId()))
+                .setHeader(I18n.t("schedule.production.line")).setAutoWidth(true).setFlexGrow(2);
+        grid.addColumn(value -> formatProductionQuantity(value.targetQuantity(), value.unit()))
+                .setHeader(I18n.t("schedule.production.target")).setAutoWidth(true).setFlexGrow(1);
+        grid.addColumn(value -> formatProductionQuantity(value.plannedQuantity(), value.unit()))
+                .setHeader(I18n.t("schedule.production.planned")).setAutoWidth(true).setFlexGrow(1);
+        grid.addComponentColumn(this::productionVariance)
+                .setHeader(I18n.t("schedule.production.variance")).setAutoWidth(true).setFlexGrow(2);
+        grid.setItems(metrics);
+        grid.setAllRowsVisible(metrics.size() <= 10);
+        return ScheduleWidgets.panel(I18n.t("schedule.production.lineObjectives"), null, grid);
+    }
+
+    private Component productionVariance(ScheduleProductionLineMetricDto metric) {
+        long target = Objects.requireNonNullElse(metric.targetQuantity(), 0L);
+        long planned = Objects.requireNonNullElse(metric.plannedQuantity(), 0L);
+        long difference = planned - target;
+        Span delta = new Span((difference > 0 ? "+" : "") + difference);
+        delta.getElement().getThemeList().add("badge "
+                + (difference > 0 ? "warning" : difference < 0 ? "error" : "success"));
+        ProgressBar progress = new ProgressBar();
+        progress.setValue(target <= 0 ? (planned > 0 ? 1 : 0) : Math.min(1, planned / (double) target));
+        progress.setWidth("9rem");
+        HorizontalLayout result = new HorizontalLayout(delta, progress);
+        result.setAlignItems(HorizontalLayout.Alignment.CENTER);
+        result.setPadding(false);
+        result.setSpacing(true);
+        return result;
+    }
+
+    private String formatProductionQuantity(Long quantity, String unit) {
+        if (quantity == null) {
+            return "—";
+        }
+        return quantity + (StringUtils.hasText(unit) ? " " + unit : "");
+    }
+
+    private Component productionRunsPanel(ScheduleDto schedule) {
+        List<ProductionRow> rows = new ArrayList<>();
+        Map<Long, List<ScheduleLineRunDto>> runsByLine = schedule.productionRuns().stream()
+                .collect(Collectors.groupingBy(ScheduleLineRunDto::lineId, TreeMap::new, Collectors.toList()));
+        Map<ProductionSlotKey, ScheduleLineRunDto> runsBySlot = new HashMap<>();
+        schedule.productionRuns().forEach(run -> runsBySlot.putIfAbsent(
+                new ProductionSlotKey(run.lineId(), run.workDate(), run.shiftTemplateId()), run));
+        runsByLine.forEach((lineId, lineRuns) -> {
+            ScheduleLineRunDto firstRun = lineRuns.get(0);
+            List<ProductionShift> lineShifts = lineRuns.stream()
+                    .map(run -> new ProductionShift(run.shiftTemplateId(), run.shiftName()))
+                    .distinct().sorted(Comparator.comparing(ProductionShift::name,
+                            Comparator.nullsLast(String::compareTo))).toList();
+            for (LocalDate day = schedule.startDate(); !day.isAfter(schedule.endDate()); day = day.plusDays(1)) {
+                for (ProductionShift shift : lineShifts) {
+                    ScheduleLineRunDto run = runsBySlot.get(new ProductionSlotKey(lineId, day, shift.id()));
+                    rows.add(new ProductionRow(
+                            productionLineLabel(firstRun.lineName(), firstRun.lineCode(), lineId), day,
+                            shift.name(), run == null ? "schedule.production.status.inactive"
+                            : "schedule.production.status.active",
+                            run == null ? null : run.guaranteedQuantity(), null));
+                }
+            }
+        });
+        schedule.findings().stream()
+                .filter(value -> "ProductionLine".equals(value.objectType()))
+                .filter(value -> value.code() != null)
+                .filter(value -> Set.of("LINE_WITHOUT_MACHINE_NEED", "MACHINE_WITHOUT_OPERATOR_PROFILE",
+                        "ALTERNATIVE_MACHINES_PROFILE_MISMATCH", "DEPENDENCY_ON_INACTIVE_LINE",
+                        "QUANTITY_DEPENDENCY_UNSUPPORTED", "LINE_SHIFT_NOT_OPERABLE",
+                        "LINE_NO_QUALIFIED_OPERATOR").contains(value.code()))
+                .forEach(value -> rows.add(new ProductionRow(
+                        Objects.toString(value.objectLabel(), value.objectId()), null, null,
+                        "schedule.production.status.blocked", null, value.message())));
+        if (rows.isEmpty()) {
+            return ScheduleWidgets.panel(I18n.t("schedule.production.runDetails"), null,
+                    ScheduleWidgets.callout(VaadinIcon.INFO_CIRCLE_O, "info",
+                            I18n.t("schedule.production.empty")));
+        }
+        Grid<ProductionRow> grid = new Grid<>(ProductionRow.class, false);
+        grid.addClassName("schedule-grid");
+        grid.addColumn(ProductionRow::line).setHeader(I18n.t("schedule.production.line"))
+                .setAutoWidth(true).setFlexGrow(2).setResizable(true);
+        grid.addColumn(value -> value.day() == null ? "—" : value.day().toString())
+                .setHeader(I18n.t("schedule.production.day")).setAutoWidth(true).setFlexGrow(0);
+        grid.addColumn(value -> Objects.toString(value.shift(), "—"))
+                .setHeader(I18n.t("schedule.production.shift")).setAutoWidth(true).setFlexGrow(1);
+        grid.addComponentColumn(value -> {
+                    Span status = new Span(I18n.t(value.statusKey()));
+                    boolean active = "schedule.production.status.active".equals(value.statusKey());
+                    boolean blocked = "schedule.production.status.blocked".equals(value.statusKey());
+                    status.getElement().getThemeList().add(active ? "badge success"
+                            : blocked ? "badge error" : "badge contrast");
+                    if (value.reason() != null) {
+                        status.getElement().setProperty("title", value.reason());
+                    }
+                    return status;
+                })
+                .setHeader(I18n.t("schedule.production.status")).setAutoWidth(true).setFlexGrow(0);
+        grid.addColumn(value -> value.quantity() == null ? "—" : value.quantity().toString())
+                .setHeader(I18n.t("schedule.production.quantity")).setAutoWidth(true).setFlexGrow(0);
+        grid.setItems(rows);
+        grid.setAllRowsVisible(rows.size() <= 10);
+        return ScheduleWidgets.panel(I18n.t("schedule.production.runDetails"), null, grid);
+    }
+
+    private Component productionOrdersPanel(ScheduleDto schedule) {
+        List<ScheduleOrderAllocationDto> orders = schedule.productionOrderAllocations();
+        if (orders.isEmpty()) {
+            return ScheduleWidgets.panel(I18n.t("schedule.production.tab.orders"), null,
+                    ScheduleWidgets.callout(VaadinIcon.INFO_CIRCLE_O, "info",
+                            I18n.t("schedule.production.orders.empty")));
+        }
+        Grid<ScheduleOrderAllocationDto> grid = new Grid<>(ScheduleOrderAllocationDto.class, false);
+        grid.addClassName("schedule-grid");
+        grid.addComponentColumn(order -> {
+                    Span reference = new Span(StringUtils.hasText(order.orderReference())
+                            ? order.orderReference() : Objects.toString(order.orderCode(),
+                            Objects.toString(order.orderId(), "—")));
+                    if (StringUtils.hasText(order.lineName())) {
+                        reference.getElement().setProperty("title", order.lineName());
+                    }
+                    return reference;
+                })
+                .setHeader(I18n.t("schedule.production.order.reference")).setAutoWidth(true).setFlexGrow(2);
+        grid.addColumn(order -> Objects.toString(order.requestedQuantity(), "—"))
+                .setHeader(I18n.t("schedule.production.order.requested")).setAutoWidth(true).setFlexGrow(1);
+        grid.addColumn(order -> Objects.toString(order.plannedQuantity(), "—"))
+                .setHeader(I18n.t("schedule.production.order.planned")).setAutoWidth(true).setFlexGrow(1);
+        grid.addColumn(order -> order.plannedFinishDate() == null ? "—" : order.plannedFinishDate().toString())
+                .setHeader(I18n.t("schedule.production.order.finish")).setAutoWidth(true).setFlexGrow(1);
+        grid.addComponentColumn(this::productionOrderStatus)
+                .setHeader(I18n.t("schedule.production.order.delay")).setAutoWidth(true).setFlexGrow(1);
+        grid.setItems(orders);
+        grid.setAllRowsVisible(orders.size() <= 10);
+        return ScheduleWidgets.panel(I18n.t("schedule.production.tab.orders"), null, grid);
+    }
+
+    private Span productionOrderStatus(ScheduleOrderAllocationDto order) {
+        long planned = Objects.requireNonNullElse(order.plannedQuantity(), 0L);
+        long requested = Objects.requireNonNullElse(order.requestedQuantity(), 0L);
+        long lateDays = Objects.requireNonNullElse(order.lateDays(), 0L);
+        Span status;
+        if (planned < requested) {
+            status = new Span(I18n.t("schedule.production.order.status.incomplete",
+                    String.valueOf(planned), String.valueOf(requested)));
+            status.getElement().getThemeList().add("badge error");
+        } else if (lateDays > 0) {
+            status = new Span(I18n.t("schedule.production.order.status.late", String.valueOf(lateDays)));
+            status.getElement().getThemeList().add("badge warning");
+        } else {
+            status = new Span(I18n.t("schedule.production.order.status.onTime"));
+            status.getElement().getThemeList().add("badge success");
+        }
+        return status;
+    }
+
+    private String productionLineLabel(String name, String code, Long id) {
+        if (StringUtils.hasText(name)) {
+            return name;
+        }
+        if (StringUtils.hasText(code)) {
+            return code;
+        }
+        return Objects.toString(id, "—");
+    }
+
     /** The grids: machine operations, employees per day and positions per day. */
     private Component tablesPanel(ScheduleDto schedule) {
         Div tables = ScheduleWidgets.box("schedule-main");
@@ -535,7 +840,8 @@ public class ScheduleView extends Div {
         }
         return switch (objectType) {
             case "Schedule", "ScheduleAssignment", "Employee", "EmployeeContract", "Machine",
-                 "MachineShiftRequirement", "CoverageRequirement", "PlanningInput" ->
+                 "MachineShiftRequirement", "CoverageRequirement", "PlanningInput", "ProductionLine",
+                 "ProductionOrder" ->
                     I18n.t("schedule.finding.objectType." + objectType.toLowerCase(Locale.ROOT));
             default -> objectType;
         };
@@ -788,7 +1094,7 @@ public class ScheduleView extends Div {
     }
 
     private ScheduleOptionsDialog optionsDialog(ScheduleDto schedule) {
-        return new ScheduleOptionsDialog(service, schedule, this::refresh);
+        return new ScheduleOptionsDialog(service, schedule, optimizationProfiles, this::refresh);
     }
 
     private Dialog publicationDialog(ScheduleDto schedule) {
@@ -986,12 +1292,19 @@ public class ScheduleView extends Div {
                         I18n.t("schedule.compare.scenario", String.valueOf(id)))));
         ComboBox<ScenarioJobOption> left = new ComboBox<>(I18n.t("schedule.compare.left"));
         ComboBox<ScenarioJobOption> right = new ComboBox<>(I18n.t("schedule.compare.right"));
+        ComboBox<ScenarioJobOption> applySelection = new ComboBox<>(I18n.t("schedule.compare.apply.selection"));
         left.setItems(options);
         right.setItems(options);
         left.setItemLabelGenerator(ScenarioJobOption::label);
         right.setItemLabelGenerator(ScenarioJobOption::label);
         left.setValue(options.get(0));
-        right.setValue(options.get(1));
+        right.setValue(options.size() > 1 ? options.get(1) : null);
+        List<ScenarioJobOption> scenarios = options.stream()
+                .filter(option -> !Objects.equals(option.jobId(), schedule.planJobId()))
+                .toList();
+        applySelection.setItems(scenarios);
+        applySelection.setItemLabelGenerator(ScenarioJobOption::label);
+        applySelection.setValue(scenarios.isEmpty() ? null : scenarios.get(0));
         VerticalLayout results = new VerticalLayout();
         Button compare = new Button(I18n.t("schedule.compare.run"), event -> {
             if (left.getValue() == null || right.getValue() == null
@@ -1000,23 +1313,61 @@ public class ScheduleView extends Div {
                 return;
             }
             try {
-                ResponseEntity<ScenarioComparison> response = service.compareScenarios(schedule.id(),
+                ResponseEntity<ScheduleScenarioComparisonDto> response = service.compareScenariosDetailed(schedule.id(),
                         left.getValue().jobId(), right.getValue().jobId());
                 if (response == null || response.getBody() == null) {
                     throw new IllegalStateException("No scenario comparison was returned.");
                 }
-                ScenarioComparison comparison = response.getBody();
+                ScheduleScenarioComparisonDto comparison = response.getBody();
+                ScheduleScenarioComparisonDto.ScenarioMetrics leftMetrics = comparison.left();
+                ScheduleScenarioComparisonDto.ScenarioMetrics rightMetrics = comparison.right();
+                Grid<ScheduleScenarioComparisonDto.ScenarioMetrics> metrics =
+                        new Grid<>(ScheduleScenarioComparisonDto.ScenarioMetrics.class, false);
+                metrics.addColumn(value -> options.stream()
+                                .filter(option -> Objects.equals(option.jobId(), value.jobId()))
+                                .map(ScenarioJobOption::label).findFirst().orElse(String.valueOf(value.jobId())))
+                        .setHeader(I18n.t("schedule.compare.scenario.column"));
+                metrics.addColumn(new ComponentRenderer<Span, ScheduleScenarioComparisonDto.ScenarioMetrics>(
+                        value -> scenarioMetric(
+                                NumberFormat.getNumberInstance(Locale.getDefault())
+                                        .format(value.estimatedCost()),
+                                value.estimatedCost() <= Math.min(leftMetrics.estimatedCost(),
+                                        rightMetrics.estimatedCost()))))
+                        .setHeader(I18n.t("schedule.compare.cost"));
+                metrics.addColumn(new ComponentRenderer<Span, ScheduleScenarioComparisonDto.ScenarioMetrics>(
+                        value -> scenarioMetric(String.valueOf(value.lateOrders()),
+                                value.lateOrders()
+                                        <= Math.min(leftMetrics.lateOrders(), rightMetrics.lateOrders()))))
+                        .setHeader(I18n.t("schedule.compare.lateOrders"));
+                metrics.addColumn(new ComponentRenderer<Span, ScheduleScenarioComparisonDto.ScenarioMetrics>(
+                        value -> scenarioMetric(String.valueOf(value.cumulativeLateDays()),
+                                value.cumulativeLateDays() <= Math.min(leftMetrics.cumulativeLateDays(),
+                                        rightMetrics.cumulativeLateDays()))))
+                        .setHeader(I18n.t("schedule.compare.lateDays"));
+                metrics.addColumn(new ComponentRenderer<Span, ScheduleScenarioComparisonDto.ScenarioMetrics>(
+                        value -> scenarioMetric(value.objectivesAchieved() + "/" + value.objectivesTotal(),
+                                objectiveRate(value) >= Math.max(objectiveRate(leftMetrics),
+                                        objectiveRate(rightMetrics)))))
+                        .setHeader(I18n.t("schedule.compare.objectives"));
+                metrics.addColumn(new ComponentRenderer<Span, ScheduleScenarioComparisonDto.ScenarioMetrics>(
+                        value -> scenarioMetric(String.valueOf(value.assignmentChanges()),
+                                value.assignmentChanges() <= Math.min(leftMetrics.assignmentChanges(),
+                                        rightMetrics.assignmentChanges()))))
+                        .setHeader(I18n.t("schedule.compare.changes"));
+                metrics.setItems(leftMetrics, rightMetrics);
+                ScenarioComparison assignmentComparison = comparison.assignmentComparison();
                 results.removeAll();
-                results.add(new Span(I18n.t("schedule.compare.added",
-                                String.valueOf(comparison.added().size()))),
+                results.add(new H3(I18n.t("schedule.compare.metrics")), metrics,
+                        new Span(I18n.t("schedule.compare.added",
+                                String.valueOf(assignmentComparison.added().size()))),
                         new Span(I18n.t("schedule.compare.removed",
-                                String.valueOf(comparison.removed().size()))),
+                                String.valueOf(assignmentComparison.removed().size()))),
                         new Span(I18n.t("schedule.compare.moved",
-                                String.valueOf(comparison.moved().size()))),
+                                String.valueOf(assignmentComparison.moved().size()))),
                         new Span(I18n.t("schedule.compare.unplanned",
-                                String.valueOf(comparison.unplannedTaskDelta()))),
+                                String.valueOf(assignmentComparison.unplannedTaskDelta()))),
                         new Span(I18n.t("schedule.compare.violations",
-                                String.valueOf(comparison.constraintViolationDelta()))));
+                                String.valueOf(assignmentComparison.constraintViolationDelta()))));
                 Grid<ScenarioComparison.TierDelta> tiers = new Grid<>(ScenarioComparison.TierDelta.class, false);
                 tiers.addColumn(ScenarioComparison.TierDelta::tier).setHeader(I18n.t("schedule.compare.tier"));
                 tiers.addColumn(ScenarioComparison.TierDelta::leftValue)
@@ -1025,16 +1376,58 @@ public class ScheduleView extends Div {
                         .setHeader(I18n.t("schedule.compare.rightValue"));
                 tiers.addColumn(ScenarioComparison.TierDelta::delta)
                         .setHeader(I18n.t("schedule.compare.delta"));
-                tiers.setItems(comparison.tierDeltas());
+                tiers.setItems(comparison.assignmentComparison().tierDeltas());
                 results.add(tiers);
             } catch (RuntimeException exception) {
                 log.error("Failed to compare Workforce scenarios for schedule {}", schedule.id(), exception);
                 AppNotifications.error(I18n.t("schedule.compare.error"));
             }
         });
-        dialog.add(new HorizontalLayout(left, right), results);
+        compare.setEnabled(options.size() > 1);
+        Button apply = new Button(I18n.t("schedule.compare.apply"), event -> {
+            ScenarioJobOption selected = applySelection.getValue();
+            if (selected == null) {
+                AppNotifications.warning(I18n.t("schedule.compare.selectDifferent"));
+                return;
+            }
+            ConfirmDialog confirmation = new ConfirmDialog();
+            confirmation.setHeader(I18n.t("schedule.compare.apply"));
+            confirmation.setText(I18n.t("schedule.compare.apply.confirm", selected.label()));
+            confirmation.setCancelable(true);
+            confirmation.setCancelText(I18n.t("schedule.assignment.delete.cancel"));
+            confirmation.setConfirmText(I18n.t("schedule.compare.apply"));
+            confirmation.addConfirmListener(confirmEvent -> {
+                try {
+                    service.applyScenario(schedule.id(), selected.jobId());
+                    dialog.close();
+                    refresh();
+                    AppNotifications.success(I18n.t("schedule.compare.apply.success"));
+                } catch (RuntimeException exception) {
+                    log.error("Failed to apply Workforce scenario {} to schedule {}",
+                            selected.jobId(), schedule.id(), exception);
+                    AppNotifications.error(I18n.t("schedule.compare.apply.error", exception.getMessage()));
+                }
+            });
+            confirmation.open();
+        });
+        apply.setEnabled(!scenarios.isEmpty());
+        dialog.add(new HorizontalLayout(left, right), results,
+                new HorizontalLayout(applySelection, apply));
         dialog.getFooter().add(new Button(I18n.t("schedule.assignment.delete.cancel"), event -> dialog.close()), compare);
         return dialog;
+    }
+
+    private Span scenarioMetric(String value, boolean best) {
+        Span metric = new Span(value);
+        if (best) {
+            metric.getStyle().set("font-weight", "700");
+        }
+        return metric;
+    }
+
+    private double objectiveRate(ScheduleScenarioComparisonDto.ScenarioMetrics metrics) {
+        return metrics.objectivesTotal() == 0 ? 1
+                : (double) metrics.objectivesAchieved() / metrics.objectivesTotal();
     }
 
     private Dialog reportDialog(ScheduleDto schedule) {
@@ -1153,6 +1546,16 @@ public class ScheduleView extends Div {
     }
 
     private record ReportMetric(String name, String value) {
+    }
+
+    private record ProductionRow(String line, LocalDate day, String shift, String statusKey,
+                                 Long quantity, String reason) {
+    }
+
+    private record ProductionShift(Long id, String name) {
+    }
+
+    private record ProductionSlotKey(Long lineId, LocalDate day, Long shiftId) {
     }
 
     private record ScenarioJobOption(Long jobId, String label) {

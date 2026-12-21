@@ -9,6 +9,7 @@ import com.vaadin.flow.spring.annotation.SpringComponent;
 import eu.isygoit.dto.common.PaginatedResponseDto;
 import eu.isygoit.dto.data.MachineShiftRequirementDto;
 import eu.isygoit.i18n.I18n;
+import eu.isygoit.ui.plan.workforce.views.common.dialog.WorkforceEntityDetailsDialog;
 import eu.isygoit.plan.feign.workforce.MachineFeignService;
 import eu.isygoit.plan.feign.workforce.MachineShiftRequirementFeignService;
 import eu.isygoit.plan.feign.workforce.QualificationFeignService;
@@ -18,6 +19,7 @@ import eu.isygoit.ui.common.view.AbstractPaginatedView;
 import eu.isygoit.ui.plan.workforce.layout.WorkforceMainLayout;
 import eu.isygoit.ui.plan.workforce.views.common.WorkforceCriteriaSupport;
 import eu.isygoit.ui.plan.workforce.views.common.WorkforceGridColumns;
+import eu.isygoit.ui.plan.workforce.views.machines.dialog.MachineShiftRequirementFormDialog;
 import jakarta.annotation.security.PermitAll;
 import org.springframework.beans.factory.annotation.Autowired;
 
@@ -84,8 +86,11 @@ public class MachineShiftRequirementView extends AbstractPaginatedView<MachineSh
         grid.addColumn(value -> value.getQualificationNeeds() == null ? 0 : value.getQualificationNeeds().size())
                 .setHeader(I18n.t("machine.requirement.qualifications")).setAutoWidth(true);
         WorkforceGridColumns.activeColumn(grid, I18n.t("machine.field.active"), MachineShiftRequirementDto::getActive);
-        WorkforceGridColumns.actionsColumn(grid, List.of(WorkforceGridColumns.RowAction.of(
-                VaadinIcon.EDIT, I18n.t("machine.action.edit"), this::openUpdateDialog)));
+        WorkforceGridColumns.actionsColumn(grid, List.of(
+                WorkforceGridColumns.RowAction.<MachineShiftRequirementDto>of(VaadinIcon.EYE,
+                        I18n.t("common.action.view"), this::openDetailsDialog),
+                WorkforceGridColumns.RowAction.<MachineShiftRequirementDto>of(
+                        VaadinIcon.EDIT, I18n.t("machine.action.edit"), this::openUpdateDialog)));
         return true;
     }
 
@@ -110,6 +115,36 @@ public class MachineShiftRequirementView extends AbstractPaginatedView<MachineSh
     public void openUpdateDialog(MachineShiftRequirementDto value) {
         new MachineShiftRequirementFormDialog(this, service, machines, shifts, skills,
                 qualifications, value, this::refresh).open();
+    }
+
+    public void openDetailsDialog(MachineShiftRequirementDto value) {
+        WorkforceEntityDetailsDialog.open(
+                value.getMachine() == null ? null : value.getMachine().getName(), value,
+                WorkforceEntityDetailsDialog.field("machine.field.name", VaadinIcon.COG,
+                        value.getMachine() == null ? null : value.getMachine().getName()),
+                WorkforceEntityDetailsDialog.field("coverage.field.shift", VaadinIcon.CLOCK,
+                        value.getShiftTemplate() == null ? null : value.getShiftTemplate().getName()),
+                WorkforceEntityDetailsDialog.enumerationLowerCase("coverage.field.dayType", VaadinIcon.CALENDAR,
+                        value.getDayType(), "coverage.dayType."),
+                WorkforceEntityDetailsDialog.field("coverage.field.startDate", VaadinIcon.CALENDAR,
+                        value.getStartDate()),
+                WorkforceEntityDetailsDialog.field("coverage.field.endDate", VaadinIcon.CALENDAR,
+                        value.getEndDate()),
+                WorkforceEntityDetailsDialog.field("machine.requirement.operators", VaadinIcon.USERS,
+                        value.getOperatorCount()),
+                WorkforceEntityDetailsDialog.field("coverage.field.skills", VaadinIcon.STAR,
+                        value.getSkillNeeds() == null ? null : value.getSkillNeeds().stream()
+                                .map(need -> need.getSkill() == null ? null
+                                        : need.getSkill().getName() + " (≥ " + need.getMinimumLevel() + ")")
+                                .filter(skill -> skill != null)
+                                .collect(java.util.stream.Collectors.joining(", "))),
+                WorkforceEntityDetailsDialog.field("machine.requirement.qualifications", VaadinIcon.CHECK,
+                        value.getQualificationNeeds() == null ? null : value.getQualificationNeeds().stream()
+                                .map(need -> need.getQualification() == null
+                                        ? null : need.getQualification().getName())
+                                .filter(name -> name != null)
+                                .collect(java.util.stream.Collectors.joining(", "))),
+                WorkforceEntityDetailsDialog.active("machine.field.active", VaadinIcon.CHECK, value.getActive()));
     }
 
     @Override protected String getTitleKey() { return "machine.requirement.view.title"; }

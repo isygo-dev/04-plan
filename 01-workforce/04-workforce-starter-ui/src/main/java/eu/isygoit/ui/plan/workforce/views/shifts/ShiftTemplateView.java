@@ -10,12 +10,14 @@ import eu.isygoit.dto.common.PaginatedResponseDto;
 import eu.isygoit.dto.data.ShiftTemplateDto;
 import eu.isygoit.dto.data.SiteDto;
 import eu.isygoit.i18n.I18n;
+import eu.isygoit.ui.plan.workforce.views.common.dialog.WorkforceEntityDetailsDialog;
 import eu.isygoit.plan.feign.workforce.ShiftTemplateFeignService;
 import eu.isygoit.plan.feign.workforce.SiteFeignService;
 import eu.isygoit.ui.common.view.AbstractPaginatedView;
 import eu.isygoit.ui.plan.workforce.layout.WorkforceMainLayout;
 import eu.isygoit.ui.plan.workforce.views.common.WorkforceCriteriaSupport;
 import eu.isygoit.ui.plan.workforce.views.common.WorkforceGridColumns;
+import eu.isygoit.ui.plan.workforce.views.shifts.dialog.ShiftTemplateFormDialog;
 import jakarta.annotation.security.PermitAll;
 import org.springframework.beans.factory.annotation.Autowired;
 
@@ -73,8 +75,11 @@ public class ShiftTemplateView extends AbstractPaginatedView<ShiftTemplateDto> {
         grid.addColumn(ShiftTemplateDto::getNetDurationMinutes)
                 .setHeader(I18n.t("shiftTemplate.field.netDuration")).setAutoWidth(true);
         WorkforceGridColumns.activeColumn(grid, I18n.t("shiftTemplate.field.active"), ShiftTemplateDto::getActive);
-        WorkforceGridColumns.actionsColumn(grid, List.of(WorkforceGridColumns.RowAction.<ShiftTemplateDto>of(
-                VaadinIcon.EDIT, I18n.t("shiftTemplate.action.edit"), this::openUpdateDialog)));
+        WorkforceGridColumns.actionsColumn(grid, List.of(
+                WorkforceGridColumns.RowAction.<ShiftTemplateDto>of(VaadinIcon.EYE,
+                        I18n.t("common.action.view"), this::openDetailsDialog),
+                WorkforceGridColumns.RowAction.<ShiftTemplateDto>of(
+                        VaadinIcon.EDIT, I18n.t("shiftTemplate.action.edit"), this::openUpdateDialog)));
         return true;
     }
 
@@ -92,6 +97,26 @@ public class ShiftTemplateView extends AbstractPaginatedView<ShiftTemplateDto> {
 
     public void openUpdateDialog(ShiftTemplateDto shift) {
         new ShiftTemplateFormDialog(this, service, sites, shift, this::refresh).open();
+    }
+
+    public void openDetailsDialog(ShiftTemplateDto shift) {
+        WorkforceEntityDetailsDialog.open(shift.getName(), shift,
+                WorkforceEntityDetailsDialog.field("shiftTemplate.field.name", VaadinIcon.CLOCK, shift.getName()),
+                WorkforceEntityDetailsDialog.field("shiftTemplate.field.site", VaadinIcon.MAP_MARKER,
+                        shift.getSite() == null ? null : shift.getSite().getName()),
+                WorkforceEntityDetailsDialog.field("shiftTemplate.field.category", VaadinIcon.TAGS,
+                        shift.getCategory()),
+                WorkforceEntityDetailsDialog.field("shiftTemplate.field.start", VaadinIcon.CLOCK, shift.getStartTime()),
+                WorkforceEntityDetailsDialog.field("shiftTemplate.field.end", VaadinIcon.CLOCK, shift.getEndTime()),
+                WorkforceEntityDetailsDialog.field("shiftTemplate.field.pause", VaadinIcon.HOURGLASS,
+                        shift.getPauseMinutes()),
+                WorkforceEntityDetailsDialog.field("shiftTemplate.field.netDuration", VaadinIcon.CLOCK,
+                        shift.getNetDurationMinutes()),
+                WorkforceEntityDetailsDialog.field("shiftTemplate.field.breaks", VaadinIcon.CLOCK,
+                        shift.getBreaks() == null ? null : shift.getBreaks().stream()
+                                .map(value -> value.getStartTime() + "–" + value.getEndTime())
+                                .collect(java.util.stream.Collectors.joining(", "))),
+                WorkforceEntityDetailsDialog.active("shiftTemplate.field.active", VaadinIcon.CHECK, shift.getActive()));
     }
 
     @Override protected String getTitleKey() { return "shiftTemplate.view.title"; }

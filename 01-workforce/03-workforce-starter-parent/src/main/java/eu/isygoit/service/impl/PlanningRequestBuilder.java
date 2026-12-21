@@ -105,6 +105,23 @@ public class PlanningRequestBuilder {
                              List<EmployeePreference> preferences,
                              List<ScheduleAssignment> lockedAssignments,
                              eu.isygoit.remote.aps.ApsProductionModel productionModel) {
+        return build(schedule, employees, requirements, machineRequirements, teams, availabilities, blocks, leaves,
+                contracts, calendarEntries, preferences, lockedAssignments, productionModel, List.of());
+    }
+
+    public BuildResult build(Schedule schedule, List<Employee> employees,
+                             List<CoverageRequirement> requirements,
+                             List<MachineShiftRequirement> machineRequirements,
+                             List<Team> teams,
+                             List<EmployeeAvailability> availabilities,
+                             List<EmployeeAvailabilityBlock> blocks,
+                             List<LeaveRequest> leaves,
+                             List<EmployeeContract> contracts,
+                             List<WorkforceCalendarEntry> calendarEntries,
+                             List<EmployeePreference> preferences,
+                             List<ScheduleAssignment> lockedAssignments,
+                             eu.isygoit.remote.aps.ApsProductionModel productionModel,
+                             List<ProductionEvent> productionEvents) {
         Objects.requireNonNull(schedule, "schedule");
         Set<Long> chainMachineIds = ProductionRequestBuilder.chainMachineIds(productionModel,
                 schedule.getSite().getId());
@@ -152,7 +169,7 @@ public class PlanningRequestBuilder {
             resourceIds.put(employee.getId(), resourceId);
             resources.add(new Resource(resourceId, "employee", null, 1, skillCodes(employee, schedule),
                     Set.of(), null, unavailable(employee, schedule, zone, horizonStart, horizonEnd,
-                    availabilities, blocks, leaves), 0.0, 0.0, null, null,
+                    availabilities, blocks, leaves), resourceCostPerTick(employee, contracts, schedule), 0.0, null, null,
                     Map.of("workforceFteMilli", fteMilli(employee, contracts, schedule))));
         }
         Map<Long, String> machineResourceIds = new HashMap<>();
@@ -371,7 +388,8 @@ public class PlanningRequestBuilder {
             new ProductionRequestBuilder(this).build(new ProductionRequestBuilder.Input(schedule, productionModel,
                     zone, horizon, horizonEnd, sortedEmployees, resourceIds, sortedTeams, contracts, availabilities,
                     blocks, calendarEntries, preferences, productionRequirements, resources, tasks, taskIds,
-                    constraints, productionObjectives, warnings, forbiddenTeamEmployeePairs, addedTeamResourceIds));
+                    constraints, productionObjectives, warnings, forbiddenTeamEmployeePairs, addedTeamResourceIds,
+                    productionEvents));
         }
         if (!forbiddenTeamEmployeePairs.isEmpty()) {
             constraints.add(new Constraint("workforce-team-membership", "forbidden_pair",
@@ -387,7 +405,48 @@ public class PlanningRequestBuilder {
                     null, 0, null));
         }
         addContractHourLimits(constraints, sortedEmployees, contracts, resourceIds, schedule, warnings);
+        OptimizationProfile optimizationProfile = schedule.getOptimizationProfile();
+        if (optimizationProfile != null) {
+            int overtimeWeight = optimizationProfile.getOvertime();
+            constraints.removeIf(constraint -> constraint.id() != null
+                    && constraint.id().startsWith("contract-overtime-week-")
+                    && overtimeWeight == 0);
+            if (overtimeWeight > 0) {
+                for (int index = 0; index < constraints.size(); index++) {
+                    Constraint constraint = constraints.get(index);
+                    if (constraint.id() != null && constraint.id().startsWith("contract-overtime-week-")) {
+                        constraints.set(index, new Constraint(constraint.id(), constraint.type(),
+                                constraint.enforcement(), constraint.scope(), constraint.params(),
+                                constraint.relaxation(), overtimeWeight, constraint.tier()));
+                    }
+                }
+            }
+        }
         List<Objective> objectives = new ArrayList<>(productionObjectives);
+        if (optimizationProfile != null) {
+            if (optimizationProfile.getDeadlines() > 0 && tasks.stream().anyMatch(task -> task.dueDate() != null)) {
+                objectives.add(new Objective("workforce-profile-deadlines", "minimize_total_tardiness",
+                        optimizationProfile.getDeadlines(), 4, null, ConstraintScope.all(),
+                        Map.of("weightBy", "PRIORITY")));
+            }
+            if (optimizationProfile.getMachineUse() > 0 && resources.stream()
+                    .anyMatch(resource -> "machine".equals(resource.typeId()) && resource.capacity() == 1)) {
+                objectives.add(new Objective("workforce-profile-machine-use", "minimize_idle",
+                        optimizationProfile.getMachineUse(), 4, null,
+                        new ConstraintScope("resourceType", "machine"), Map.of()));
+            }
+            if (optimizationProfile.getSetups() > 0 && resources.stream()
+                    .anyMatch(resource -> resource.setupMatrixId() != null)) {
+                objectives.add(new Objective("workforce-profile-setups", "minimize_setup",
+                        optimizationProfile.getSetups(), 4, null,
+                        new ConstraintScope("resourceType", "machine"), Map.of()));
+            }
+            if (optimizationProfile.getCost() > 0 && resources.stream()
+                    .anyMatch(resource -> resource.costPerTick() > 0 || resource.costPerUse() > 0)) {
+                objectives.add(new Objective("workforce-profile-cost", "minimize_resource_cost",
+                        optimizationProfile.getCost(), 4, null, ConstraintScope.all(), Map.of()));
+            }
+        }
         if (tasks.stream().anyMatch(task -> !task.preferences().isEmpty())) {
             objectives.add(new Objective("workforce-preference-penalty", "minimize_preference_penalty",
                     1, 1, null, ConstraintScope.all(), Map.of()));
@@ -813,6 +872,23 @@ public class PlanningRequestBuilder {
                     new ConstraintScope("resource", resourceIds.get(employee.getId())),
                     params, null, 0, null));
         }
+    }
+
+    private double resourceCostPerTick(Employee employee, List<EmployeeContract> contracts, Schedule schedule) {
+        java.math.BigDecimal hourlyRate = contracts.stream()
+                .filter(contract -> contract.getEmployee() != null
+                        && Objects.equals(contract.getEmployee().getId(), employee.getId())
+                        && Boolean.TRUE.equals(contract.getActive())
+                        && contract.getHourlyRate() != null
+                        && contract.getHourlyRate().signum() >= 0
+                        && !contract.getStartDate().isAfter(schedule.getEndDate())
+                        && (contract.getEndDate() == null
+                        || !contract.getEndDate().isBefore(schedule.getStartDate())))
+                .map(EmployeeContract::getHourlyRate)
+                .max(java.util.Comparator.naturalOrder())
+                .orElse(java.math.BigDecimal.ZERO);
+        return hourlyRate.divide(java.math.BigDecimal.valueOf(60), 6,
+                java.math.RoundingMode.HALF_UP).doubleValue();
     }
 
     private int fteMilli(Employee employee, List<EmployeeContract> contracts, Schedule schedule) {

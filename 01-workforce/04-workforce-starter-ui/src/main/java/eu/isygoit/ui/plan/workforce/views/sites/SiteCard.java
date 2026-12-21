@@ -38,12 +38,14 @@ public final class SiteCard extends BaseCodeAssignableCard<SiteView, Void, SiteD
     @Override
     protected List<Button> buildActionButtons() {
         boolean active = Boolean.TRUE.equals(item.getActive());
+        Button details = WorkforceCardActions.icon(VaadinIcon.EYE,
+                "common.action.view", () -> parentView.openDetailsDialog(item));
         Button edit = WorkforceCardActions.icon(VaadinIcon.EDIT,
                 "workforce.card.action.edit.tooltip", () -> parentView.openUpdateDialog(item));
         Button toggle = WorkforceCardActions.icon(active ? VaadinIcon.POWER_OFF : VaadinIcon.CHECK,
                 active ? "workforce.card.action.deactivate.tooltip" : "workforce.card.action.activate.tooltip",
                 () -> onToggleActive.accept(item));
-        return List.of(edit, toggle);
+        return List.of(details, edit, toggle);
     }
 
     @Override

@@ -15,7 +15,7 @@ import jakarta.persistence.ManyToOne;
 import jakarta.persistence.SequenceGenerator;
 import jakarta.persistence.Table;
 import lombok.AllArgsConstructor;
-import lombok.Data;
+import lombok.*;
 import lombok.NoArgsConstructor;
 import lombok.experimental.SuperBuilder;
 import org.hibernate.annotations.ColumnDefault;
@@ -74,6 +74,14 @@ public class ScheduleLineRun extends AuditableEntity<Long> implements ITenantAss
      */
     @Column(name = "guaranteed_quantity", nullable = false)
     private Long guaranteedQuantity;
+
+    /**
+     * Quantity recomputed from the machines selected by the solver.
+     */
+    @Builder.Default
+    @ColumnDefault("0")
+    @Column(name = "planned_quantity", nullable = false)
+    private Long plannedQuantity = 0L;
 
     @Column(name = "source_job_id")
     private Long sourceJobId;

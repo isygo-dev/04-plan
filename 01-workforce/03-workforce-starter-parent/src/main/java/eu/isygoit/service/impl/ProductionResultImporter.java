@@ -10,6 +10,10 @@ import eu.isygoit.model.Schedule;
 import eu.isygoit.model.ScheduleLineRun;
 import eu.isygoit.model.ShiftTemplate;
 import eu.isygoit.model.Team;
+import eu.isygoit.remote.aps.ApsLineMachineNeed;
+import eu.isygoit.remote.aps.ApsLineNeedMachine;
+import eu.isygoit.remote.aps.ApsProductionLine;
+import eu.isygoit.remote.aps.ApsProductionModel;
 
 import java.time.Instant;
 import java.time.LocalDate;
@@ -25,10 +29,11 @@ import java.util.TreeMap;
 import java.util.stream.Collectors;
 
 /**
- * Turns the production tasks of a Plan Core result (runs and operators) into Workforce data and re-checks, from the
- * stored request alone, what the solver promised: every selected run is fully staffed, its predecessors are selected,
- * and no machine runs more simultaneous runs than its capacity. Pure: it persists nothing and throws
- * {@link IllegalArgumentException} with a short reason when the result cannot be trusted.
+ * Turns the production tasks of a Plan Core result (runs and operators) into Workforce data and re-checks what the
+ * solver promised: every selected run is fully staffed, its predecessors are selected, and no machine runs more
+ * simultaneous runs than its capacity. Planned quantities are recalculated from the matching APS snapshot and
+ * selected machines. Pure: it persists nothing and throws {@link IllegalArgumentException} when the result cannot
+ * be trusted.
  */
 final class ProductionResultImporter {
 
@@ -46,7 +51,8 @@ final class ProductionResultImporter {
     static Imported importAll(String tenant, Schedule schedule, Long jobId, List<Assignment> production,
                               Map<String, Task> submittedTasks, Map<String, Employee> employeesByResource,
                               Map<String, Machine> machinesByResource, List<Team> teams,
-                              Map<Long, ShiftTemplate> shifts, Set<String> lockedTaskIds) {
+                              Map<Long, ShiftTemplate> shifts, Set<String> lockedTaskIds,
+                              ApsProductionModel productionModel) {
         Map<String, Assignment> selected = new HashMap<>();
         production.forEach(assignment -> selected.put(assignment.taskId(), assignment));
         Map<String, Map<Integer, List<Machine>>> machinesByRun = new HashMap<>();
@@ -88,12 +94,18 @@ final class ProductionResultImporter {
             if (shift == null) {
                 throw new IllegalArgumentException("A production run references an unknown shift.");
             }
+            ApsProductionLine line = productionModel.getLines().stream()
+                    .filter(value -> Objects.equals(value.getId(), longOf(attributes.get("lineId"))))
+                    .findFirst().orElseThrow(() ->
+                            new IllegalArgumentException("A production run references an unknown APS line."));
+            long plannedQuantity = plannedQuantity(line, perNeed);
             runs.add(ScheduleLineRun.builder().tenant(tenant).schedule(schedule)
                     .lineId(longOf(attributes.get("lineId")))
                     .lineCode(text(attributes.get("lineCode"))).lineName(text(attributes.get("lineName")))
                     .projectId(zeroToNull(longOf(attributes.get("projectId"))))
                     .workDate(LocalDate.parse(String.valueOf(attributes.get("workDate")))).shiftTemplate(shift)
-                    .guaranteedQuantity(longOf(attributes.get("guaranteedQuantity"))).sourceJobId(jobId)
+                    .guaranteedQuantity(longOf(attributes.get("guaranteedQuantity")))
+                    .plannedQuantity(plannedQuantity).sourceJobId(jobId)
                     .sourceTaskId(assignment.taskId()).build());
         }
         checkFullyStaffed(submittedTasks, selected);
@@ -137,6 +149,38 @@ final class ProductionResultImporter {
                     workDate, assignment.start(), assignment.end()));
         }
         return new Imported(runs, operators);
+    }
+
+    private static long plannedQuantity(ApsProductionLine line, Map<Integer, List<Machine>> machinesByNeed) {
+        if (line.getRatePerShift() == null || line.getRatePerShift() < 1
+                || line.getMachineNeeds() == null || line.getMachineNeeds().isEmpty()
+                || line.getNeedMachines() == null || machinesByNeed.size() != line.getMachineNeeds().size()) {
+            throw new IllegalArgumentException("A production line lacks the data required to calculate its output.");
+        }
+        int slowest = 100;
+        for (Map.Entry<Integer, List<Machine>> entry : machinesByNeed.entrySet()) {
+            int needIndex = entry.getKey() - 1;
+            if (needIndex < 0 || needIndex >= line.getMachineNeeds().size()) {
+                throw new IllegalArgumentException("A production run references an unknown machine need.");
+            }
+            ApsLineMachineNeed need = line.getMachineNeeds().get(needIndex);
+            if (need.getMachineCount() == null || need.getMachineCount() != entry.getValue().size()) {
+                throw new IllegalArgumentException("A production run does not satisfy its APS machine need.");
+            }
+            for (Machine machine : entry.getValue()) {
+                ApsLineNeedMachine selected = line.getNeedMachines().stream()
+                        .filter(value -> Objects.equals(value.getMachineId(), machine.getId())
+                                && value.getNeedLabel() != null && need.getLabel() != null
+                                && value.getNeedLabel().equalsIgnoreCase(need.getLabel()))
+                        .findFirst().orElseThrow(() -> new IllegalArgumentException(
+                                "A selected machine is not compatible with its APS machine need."));
+                if (selected.getSpeedPercent() != null) {
+                    slowest = Math.min(slowest, selected.getSpeedPercent());
+                }
+            }
+        }
+        int yield = line.getYieldPercent() == null ? 100 : line.getYieldPercent();
+        return (long) Math.floor(line.getRatePerShift() * (slowest / 100.0) * (yield / 100.0));
     }
 
     /** Every operator task of a selected run is selected, and no operator is selected without its run. */

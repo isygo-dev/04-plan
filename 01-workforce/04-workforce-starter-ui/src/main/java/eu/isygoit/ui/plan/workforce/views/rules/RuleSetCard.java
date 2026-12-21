@@ -42,7 +42,9 @@ public final class RuleSetCard extends BaseCodeAssignableCard<RuleSetView, Void,
                         : "workforce.card.action.activate.tooltip",
                 () -> onToggleActive.accept(item));
         toggle.setEnabled(!Boolean.TRUE.equals(item.getLocked()));
-        return List.of(WorkforceCardActions.icon(VaadinIcon.EDIT,
+        return List.of(WorkforceCardActions.icon(VaadinIcon.EYE,
+                        "common.action.view", () -> parentView.openDetailsDialog(item)),
+                WorkforceCardActions.icon(VaadinIcon.EDIT,
                         "workforce.card.action.edit.tooltip", () -> parentView.openUpdateDialog(item)),
                 toggle);
     }

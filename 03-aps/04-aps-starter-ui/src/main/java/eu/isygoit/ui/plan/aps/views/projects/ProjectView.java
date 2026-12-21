@@ -15,6 +15,8 @@ import eu.isygoit.ui.common.view.AbstractPaginatedView;
 import eu.isygoit.ui.plan.aps.layout.ApsMainLayout;
 import eu.isygoit.ui.plan.aps.views.common.ApsCriteriaSupport;
 import eu.isygoit.ui.plan.aps.views.common.ApsGridColumns;
+import eu.isygoit.ui.plan.aps.views.common.dialog.ApsEntityDetailsDialog;
+import eu.isygoit.ui.plan.aps.views.projects.dialog.ProjectFormDialog;
 import jakarta.annotation.security.PermitAll;
 import org.springframework.beans.factory.annotation.Autowired;
 
@@ -75,8 +77,11 @@ public class ProjectView extends AbstractPaginatedView<ProjectDto> {
         grid.addColumn(value -> value.getSiteName() == null ? "" : value.getSiteName())
                 .setHeader(I18n.t("aps.project.field.site")).setAutoWidth(true);
         ApsGridColumns.activeColumn(grid, I18n.t("aps.project.field.active"), ProjectDto::getActive);
-        ApsGridColumns.actionsColumn(grid, List.of(ApsGridColumns.RowAction.of(
-                VaadinIcon.EDIT, I18n.t("aps.project.action.edit"), this::openUpdateDialog)));
+        ApsGridColumns.actionsColumn(grid, List.of(
+                ApsGridColumns.RowAction.<ProjectDto>of(VaadinIcon.EYE,
+                        I18n.t("common.action.view"), this::openDetailsDialog),
+                ApsGridColumns.RowAction.<ProjectDto>of(
+                        VaadinIcon.EDIT, I18n.t("aps.project.action.edit"), this::openUpdateDialog)));
         return true;
     }
 
@@ -101,6 +106,20 @@ public class ProjectView extends AbstractPaginatedView<ProjectDto> {
 
     public void openUpdateDialog(ProjectDto value) {
         new ProjectFormDialog(this, service, sites, value, this::refresh).open();
+    }
+
+    public void openDetailsDialog(ProjectDto value) {
+        ApsEntityDetailsDialog.open(value.getName(), value,
+                ApsEntityDetailsDialog.field("aps.project.field.code", VaadinIcon.CODE, value.getCode()),
+                ApsEntityDetailsDialog.field("aps.project.field.name", VaadinIcon.BUILDING, value.getName()),
+                ApsEntityDetailsDialog.field("aps.project.field.description", VaadinIcon.FILE_TEXT,
+                        value.getDescription()),
+                ApsEntityDetailsDialog.enumeration("aps.project.field.priority", VaadinIcon.FLAG,
+                        value.getPriority(), "aps.priority."),
+                ApsEntityDetailsDialog.field("aps.project.field.dueDate", VaadinIcon.CALENDAR, value.getDueDate()),
+                ApsEntityDetailsDialog.field("aps.project.field.site", VaadinIcon.MAP_MARKER, value.getSiteName()),
+                ApsEntityDetailsDialog.field("aps.project.field.color", VaadinIcon.INFO_CIRCLE, value.getColor()),
+                ApsEntityDetailsDialog.active("aps.project.field.active", VaadinIcon.CHECK, value.getActive()));
     }
 
     @Override protected String getTitleKey() { return "aps.project.view.title"; }

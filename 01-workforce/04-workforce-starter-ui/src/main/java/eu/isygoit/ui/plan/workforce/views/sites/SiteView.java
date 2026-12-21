@@ -12,12 +12,14 @@ import com.vaadin.flow.spring.annotation.SpringComponent;
 import eu.isygoit.dto.common.PaginatedResponseDto;
 import eu.isygoit.dto.data.SiteDto;
 import eu.isygoit.i18n.I18n;
+import eu.isygoit.ui.plan.workforce.views.common.dialog.WorkforceEntityDetailsDialog;
 import eu.isygoit.plan.feign.workforce.SiteFeignService;
 import eu.isygoit.ui.common.notification.AppNotifications;
 import eu.isygoit.ui.common.view.AbstractPaginatedView;
 import eu.isygoit.ui.plan.workforce.layout.WorkforceMainLayout;
 import eu.isygoit.ui.plan.workforce.views.common.WorkforceCriteriaSupport;
 import eu.isygoit.ui.plan.workforce.views.common.WorkforceGridColumns;
+import eu.isygoit.ui.plan.workforce.views.sites.dialog.SiteFormDialog;
 import jakarta.annotation.security.PermitAll;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -81,12 +83,14 @@ public class SiteView extends AbstractPaginatedView<SiteDto> {
         WorkforceGridColumns.activeColumn(grid, I18n.t("site.field.active"), SiteDto::getActive);
         grid.addComponentColumn(site -> {
             boolean active = Boolean.TRUE.equals(site.getActive());
+            Button details = actionButton(VaadinIcon.EYE, "common.action.view",
+                    () -> openDetailsDialog(site));
             Button edit = actionButton(VaadinIcon.EDIT, "site.card.edit",
                     () -> openUpdateDialog(site));
             Button toggle = actionButton(active ? VaadinIcon.POWER_OFF : VaadinIcon.CHECK,
                     active ? "site.card.deactivate" : "site.card.activate",
                     () -> toggleActive(site));
-            HorizontalLayout actions = new HorizontalLayout(edit, toggle);
+            HorizontalLayout actions = new HorizontalLayout(details, edit, toggle);
             actions.setSpacing(false);
             return actions;
         }).setHeader("").setAutoWidth(true).setFlexGrow(0);
@@ -127,6 +131,14 @@ public class SiteView extends AbstractPaginatedView<SiteDto> {
 
     public void openUpdateDialog(SiteDto site) {
         new SiteFormDialog(this, service, site, this::refresh).open();
+    }
+
+    public void openDetailsDialog(SiteDto site) {
+        WorkforceEntityDetailsDialog.open(site.getName(), site,
+                WorkforceEntityDetailsDialog.field("site.field.name", VaadinIcon.BUILDING, site.getName()),
+                WorkforceEntityDetailsDialog.field("site.field.address", VaadinIcon.MAP_MARKER, site.getAddress()),
+                WorkforceEntityDetailsDialog.field("site.field.timezone", VaadinIcon.CLOCK, site.getTimezone()),
+                WorkforceEntityDetailsDialog.active("site.field.active", VaadinIcon.CHECK, site.getActive()));
     }
 
     private void toggleActive(SiteDto site) {

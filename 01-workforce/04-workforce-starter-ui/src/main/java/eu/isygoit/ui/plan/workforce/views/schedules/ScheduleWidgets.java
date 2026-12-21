@@ -18,7 +18,7 @@ import java.util.Locale;
  * Small presentational building blocks of the schedule screens. They only create components and attach class names;
  * every visual rule (colours, spacing, breakpoints) is in {@code views/_schedule.scss}.
  */
-final class ScheduleWidgets {
+public final class ScheduleWidgets {
 
     /** Lifecycle shown by the stepper, in order. */
     private static final List<ScheduleStatus> LIFECYCLE = List.of(ScheduleStatus.DRAFT, ScheduleStatus.GENERATING,
@@ -105,7 +105,7 @@ final class ScheduleWidgets {
     }
 
     /** A short message with an icon; the tone selects its colours. */
-    static Div callout(VaadinIcon icon, String modifier, String text) {
+    public static Div callout(VaadinIcon icon, String modifier, String text) {
         Div callout = new Div(icon.create(), new Span(text));
         callout.addClassNames("schedule-callout", "schedule-callout--" + modifier);
         callout.getElement().setAttribute("role", modifier.equals("blocking") ? "alert" : "status");
@@ -120,7 +120,7 @@ final class ScheduleWidgets {
     }
 
     /** A container carrying only class names. */
-    static Div box(String... classNames) {
+    public static Div box(String... classNames) {
         Div div = new Div();
         div.addClassNames(classNames);
         return div;

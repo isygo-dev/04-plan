@@ -20,6 +20,8 @@ import eu.isygoit.ui.common.view.AbstractPaginatedView;
 import eu.isygoit.ui.plan.workforce.layout.WorkforceMainLayout;
 import eu.isygoit.ui.plan.workforce.views.common.WorkforceCriteriaSupport;
 import eu.isygoit.ui.plan.workforce.views.common.WorkforceGridColumns;
+import eu.isygoit.ui.plan.workforce.views.common.dialog.WorkforceEntityDetailsDialog;
+import eu.isygoit.ui.plan.workforce.views.contracts.dialog.EmployeeContractFormDialog;
 import jakarta.annotation.security.PermitAll;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -86,6 +88,7 @@ public class EmployeeContractView extends AbstractPaginatedView<EmployeeContract
                 .setHeader(I18n.t("contract.field.ruleSet")).setAutoWidth(true).setFlexGrow(1);
         WorkforceGridColumns.activeColumn(grid, I18n.t("contract.field.active"), EmployeeContractDto::getActive);
         grid.addComponentColumn(contract -> new HorizontalLayout(
+                action(VaadinIcon.EYE, "common.action.view", () -> openDetailsDialog(contract)),
                 action(VaadinIcon.EDIT, "contract.card.edit", () -> openUpdateDialog(contract)),
                 action(Boolean.TRUE.equals(contract.getActive()) ? VaadinIcon.POWER_OFF : VaadinIcon.CHECK,
                         Boolean.TRUE.equals(contract.getActive())
@@ -151,6 +154,31 @@ public class EmployeeContractView extends AbstractPaginatedView<EmployeeContract
 
     public void openUpdateDialog(EmployeeContractDto contract) {
         new EmployeeContractFormDialog(this, service, employees, ruleSets, contract, this::refresh).open();
+    }
+
+    public void openDetailsDialog(EmployeeContractDto contract) {
+        WorkforceEntityDetailsDialog.open(
+                contract.getEmployee() == null ? null : contract.getEmployee().getFullName(), contract,
+                WorkforceEntityDetailsDialog.field("contract.field.employee", VaadinIcon.USER,
+                        contract.getEmployee() == null ? null : contract.getEmployee().getFullName()),
+                WorkforceEntityDetailsDialog.field("contract.field.ruleSet", VaadinIcon.BOOK,
+                        contract.getRuleSet() == null ? null : contract.getRuleSet().getName()),
+                WorkforceEntityDetailsDialog.field("contract.field.type", VaadinIcon.FILE_TEXT,
+                        contract.getContractType()),
+                WorkforceEntityDetailsDialog.field("contract.field.fte", VaadinIcon.BAR_CHART,
+                        contract.getFte()),
+                WorkforceEntityDetailsDialog.field("contract.field.minimumHours", VaadinIcon.CLOCK,
+                        contract.getMinimumHoursPerWeek()),
+                WorkforceEntityDetailsDialog.field("contract.field.maximumHours", VaadinIcon.CLOCK,
+                        contract.getMaximumHoursPerWeek()),
+                WorkforceEntityDetailsDialog.field("contract.field.hourlyRate", VaadinIcon.BAR_CHART,
+                        contract.getHourlyRate()),
+                WorkforceEntityDetailsDialog.field("contract.field.startDate", VaadinIcon.CALENDAR,
+                        contract.getStartDate()),
+                WorkforceEntityDetailsDialog.field("contract.field.endDate", VaadinIcon.CALENDAR,
+                        contract.getEndDate()),
+                WorkforceEntityDetailsDialog.active("contract.field.active", VaadinIcon.CHECK,
+                        contract.getActive()));
     }
 
     @Override

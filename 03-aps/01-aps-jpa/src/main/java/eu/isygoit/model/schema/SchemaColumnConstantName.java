@@ -752,6 +752,10 @@ public interface SchemaColumnConstantName extends ComSchemaColumnConstantName {
     String C_OUTPUT_LABEL = "OUTPUT_LABEL";
     String C_RATE_PER_SHIFT = "RATE_PER_SHIFT";
     String C_TARGET_QUANTITY = "TARGET_QUANTITY";
+    String C_WORK_DATE = "WORK_DATE";
+    String C_PRODUCED_QUANTITY = "PRODUCED_QUANTITY";
+    String C_SCRAP_QUANTITY = "SCRAP_QUANTITY";
+    String C_COMMENT = "COMMENT";
     String C_TARGET_PERIOD = "TARGET_PERIOD";
     String C_YIELD_PERCENT = "YIELD_PERCENT";
     String C_SETUP_CLASS = "SETUP_CLASS";

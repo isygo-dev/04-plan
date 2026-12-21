@@ -1,0 +1,350 @@
+package eu.isygoit.service.impl;
+
+import eu.isygoit.enums.CoverageDayType;
+import eu.isygoit.model.Machine;
+import eu.isygoit.model.MachineShiftRequirement;
+import eu.isygoit.model.Schedule;
+import eu.isygoit.model.ScheduleAssignment;
+import eu.isygoit.model.ScheduleLineRun;
+import eu.isygoit.model.ShiftTemplate;
+import eu.isygoit.model.WorkforceCalendarEntry;
+import eu.isygoit.remote.aps.ApsLineDependency;
+import eu.isygoit.remote.aps.ApsLineMachineNeed;
+import eu.isygoit.remote.aps.ApsLineNeedMachine;
+import eu.isygoit.remote.aps.ApsProductionLine;
+import eu.isygoit.remote.aps.ApsProductionModel;
+
+import java.time.Duration;
+import java.time.Instant;
+import java.time.LocalDate;
+import java.time.ZoneId;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Set;
+
+/**
+ * Independently verifies imported production runs against the APS snapshot and Workforce machine requirements.
+ */
+final class ProductionVerifier {
+
+    private record Slot(LocalDate day, Long shiftId) {
+    }
+
+    private record RunMachine(ScheduleLineRun run, Machine machine, Instant start, Instant end) {
+    }
+
+    List<ScheduleVerifier.Violation> verify(Schedule schedule, List<ScheduleAssignment> assignments,
+                                            List<ScheduleLineRun> runs, ApsProductionModel model,
+                                            List<MachineShiftRequirement> machineRequirements,
+                                            List<WorkforceCalendarEntry> calendarEntries) {
+        if (!Boolean.TRUE.equals(schedule.getIncludeProduction())) {
+            return List.of();
+        }
+        List<ScheduleVerifier.Violation> violations = new ArrayList<>();
+        if (model == null) {
+            return List.of(new ScheduleVerifier.Violation("APS_UNAVAILABLE", "Schedule",
+                    Objects.toString(schedule.getId(), ""), "The APS snapshot is unavailable for production verification."));
+        }
+        List<ScheduleLineRun> safeRuns = runs == null ? List.of() : runs;
+        List<ScheduleAssignment> safeAssignments = assignments == null ? List.of() : assignments;
+        List<MachineShiftRequirement> safeRequirements = machineRequirements == null
+                ? List.of() : machineRequirements;
+        List<WorkforceCalendarEntry> safeCalendar = calendarEntries == null ? List.of() : calendarEntries;
+        Map<Long, ApsProductionLine> linesById = activeLines(model, schedule);
+        Map<String, ScheduleLineRun> runsByTaskId = new HashMap<>();
+        safeRuns.stream().filter(run -> run.getSourceTaskId() != null)
+                .forEach(run -> runsByTaskId.put(run.getSourceTaskId(), run));
+
+        verifyDependencies(schedule, safeRuns, linesById, safeRequirements, safeCalendar, violations);
+        verifyStaffing(safeRuns, safeAssignments, linesById, safeRequirements, violations);
+        verifyMachineCapacity(schedule, safeAssignments, runsByTaskId, violations);
+        return violations.stream().distinct()
+                .sorted(Comparator.comparing(ScheduleVerifier.Violation::code)
+                        .thenComparing(ScheduleVerifier.Violation::objectId,
+                                Comparator.nullsFirst(Comparator.naturalOrder())))
+                .toList();
+    }
+
+    private Map<Long, ApsProductionLine> activeLines(ApsProductionModel model, Schedule schedule) {
+        Map<Long, ApsProductionLine> lines = new HashMap<>();
+        if (model.getLines() != null) {
+            model.getLines().stream().filter(line -> line != null && line.getId() != null
+                            && Boolean.TRUE.equals(line.getActive())
+                            && Objects.equals(line.getSiteId(), schedule.getSite().getId()))
+                    .forEach(line -> lines.put(line.getId(), line));
+        }
+        return lines;
+    }
+
+    private void verifyDependencies(Schedule schedule, List<ScheduleLineRun> runs,
+                                    Map<Long, ApsProductionLine> linesById,
+                                    List<MachineShiftRequirement> machineRequirements,
+                                    List<WorkforceCalendarEntry> calendarEntries,
+                                    List<ScheduleVerifier.Violation> violations) {
+        Set<Long> productionMachineIds = new HashSet<>();
+        linesById.values().stream().filter(line -> line.getNeedMachines() != null)
+                .flatMap(line -> line.getNeedMachines().stream())
+                .filter(machine -> machine != null && machine.getMachineId() != null)
+                .forEach(machine -> productionMachineIds.add(machine.getMachineId()));
+        Map<Slot, Integer> slotIndexes =
+                slotIndexes(schedule, runs, machineRequirements, calendarEntries, productionMachineIds);
+        for (ScheduleLineRun run : runs) {
+            ApsProductionLine line = linesById.get(run.getLineId());
+            if (line == null || line.getDependencies() == null) {
+                continue;
+            }
+            Integer currentIndex = slotIndexes.get(slot(run));
+            for (ApsLineDependency dependency : line.getDependencies()) {
+                if (dependency == null || dependency.getType() == null) {
+                    continue;
+                }
+                boolean violated = switch (dependency.getType()) {
+                    case SIMULTANEOUS -> !hasRunAt(runs, slotIndexes,
+                            dependency.getUpstreamLineId(), currentIndex);
+                    case TEMPORAL -> {
+                        int offset = dependency.getShiftOffset() == null ? 1 : dependency.getShiftOffset();
+                        yield currentIndex == null || offset < 1
+                                || !hasRunAt(runs, slotIndexes, dependency.getUpstreamLineId(),
+                                currentIndex - offset);
+                    }
+                    case CONDITIONAL -> !Boolean.TRUE.equals(dependency.getConditionSatisfied());
+                    case SEQUENTIAL -> violatesSequential(runs, run, dependency, schedule,
+                            machineRequirements, productionMachineIds);
+                    case QUANTITY -> false;
+                };
+                if (violated) {
+                    add(violations, "LINE_DEPENDENCY_VIOLATED", "ProductionLine", run.getLineId(),
+                            "A production run violates its " + dependency.getType()
+                                    + " dependency on line " + dependency.getUpstreamLineId() + ".");
+                }
+            }
+        }
+    }
+
+    private Map<Slot, Integer> slotIndexes(Schedule schedule, List<ScheduleLineRun> runs,
+                                           List<MachineShiftRequirement> requirements,
+                                           List<WorkforceCalendarEntry> calendarEntries,
+                                           Set<Long> productionMachineIds) {
+        Map<Long, ShiftTemplate> shiftsById = new LinkedHashMap<>();
+        requirements.stream().filter(requirement -> Boolean.TRUE.equals(requirement.getActive())
+                        && requirement.getMachine() != null
+                        && productionMachineIds.contains(requirement.getMachine().getId())
+                        && requirement.getShiftTemplate() != null
+                        && Boolean.TRUE.equals(requirement.getShiftTemplate().getActive())
+                        && requirement.getShiftTemplate().getId() != null)
+                .forEach(requirement -> shiftsById.putIfAbsent(requirement.getShiftTemplate().getId(),
+                        requirement.getShiftTemplate()));
+        runs.stream().filter(run -> run.getShiftTemplate() != null && run.getShiftTemplate().getId() != null)
+                .forEach(run -> shiftsById.putIfAbsent(run.getShiftTemplate().getId(), run.getShiftTemplate()));
+        List<ShiftTemplate> shifts = shiftsById.values().stream()
+                .sorted(Comparator.comparing(ShiftTemplate::getStartTime).thenComparing(ShiftTemplate::getId))
+                .toList();
+        Map<Slot, Integer> indexes = new HashMap<>();
+        int index = 0;
+        for (LocalDate day = schedule.getStartDate(); !day.isAfter(schedule.getEndDate()); day = day.plusDays(1)) {
+            if (isClosed(day, schedule, calendarEntries)) {
+                continue;
+            }
+            for (ShiftTemplate shift : shifts) {
+                indexes.put(new Slot(day, shift.getId()), index++);
+            }
+        }
+        return indexes;
+    }
+
+    private boolean hasRunAt(List<ScheduleLineRun> runs, Map<Slot, Integer> slotIndexes,
+                             Long lineId, Integer slotIndex) {
+        if (lineId == null || slotIndex == null) {
+            return false;
+        }
+        return runs.stream().anyMatch(run -> Objects.equals(run.getLineId(), lineId)
+                && Objects.equals(slotIndexes.get(slot(run)), slotIndex));
+    }
+
+    private boolean violatesSequential(List<ScheduleLineRun> runs, ScheduleLineRun downstream,
+                                       ApsLineDependency dependency, Schedule schedule,
+                                       List<MachineShiftRequirement> requirements,
+                                       Set<Long> productionMachineIds) {
+        if (dependency.getUpstreamLineId() == null) {
+            return false;
+        }
+        ZoneId zone = ZoneId.of(schedule.getSite().getTimezone());
+        int lagMinutes = sequentialLagMinutes(schedule, runs, requirements, productionMachineIds) * Math.max(0,
+                dependency.getShiftOffset() == null ? 0 : dependency.getShiftOffset());
+        Instant downstreamStart = runStart(downstream, zone);
+        return runs.stream().filter(run -> Objects.equals(run.getLineId(), dependency.getUpstreamLineId()))
+                .anyMatch(upstream -> runEnd(upstream, zone).plusSeconds(lagMinutes * 60L)
+                        .isAfter(downstreamStart));
+    }
+
+    private int sequentialLagMinutes(Schedule schedule, List<ScheduleLineRun> runs,
+                                     List<MachineShiftRequirement> requirements,
+                                     Set<Long> productionMachineIds) {
+        ShiftTemplate firstShift = requirements.stream().filter(requirement ->
+                        Boolean.TRUE.equals(requirement.getActive()) && requirement.getMachine() != null
+                                && productionMachineIds.contains(requirement.getMachine().getId())
+                                && requirement.getShiftTemplate() != null
+                                && Boolean.TRUE.equals(requirement.getShiftTemplate().getActive()))
+                .map(MachineShiftRequirement::getShiftTemplate)
+                .sorted(Comparator.comparing(ShiftTemplate::getStartTime).thenComparing(ShiftTemplate::getId))
+                .findFirst().orElseGet(() -> runs.stream().map(ScheduleLineRun::getShiftTemplate)
+                        .filter(Objects::nonNull)
+                        .sorted(Comparator.comparing(ShiftTemplate::getStartTime)
+                                .thenComparing(ShiftTemplate::getId))
+                        .findFirst().orElse(null));
+        if (firstShift == null) {
+            return 0;
+        }
+        ZoneId zone = ZoneId.of(schedule.getSite().getTimezone());
+        Instant start = schedule.getStartDate().atTime(firstShift.getStartTime()).atZone(zone).toInstant();
+        LocalDate endDay = firstShift.getEndTime().isAfter(firstShift.getStartTime())
+                ? schedule.getStartDate() : schedule.getStartDate().plusDays(1);
+        Instant end = endDay.atTime(firstShift.getEndTime()).atZone(zone).toInstant();
+        return (int) Duration.between(start, end).toMinutes();
+    }
+
+    private void verifyStaffing(List<ScheduleLineRun> runs, List<ScheduleAssignment> assignments,
+                                Map<Long, ApsProductionLine> linesById,
+                                List<MachineShiftRequirement> requirements,
+                                List<ScheduleVerifier.Violation> violations) {
+        Map<String, Map<Integer, Integer>> assignedByRunAndNeed = new HashMap<>();
+        for (ScheduleAssignment assignment : assignments) {
+            ProductionTaskIds.OperatorTask task = ProductionTaskIds.operatorTask(assignment.getSourceTaskId());
+            if (task != null) {
+                assignedByRunAndNeed.computeIfAbsent(task.runId(), ignored -> new HashMap<>())
+                        .merge(task.needIndex(), 1, Integer::sum);
+            }
+        }
+        for (ScheduleLineRun run : runs) {
+            ApsProductionLine line = linesById.get(run.getLineId());
+            if (line == null || line.getMachineNeeds() == null || line.getMachineNeeds().isEmpty()) {
+                continue;
+            }
+            Map<Integer, Integer> assigned = assignedByRunAndNeed.getOrDefault(run.getSourceTaskId(), Map.of());
+            for (int i = 0; i < line.getMachineNeeds().size(); i++) {
+                ApsLineMachineNeed need = line.getMachineNeeds().get(i);
+                Integer expected = expectedOperators(line, need, run, requirements);
+                int actual = assigned.getOrDefault(i + 1, 0);
+                if (expected == null || actual < expected) {
+                    violations.add(new ScheduleVerifier.Violation("RUN_UNDERSTAFFED", "ScheduleLineRun",
+                            run.getSourceTaskId(), expected == null
+                            ? "The required operator count for production run " + run.getSourceTaskId()
+                            + " cannot be determined from the active machine requirements."
+                            : "Production run " + run.getSourceTaskId() + " has " + actual
+                            + " operators for need " + need.getLabel() + "; " + expected + " are required."));
+                }
+            }
+        }
+        Set<String> runIds = runs.stream().map(ScheduleLineRun::getSourceTaskId)
+                .filter(Objects::nonNull).collect(java.util.stream.Collectors.toSet());
+        for (ScheduleAssignment assignment : assignments) {
+            ProductionTaskIds.OperatorTask task = ProductionTaskIds.operatorTask(assignment.getSourceTaskId());
+            if (task != null && !runIds.contains(task.runId())) {
+                add(violations, "RUN_UNDERSTAFFED", "ProductionLine", task.lineId(),
+                        "A production operator assignment does not reference an imported run.");
+            }
+        }
+    }
+
+    private Integer expectedOperators(ApsProductionLine line, ApsLineMachineNeed need, ScheduleLineRun run,
+                                      List<MachineShiftRequirement> requirements) {
+        if (need == null || need.getMachineCount() == null || need.getMachineCount() < 1
+                || line.getNeedMachines() == null) {
+            return null;
+        }
+        Set<Long> candidateMachineIds = new HashSet<>();
+        for (ApsLineNeedMachine machine : line.getNeedMachines()) {
+            if (machine != null && machine.getMachineId() != null && machine.getNeedLabel() != null
+                    && need.getLabel() != null && need.getLabel().equalsIgnoreCase(machine.getNeedLabel())) {
+                candidateMachineIds.add(machine.getMachineId());
+            }
+        }
+        var maximum = requirements.stream().filter(requirement -> Boolean.TRUE.equals(requirement.getActive())
+                        && requirement.getOperatorCount() != null && requirement.getMachine() != null
+                        && candidateMachineIds.contains(requirement.getMachine().getId())
+                        && requirement.getShiftTemplate() != null && run.getShiftTemplate() != null
+                        && Objects.equals(requirement.getShiftTemplate().getId(), run.getShiftTemplate().getId())
+                        && (requirement.getStartDate() == null || !run.getWorkDate().isBefore(requirement.getStartDate()))
+                        && (requirement.getEndDate() == null || !run.getWorkDate().isAfter(requirement.getEndDate()))
+                        && matchesDay(requirement.getDayType(), run.getWorkDate()))
+                .mapToInt(requirement -> need.getMachineCount() * requirement.getOperatorCount())
+                .max();
+        return maximum.isPresent() ? maximum.getAsInt() : null;
+    }
+
+    private void verifyMachineCapacity(Schedule schedule, List<ScheduleAssignment> assignments,
+                                      Map<String, ScheduleLineRun> runsByTaskId,
+                                      List<ScheduleVerifier.Violation> violations) {
+        ZoneId zone = ZoneId.of(schedule.getSite().getTimezone());
+        Map<Long, Map<String, RunMachine>> byMachine = new HashMap<>();
+        for (ScheduleAssignment assignment : assignments) {
+            ProductionTaskIds.OperatorTask task = ProductionTaskIds.operatorTask(assignment.getSourceTaskId());
+            if (task == null || assignment.getMachine() == null || assignment.getMachine().getId() == null) {
+                continue;
+            }
+            ScheduleLineRun run = runsByTaskId.get(task.runId());
+            if (run == null) {
+                continue;
+            }
+            Machine machine = assignment.getMachine();
+            byMachine.computeIfAbsent(machine.getId(), ignored -> new HashMap<>()).putIfAbsent(run.getSourceTaskId(),
+                    new RunMachine(run, machine, runStart(run, zone), runEnd(run, zone)));
+        }
+        byMachine.forEach((machineId, machineRuns) -> {
+            List<RunMachine> ordered = machineRuns.values().stream()
+                    .sorted(Comparator.comparing(RunMachine::start)).toList();
+            int capacity = Math.max(1, ordered.get(0).machine().getCapacity() == null
+                    ? 1 : ordered.get(0).machine().getCapacity());
+            for (RunMachine run : ordered) {
+                long overlapping = ordered.stream().filter(other -> other.start().isBefore(run.end())
+                        && other.end().isAfter(run.start())).count();
+                if (overlapping > capacity) {
+                    add(violations, "MACHINE_CAPACITY_EXCEEDED", "Machine", machineId,
+                            "Machine " + machineId + " is used by " + overlapping + " overlapping production runs; "
+                                    + capacity + " are allowed.");
+                    break;
+                }
+            }
+        });
+    }
+
+    private Slot slot(ScheduleLineRun run) {
+        return new Slot(run.getWorkDate(), run.getShiftTemplate() == null
+                ? null : run.getShiftTemplate().getId());
+    }
+
+    private Instant runStart(ScheduleLineRun run, ZoneId zone) {
+        return run.getWorkDate().atTime(run.getShiftTemplate().getStartTime()).atZone(zone).toInstant();
+    }
+
+    private Instant runEnd(ScheduleLineRun run, ZoneId zone) {
+        LocalDate endDate = run.getShiftTemplate().getEndTime().isAfter(run.getShiftTemplate().getStartTime())
+                ? run.getWorkDate() : run.getWorkDate().plusDays(1);
+        return endDate.atTime(run.getShiftTemplate().getEndTime()).atZone(zone).toInstant();
+    }
+
+    private boolean isClosed(LocalDate day, Schedule schedule, List<WorkforceCalendarEntry> entries) {
+        return entries.stream().anyMatch(entry -> (entry.getSite() == null
+                || Objects.equals(entry.getSite().getId(), schedule.getSite().getId()))
+                && Boolean.TRUE.equals(entry.getExcludeFromPlanning())
+                && !day.isBefore(entry.getStartDate()) && !day.isAfter(entry.getEndDate()));
+    }
+
+    private boolean matchesDay(CoverageDayType type, LocalDate day) {
+        return type == null || type == CoverageDayType.EVERY_DAY
+                || (type == CoverageDayType.WEEKDAY && day.getDayOfWeek().getValue() <= 5)
+                || (type == CoverageDayType.WEEKEND && day.getDayOfWeek().getValue() >= 6);
+    }
+
+    private void add(List<ScheduleVerifier.Violation> violations, String code, String objectType,
+                     Long objectId, String message) {
+        violations.add(new ScheduleVerifier.Violation(code, objectType,
+                objectId == null ? null : String.valueOf(objectId), message));
+    }
+}

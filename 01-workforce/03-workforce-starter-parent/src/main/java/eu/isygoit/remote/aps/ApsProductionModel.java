@@ -32,4 +32,5 @@ public class ApsProductionModel {
     private List<ApsProject> projects = new ArrayList<>();
     private List<ApsProductionLine> lines = new ArrayList<>();
     private List<ApsProductionOrder> orders = new ArrayList<>();
+    private List<ApsProductionActual> actuals = new ArrayList<>();
 }

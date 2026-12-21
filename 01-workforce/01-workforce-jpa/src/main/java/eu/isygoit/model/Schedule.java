@@ -55,6 +55,10 @@ public class Schedule extends AuditableEntity<Long> implements ITenantAssignable
     @JoinColumn(name = SchemaColumnConstantName.C_RULE_SET_ID, nullable = false)
     private RuleSet ruleSet;
 
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "optimization_profile_id")
+    private OptimizationProfile optimizationProfile;
+
     @Column(name = SchemaColumnConstantName.C_START_DATE, nullable = false)
     private LocalDate startDate;
 

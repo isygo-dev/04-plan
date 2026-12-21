@@ -1,0 +1,12 @@
+package eu.isygoit.enums;
+
+public enum ProductionEventType {
+    EMPLOYEE_ABSENCE,
+    MACHINE_BREAKDOWN,
+    UNEXPECTED_MAINTENANCE,
+    SUPPLIER_DELAY,
+    URGENT_ORDER,
+    QUALITY_DEFECT,
+    TARGET_MISSED,
+    TEAM_UNAVAILABLE
+}

@@ -28,13 +28,13 @@ import java.util.Set;
  * time, and the list of compatible machines (alternatives) with their relative speed. The operators of the machines are
  * set in Workforce, not here.
  */
-final class LineNeedsEditor extends VerticalLayout {
+public class LineNeedsEditor extends VerticalLayout {
 
     private final List<NeedRow> rows = new ArrayList<>();
     private final VerticalLayout rowsBox = new VerticalLayout();
     private List<WorkforceMachineRef> candidates = List.of();
 
-    LineNeedsEditor() {
+    public LineNeedsEditor() {
         setPadding(false);
         setSpacing(true);
         Span intro = new Span(I18n.t("aps.line.need.intro"));
@@ -49,7 +49,7 @@ final class LineNeedsEditor extends VerticalLayout {
     /**
      * Sets the machines that can be chosen (the active machines of the site of the project).
      */
-    void setCandidates(List<WorkforceMachineRef> machines) {
+    public void setCandidates(List<WorkforceMachineRef> machines) {
         this.candidates = machines == null ? List.of() : machines;
         for (NeedRow row : rows) {
             for (MachineRow machineRow : row.machineRows) {
@@ -63,7 +63,7 @@ final class LineNeedsEditor extends VerticalLayout {
         }
     }
 
-    void setValue(List<LineMachineNeedDto> needs, List<LineNeedMachineDto> needMachines) {
+    public void setValue(List<LineMachineNeedDto> needs, List<LineNeedMachineDto> needMachines) {
         rows.clear();
         rowsBox.removeAll();
         if (needs == null) {
@@ -81,7 +81,7 @@ final class LineNeedsEditor extends VerticalLayout {
         }
     }
 
-    List<LineMachineNeedDto> needs() {
+    public List<LineMachineNeedDto> needs() {
         List<LineMachineNeedDto> result = new ArrayList<>();
         for (NeedRow row : rows) {
             result.add(new LineMachineNeedDto(row.label.getValue().trim(), row.count.getValue()));
@@ -89,7 +89,7 @@ final class LineNeedsEditor extends VerticalLayout {
         return result;
     }
 
-    List<LineNeedMachineDto> needMachines() {
+    public List<LineNeedMachineDto> needMachines() {
         List<LineNeedMachineDto> result = new ArrayList<>();
         for (NeedRow row : rows) {
             for (MachineRow machineRow : row.machineRows) {
@@ -108,7 +108,7 @@ final class LineNeedsEditor extends VerticalLayout {
      * @return a message when the needs are incomplete: missing or repeated label, bad count, a need with fewer
      * compatible machines than machines to use, or a machine repeated inside a need
      */
-    Optional<String> validate() {
+    public Optional<String> validate() {
         Set<String> labels = new HashSet<>();
         for (NeedRow row : rows) {
             String label = row.label.getValue() == null ? "" : row.label.getValue().trim();

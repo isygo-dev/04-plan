@@ -38,7 +38,9 @@ public final class CoverageRequirementCard extends BaseCard<CoverageRequirementV
 
     @Override
     protected List<Button> buildActionButtons() {
-        return List.of(WorkforceCardActions.icon(VaadinIcon.EDIT,
+        return List.of(WorkforceCardActions.icon(VaadinIcon.EYE,
+                        "common.action.view", () -> parentView.openDetailsDialog(item)),
+                WorkforceCardActions.icon(VaadinIcon.EDIT,
                         "workforce.card.action.edit.tooltip", () -> parentView.openUpdateDialog(item)),
                 WorkforceCardActions.icon(VaadinIcon.COPY,
                         "workforce.card.action.derive.tooltip", onDerive));

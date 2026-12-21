@@ -14,10 +14,19 @@ import eu.isygoit.enums.BreakLoadMode;
  */
 public record ScheduleOptionsDto(String engine, Integer maxTimeSeconds, Long seed, Boolean allowUncoveredNeeds,
                                  BreakLoadMode breakLoadMode, BreakCoveragePolicy breakCoveragePolicy,
-                                 Integer breakStaggerWindowMinutes, Integer breakMinPresentPercent) {
+                                 Integer breakStaggerWindowMinutes, Integer breakMinPresentPercent,
+                                 Long optimizationProfileId) {
+
+    /** Options without a profile change; the current profile remains selected. */
+    public ScheduleOptionsDto(String engine, Integer maxTimeSeconds, Long seed, Boolean allowUncoveredNeeds,
+                              BreakLoadMode breakLoadMode, BreakCoveragePolicy breakCoveragePolicy,
+                              Integer breakStaggerWindowMinutes, Integer breakMinPresentPercent) {
+        this(engine, maxTimeSeconds, seed, allowUncoveredNeeds, breakLoadMode, breakCoveragePolicy,
+                breakStaggerWindowMinutes, breakMinPresentPercent, null);
+    }
 
     /** Options without break settings (they are left unchanged). */
     public ScheduleOptionsDto(String engine, Integer maxTimeSeconds, Long seed, Boolean allowUncoveredNeeds) {
-        this(engine, maxTimeSeconds, seed, allowUncoveredNeeds, null, null, null, null);
+        this(engine, maxTimeSeconds, seed, allowUncoveredNeeds, null, null, null, null, null);
     }
 }

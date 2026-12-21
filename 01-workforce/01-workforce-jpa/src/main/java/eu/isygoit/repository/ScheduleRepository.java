@@ -15,6 +15,7 @@ import java.util.Optional;
 @Repository
 public interface ScheduleRepository extends JpaPagingAndSortingTenantAndCodeAssignableRepository<Schedule, Long> {
     Optional<Schedule> findByTenantIgnoreCaseAndId(String tenant, Long id);
+    boolean existsByTenantIgnoreCaseAndOptimizationProfile_Id(String tenant, Long optimizationProfileId);
 
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select s from Schedule s where lower(s.tenant) = lower(:tenant) and s.id = :id")

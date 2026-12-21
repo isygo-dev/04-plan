@@ -1,24 +1,7 @@
 package eu.isygoit.api;
 
-import eu.isygoit.dto.data.ScheduleCreateRequest;
-import eu.isygoit.dto.data.ScheduleAssignmentLockRequest;
-import eu.isygoit.dto.data.ScheduleAssignmentUpdateRequest;
-import eu.isygoit.dto.data.ScheduleArchiveSummaryDto;
-import eu.isygoit.dto.data.ScheduleDto;
-import eu.isygoit.dto.data.UserPreferenceDto;
-import eu.isygoit.dto.data.ScheduleOptionsDto;
-import eu.isygoit.dto.data.ScheduleReoptimizationRequest;
-import eu.isygoit.dto.data.ScheduleAssignmentAuditDto;
-import eu.isygoit.dto.data.SchedulePublicationDto;
-import eu.isygoit.dto.data.SchedulePublishRequest;
-import eu.isygoit.dto.data.ScheduleMetricsDto;
-import eu.isygoit.dto.data.ScheduleScenarioDto;
-import eu.isygoit.dto.data.ScheduleScenarioRequest;
+import eu.isygoit.dto.data.*;
 import eu.isygoit.dto.response.ScenarioComparison;
-import eu.isygoit.dto.data.MyScheduleDto;
-import eu.isygoit.dto.data.ScheduleExplanationDto;
-import eu.isygoit.dto.data.SchedulePublicationNotificationDto;
-import eu.isygoit.dto.data.ScheduleQualificationAlertDto;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 import java.util.List;
@@ -89,6 +72,15 @@ public interface ScheduleServiceApi {
     ResponseEntity<ScenarioComparison> compareScenarios(@PathVariable("id") Long id,
                                                          @RequestParam("left") Long leftJobId,
                                                          @RequestParam("right") Long rightJobId);
+
+    @GetMapping("/{id}/scenarios/metrics-compare")
+    ResponseEntity<ScheduleScenarioComparisonDto> compareScenariosDetailed(
+            @PathVariable("id") Long id, @RequestParam("left") Long leftJobId,
+            @RequestParam("right") Long rightJobId);
+
+    @PostMapping("/{id}/scenarios/{jobId}/apply")
+    ResponseEntity<ScheduleDto> applyScenario(@PathVariable("id") Long id,
+                                               @PathVariable("jobId") Long scenarioJobId);
 
     @GetMapping("/{id}/explanation")
     ResponseEntity<ScheduleExplanationDto> explainJob(@PathVariable("id") Long id);

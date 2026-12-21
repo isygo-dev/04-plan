@@ -1,0 +1,357 @@
+package eu.isygoit.service.impl;
+
+import eu.isygoit.dto.request.Task;
+import eu.isygoit.enums.ScheduleFindingSeverity;
+import eu.isygoit.model.*;
+import eu.isygoit.remote.aps.*;
+
+import java.time.LocalDate;
+import java.time.format.DateTimeParseException;
+import java.time.temporal.ChronoUnit;
+import java.time.temporal.TemporalAdjusters;
+import java.time.DayOfWeek;
+import java.util.*;
+
+final class ProductionPreflight {
+
+    record Finding(String code, ScheduleFindingSeverity severity, String message,
+                   String objectType, String objectId) {
+    }
+
+    private static final Set<String> PRODUCTION_WARNINGS = Set.of(
+            "LINE_WITHOUT_MACHINE_NEED",
+            "LINE_ZERO_OUTPUT",
+            "LINE_SHIFT_NOT_OPERABLE",
+            "LINE_NO_QUALIFIED_OPERATOR",
+            "ALTERNATIVE_MACHINES_PROFILE_MISMATCH",
+            "DEPENDENCY_ON_INACTIVE_LINE",
+            "QUANTITY_DEPENDENCY_UNSUPPORTED");
+    private static final Set<String> DIRECT_WARNINGS = Set.of(
+            "LINE_WITHOUT_MACHINE_NEED",
+            "LINE_ZERO_OUTPUT",
+            "DEPENDENCY_ON_INACTIVE_LINE",
+            "QUANTITY_DEPENDENCY_UNSUPPORTED");
+
+    List<Finding> inspect(Schedule schedule, ApsProductionModel model, List<Machine> machines,
+                          List<ShiftTemplate> shifts, List<Skill> skills,
+                          List<MachineShiftRequirement> requirements, List<String> builderWarnings,
+                          List<Task> candidateTasks) {
+        if (schedule == null || model == null || !Boolean.TRUE.equals(schedule.getIncludeProduction())) {
+            return List.of();
+        }
+
+        List<Finding> result = new ArrayList<>();
+        Long siteId = schedule.getSite() == null ? null : schedule.getSite().getId();
+        Map<Long, Machine> machinesById = index(machines, Machine::getId);
+        Map<Long, ShiftTemplate> shiftsById = index(shifts, ShiftTemplate::getId);
+        Map<Long, Skill> skillsById = index(skills, Skill::getId);
+        List<ApsProductionLine> lines = model.getLines() == null ? List.of() : model.getLines();
+
+        if (!Objects.equals(model.getSiteId(), siteId) || schedule.getSite() == null
+                || !Boolean.TRUE.equals(schedule.getSite().getActive())) {
+            add(result, "PRODUCTION_REFERENCE_BROKEN", ScheduleFindingSeverity.BLOCKING,
+                    "The APS snapshot site is missing, inactive or different from the schedule site.",
+                    "Site", model.getSiteId());
+        }
+        if (ChronoUnit.DAYS.between(schedule.getStartDate(), schedule.getEndDate()) + 1 > 28) {
+            add(result, "HORIZON_TOO_LONG", ScheduleFindingSeverity.BLOCKING,
+                    "Production planning supports a maximum horizon of 28 days without rolling windows.",
+                    "Schedule", schedule.getId());
+        }
+
+        Set<Long> activeLineIds = new HashSet<>();
+        for (ApsProductionLine line : lines) {
+            if (line != null && Boolean.TRUE.equals(line.getActive())
+                    && Objects.equals(line.getSiteId(), siteId) && line.getId() != null) {
+                activeLineIds.add(line.getId());
+            }
+        }
+
+        for (ApsProductionLine line : lines) {
+            if (line == null || !Boolean.TRUE.equals(line.getActive())) {
+                continue;
+            }
+            if (!Objects.equals(line.getSiteId(), siteId)) {
+                add(result, "PRODUCTION_REFERENCE_BROKEN", ScheduleFindingSeverity.BLOCKING,
+                        lineLabel(line) + " references a site different from the schedule.",
+                        "Site", line.getSiteId());
+                continue;
+            }
+            checkProject(result, model, line, siteId);
+            checkLineReferences(result, line, siteId, machinesById, shiftsById, skillsById, requirements);
+            checkDependencies(result, line, activeLineIds);
+            if (ProductionRequestBuilder.guaranteedQuantity(line) <= 0) {
+                add(result, "LINE_ZERO_OUTPUT", ScheduleFindingSeverity.BLOCKING,
+                        lineLabel(line) + " has no positive guaranteed output.",
+                        "ProductionLine", line.getId());
+            }
+            checkTarget(result, schedule, line, candidateTasks == null ? List.of() : candidateTasks);
+        }
+
+        for (String warning : builderWarnings == null ? List.<String>of() : builderWarnings) {
+            String[] parts = warning.split(":", 3);
+            if (parts.length < 2 || !PRODUCTION_WARNINGS.contains(parts[0])) {
+                continue;
+            }
+            if (DIRECT_WARNINGS.contains(parts[0])) {
+                continue;
+            }
+            Long lineId = parseLong(parts[1]);
+            ApsProductionLine line = lines.stream().filter(Objects::nonNull)
+                    .filter(value -> Objects.equals(value.getId(), lineId)).findFirst().orElse(null);
+            result.add(new Finding(parts[0], warningSeverity(parts[0]),
+                    warningMessage(parts[0], line, parts.length > 2 ? parts[2] : null),
+                    "ProductionLine", lineId == null ? parts[1] : lineId.toString()));
+        }
+        return distinct(result);
+    }
+
+    static boolean isProductionWarning(String warning) {
+        if (warning == null) {
+            return false;
+        }
+        int separator = warning.indexOf(':');
+        return PRODUCTION_WARNINGS.contains(separator < 0 ? warning : warning.substring(0, separator));
+    }
+
+    private void checkProject(List<Finding> result, ApsProductionModel model, ApsProductionLine line, Long siteId) {
+        ApsProject project = line.getProject();
+        if (project == null || project.getId() == null || !Boolean.TRUE.equals(project.getActive())
+                || !Objects.equals(project.getSiteId(), siteId)
+                || model.getProjects() == null || model.getProjects().stream().noneMatch(value ->
+                value != null && Objects.equals(value.getId(), project.getId())
+                        && Boolean.TRUE.equals(value.getActive()) && Objects.equals(value.getSiteId(), siteId))) {
+            add(result, "PRODUCTION_REFERENCE_BROKEN", ScheduleFindingSeverity.BLOCKING,
+                    lineLabel(line) + " references a missing, inactive or cross-site project.",
+                    "Project", project == null ? null : project.getId());
+        }
+    }
+
+    private void checkLineReferences(List<Finding> result, ApsProductionLine line, Long siteId,
+                                     Map<Long, Machine> machines, Map<Long, ShiftTemplate> shifts,
+                                     Map<Long, Skill> skills, List<MachineShiftRequirement> requirements) {
+        if (line.getMachineNeeds() == null || line.getMachineNeeds().isEmpty()) {
+            add(result, "LINE_WITHOUT_MACHINE_NEED", ScheduleFindingSeverity.BLOCKING,
+                    lineLabel(line) + " has no machine need.", "ProductionLine", line.getId());
+        }
+        Set<Long> referencedMachines = new TreeSet<>();
+        for (ApsLineNeedMachine reference : safe(line.getNeedMachines())) {
+            Long machineId = reference == null ? null : reference.getMachineId();
+            Machine machine = machines.get(machineId);
+            if (machineId == null || machine == null || !Boolean.TRUE.equals(machine.getActive())
+                    || machine.getSite() == null || !Objects.equals(machine.getSite().getId(), siteId)) {
+                add(result, "PRODUCTION_REFERENCE_BROKEN", ScheduleFindingSeverity.BLOCKING,
+                        lineLabel(line) + " references a missing, inactive or cross-site machine.",
+                        "Machine", machineId);
+            } else {
+                referencedMachines.add(machineId);
+            }
+        }
+        for (Long machineId : referencedMachines) {
+            boolean hasProfile = safe(requirements).stream().anyMatch(requirement ->
+                    Boolean.TRUE.equals(requirement.getActive()) && requirement.getMachine() != null
+                            && Objects.equals(requirement.getMachine().getId(), machineId)
+                            && requirement.getShiftTemplate() != null
+                            && Boolean.TRUE.equals(requirement.getShiftTemplate().getActive())
+                            && requirement.getShiftTemplate().getSite() != null
+                            && Objects.equals(requirement.getShiftTemplate().getSite().getId(), siteId));
+            if (!hasProfile) {
+                add(result, "MACHINE_WITHOUT_OPERATOR_PROFILE", ScheduleFindingSeverity.BLOCKING,
+                        lineLabel(line) + " uses machine " + machineId
+                                + " without an active machine shift operator profile.",
+                        "Machine", machineId);
+            }
+        }
+        for (ApsLineShift reference : safe(line.getAllowedShifts())) {
+            Long shiftId = reference == null ? null : reference.getShiftTemplateId();
+            ShiftTemplate shift = shifts.get(shiftId);
+            if (shiftId == null || shift == null || !Boolean.TRUE.equals(shift.getActive())
+                    || shift.getSite() == null || !Objects.equals(shift.getSite().getId(), siteId)) {
+                add(result, "PRODUCTION_REFERENCE_BROKEN", ScheduleFindingSeverity.BLOCKING,
+                        lineLabel(line) + " references a missing, inactive or cross-site shift.",
+                        "ShiftTemplate", shiftId);
+            }
+        }
+        if (line.getSupervisorSkillId() != null) {
+            Skill skill = skills.get(line.getSupervisorSkillId());
+            if (skill == null || !Boolean.TRUE.equals(skill.getActive())) {
+                add(result, "PRODUCTION_REFERENCE_BROKEN", ScheduleFindingSeverity.BLOCKING,
+                        lineLabel(line) + " references a missing or inactive supervisor skill.",
+                        "Skill", line.getSupervisorSkillId());
+            }
+        }
+        for (MachineShiftRequirement requirement : safe(requirements)) {
+            if (requirement.getMachine() == null || !referencedMachines.contains(requirement.getMachine().getId())) {
+                continue;
+            }
+            ShiftTemplate shift = requirement.getShiftTemplate();
+            if (Boolean.TRUE.equals(requirement.getActive()) && (shift == null
+                    || !Boolean.TRUE.equals(shift.getActive()) || shift.getSite() == null
+                    || !Objects.equals(shift.getSite().getId(), siteId))) {
+                add(result, "PRODUCTION_REFERENCE_BROKEN", ScheduleFindingSeverity.BLOCKING,
+                        "A machine operator profile references a missing, inactive or cross-site shift.",
+                        "ShiftTemplate", shift == null ? null : shift.getId());
+            }
+            for (CoverageSkillNeed skillNeed : safe(requirement.getSkillNeeds())) {
+                Skill skill = skillNeed == null ? null : skillNeed.getSkill();
+                if (skill != null && (skills.get(skill.getId()) == null
+                        || !Boolean.TRUE.equals(skills.get(skill.getId()).getActive()))) {
+                    add(result, "PRODUCTION_REFERENCE_BROKEN", ScheduleFindingSeverity.BLOCKING,
+                            "A machine operator profile references a missing or inactive skill.",
+                            "Skill", skill.getId());
+                }
+            }
+        }
+    }
+
+    private void checkDependencies(List<Finding> result, ApsProductionLine line, Set<Long> activeLineIds) {
+        for (ApsLineDependency dependency : safe(line.getDependencies())) {
+            if (dependency == null) {
+                continue;
+            }
+            if (dependency.getType() == ApsLineDependencyType.QUANTITY) {
+                add(result, "QUANTITY_DEPENDENCY_UNSUPPORTED", ScheduleFindingSeverity.BLOCKING,
+                        lineLabel(line) + " has a QUANTITY dependency, which is not supported in this planning level.",
+                        "ProductionLine", line.getId());
+            } else if (dependency.getUpstreamLineId() == null
+                    || !activeLineIds.contains(dependency.getUpstreamLineId())) {
+                add(result, "DEPENDENCY_ON_INACTIVE_LINE", ScheduleFindingSeverity.BLOCKING,
+                        lineLabel(line) + " depends on an inactive or missing upstream production line.",
+                        "ProductionLine", line.getId());
+            }
+        }
+    }
+
+    private void checkTarget(List<Finding> result, Schedule schedule, ApsProductionLine line, List<Task> tasks) {
+        if (line.getTargetQuantity() == null || line.getTargetQuantity() <= 0 || line.getTargetPeriod() == null) {
+            return;
+        }
+        int periodDays = line.getTargetPeriod() == ApsTargetPeriod.WEEK ? 7 : 1;
+        LocalDate firstPeriod = periodDays == 7
+                ? schedule.getStartDate().with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))
+                : schedule.getStartDate();
+        List<String> unreachablePeriods = new ArrayList<>();
+        for (LocalDate periodStart = firstPeriod; !periodStart.isAfter(schedule.getEndDate());
+             periodStart = periodStart.plusDays(periodDays)) {
+            LocalDate from = periodStart.isBefore(schedule.getStartDate()) ? schedule.getStartDate() : periodStart;
+            LocalDate until = periodStart.plusDays(periodDays);
+            LocalDate to = until.isAfter(schedule.getEndDate().plusDays(1))
+                    ? schedule.getEndDate().plusDays(1) : until;
+            long days = ChronoUnit.DAYS.between(from, to);
+            long target = (long) Math.ceil(line.getTargetQuantity() * (days / (double) periodDays));
+            if (target <= 0) {
+                continue;
+            }
+            long capacity = tasks.stream().filter(task -> ProductionTaskIds.isRun(task.id()))
+                    .filter(task -> Objects.equals(parseLong(task.attributes().get("lineId")), line.getId()))
+                    .filter(task -> date(task.attributes().get("workDate"))
+                            .filter(value -> !value.isBefore(from) && value.isBefore(to)).isPresent())
+                    .mapToLong(task -> longValue(task.attributes().get("guaranteedQuantity"))).sum();
+            if (capacity < target) {
+                unreachablePeriods.add(from + " to " + to.minusDays(1));
+            }
+        }
+        if (!unreachablePeriods.isEmpty()) {
+            List<String> examples = unreachablePeriods.subList(0, Math.min(3, unreachablePeriods.size()));
+            add(result, "TARGET_UNREACHABLE", ScheduleFindingSeverity.WARNING,
+                    lineLabel(line) + " target exceeds the theoretical capacity in "
+                            + unreachablePeriods.size() + " period(s); examples: " + String.join(", ", examples) + ".",
+                    "ProductionLine", line.getId());
+        }
+    }
+
+    private ScheduleFindingSeverity warningSeverity(String code) {
+        return switch (code) {
+            case "LINE_WITHOUT_MACHINE_NEED", "LINE_ZERO_OUTPUT",
+                    "ALTERNATIVE_MACHINES_PROFILE_MISMATCH", "DEPENDENCY_ON_INACTIVE_LINE",
+                    "QUANTITY_DEPENDENCY_UNSUPPORTED" -> ScheduleFindingSeverity.BLOCKING;
+            default -> ScheduleFindingSeverity.WARNING;
+        };
+    }
+
+    private String warningMessage(String code, ApsProductionLine line, String detail) {
+        String label = line == null ? "Production line " : lineLabel(line) + " ";
+        return switch (code) {
+            case "LINE_WITHOUT_MACHINE_NEED" -> label + "has no machine need.";
+            case "LINE_ZERO_OUTPUT" -> label + "has no positive guaranteed output.";
+            case "LINE_SHIFT_NOT_OPERABLE" -> {
+                String[] slot = detail == null ? new String[0] : detail.split(":", 2);
+                yield label + "has no operable machine/operator profile"
+                        + (slot.length == 2 ? " on " + slot[0] + " (shift " + slot[1] + ")." : ".");
+            }
+            case "LINE_NO_QUALIFIED_OPERATOR" -> label + "has insufficient qualified operators"
+                    + (detail == null ? "." : " for need " + detail + ".");
+            case "ALTERNATIVE_MACHINES_PROFILE_MISMATCH" ->
+                    label + "has alternative machines with mismatching operator profiles for need "
+                            + Objects.toString(detail, "unknown") + ".";
+            case "DEPENDENCY_ON_INACTIVE_LINE" -> label + "depends on an inactive or missing upstream line "
+                    + Objects.toString(detail, "unknown") + ".";
+            case "QUANTITY_DEPENDENCY_UNSUPPORTED" ->
+                    label + "has a QUANTITY dependency, which is not supported in this planning level.";
+            default -> label + "has a production preflight issue.";
+        };
+    }
+
+    private String lineLabel(ApsProductionLine line) {
+        String name = line.getName() == null || line.getName().isBlank()
+                ? Objects.toString(line.getCode(), "line " + line.getId()) : line.getName();
+        return "Production line " + name;
+    }
+
+    private <T> Map<Long, T> index(List<T> values, java.util.function.Function<T, Long> key) {
+        Map<Long, T> result = new HashMap<>();
+        for (T value : safe(values)) {
+            if (value != null && key.apply(value) != null) {
+                result.put(key.apply(value), value);
+            }
+        }
+        return result;
+    }
+
+    private <T> List<T> safe(List<T> values) {
+        return values == null ? List.of() : values;
+    }
+
+    private Optional<LocalDate> date(Object value) {
+        if (value instanceof LocalDate date) {
+            return Optional.of(date);
+        }
+        if (value instanceof String text) {
+            try {
+                return Optional.of(LocalDate.parse(text));
+            } catch (DateTimeParseException ignored) {
+                return Optional.empty();
+            }
+        }
+        return Optional.empty();
+    }
+
+    private Long parseLong(Object value) {
+        if (value instanceof Number number) {
+            return number.longValue();
+        }
+        if (value instanceof String text) {
+            try {
+                return Long.parseLong(text);
+            } catch (NumberFormatException ignored) {
+                return null;
+            }
+        }
+        return null;
+    }
+
+    private long longValue(Object value) {
+        Long parsed = parseLong(value);
+        return parsed == null ? 0 : parsed;
+    }
+
+    private void add(List<Finding> findings, String code, ScheduleFindingSeverity severity,
+                     String message, String objectType, Long objectId) {
+        findings.add(new Finding(code, severity, message, objectType,
+                objectId == null ? null : objectId.toString()));
+    }
+
+    private List<Finding> distinct(List<Finding> findings) {
+        return new ArrayList<>(new LinkedHashSet<>(findings));
+    }
+}

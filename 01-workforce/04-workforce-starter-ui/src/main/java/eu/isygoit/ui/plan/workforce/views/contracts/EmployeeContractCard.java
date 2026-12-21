@@ -39,7 +39,9 @@ public final class EmployeeContractCard
     @Override
     protected List<Button> buildActionButtons() {
         boolean active = Boolean.TRUE.equals(item.getActive());
-        return List.of(WorkforceCardActions.icon(VaadinIcon.EDIT,
+        return List.of(WorkforceCardActions.icon(VaadinIcon.EYE,
+                        "common.action.view", () -> parentView.openDetailsDialog(item)),
+                WorkforceCardActions.icon(VaadinIcon.EDIT,
                         "workforce.card.action.edit.tooltip", () -> parentView.openUpdateDialog(item)),
                 WorkforceCardActions.icon(active ? VaadinIcon.POWER_OFF : VaadinIcon.CHECK,
                         active ? "workforce.card.action.deactivate.tooltip"

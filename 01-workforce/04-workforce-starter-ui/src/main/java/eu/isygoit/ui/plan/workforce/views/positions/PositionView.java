@@ -9,6 +9,7 @@ import com.vaadin.flow.spring.annotation.SpringComponent;
 import eu.isygoit.dto.common.PaginatedResponseDto;
 import eu.isygoit.dto.data.PositionDto;
 import eu.isygoit.i18n.I18n;
+import eu.isygoit.ui.plan.workforce.views.common.dialog.WorkforceEntityDetailsDialog;
 import eu.isygoit.plan.feign.workforce.PositionFeignService;
 import eu.isygoit.plan.feign.workforce.SiteFeignService;
 import eu.isygoit.plan.feign.workforce.SkillFeignService;
@@ -16,6 +17,7 @@ import eu.isygoit.ui.common.view.AbstractPaginatedView;
 import eu.isygoit.ui.plan.workforce.layout.WorkforceMainLayout;
 import eu.isygoit.ui.plan.workforce.views.common.WorkforceCriteriaSupport;
 import eu.isygoit.ui.plan.workforce.views.common.WorkforceGridColumns;
+import eu.isygoit.ui.plan.workforce.views.positions.dialog.PositionFormDialog;
 import jakarta.annotation.security.PermitAll;
 import org.springframework.beans.factory.annotation.Autowired;
 
@@ -75,6 +77,8 @@ public class PositionView extends AbstractPaginatedView<PositionDto> {
                 .setHeader(I18n.t("position.field.skills")).setAutoWidth(true);
         WorkforceGridColumns.activeColumn(grid, I18n.t("position.field.active"), PositionDto::getActive);
         WorkforceGridColumns.actionsColumn(grid, List.of(
+                WorkforceGridColumns.RowAction.<PositionDto>of(VaadinIcon.EYE,
+                        I18n.t("common.action.view"), this::openDetailsDialog),
                 WorkforceGridColumns.RowAction.<PositionDto>of(VaadinIcon.EDIT,
                         I18n.t("position.card.edit"), this::openUpdateDialog)));
         return true;
@@ -102,6 +106,23 @@ public class PositionView extends AbstractPaginatedView<PositionDto> {
 
     public void openUpdateDialog(PositionDto position) {
         new PositionFormDialog(this, service, siteService, skillService, position, this::refresh).open();
+    }
+
+    public void openDetailsDialog(PositionDto position) {
+        WorkforceEntityDetailsDialog.open(position.getName(), position,
+                WorkforceEntityDetailsDialog.field("position.field.name", VaadinIcon.BRIEFCASE,
+                        position.getName()),
+                WorkforceEntityDetailsDialog.field("position.field.site", VaadinIcon.MAP_MARKER,
+                        position.getSite() == null ? null : position.getSite().getName()),
+                WorkforceEntityDetailsDialog.field("position.field.color", VaadinIcon.INFO_CIRCLE,
+                        position.getColor()),
+                WorkforceEntityDetailsDialog.field("position.field.skills", VaadinIcon.STAR,
+                        position.getRequiredSkills() == null ? null : position.getRequiredSkills().stream()
+                                .map(skill -> skill.getName())
+                                .filter(name -> name != null && !name.isBlank())
+                                .collect(java.util.stream.Collectors.joining(", "))),
+                WorkforceEntityDetailsDialog.active("position.field.active", VaadinIcon.CHECK,
+                        position.getActive()));
     }
 
     @Override

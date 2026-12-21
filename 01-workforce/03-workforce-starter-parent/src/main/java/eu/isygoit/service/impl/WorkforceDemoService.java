@@ -2,6 +2,7 @@ package eu.isygoit.service.impl;
 
 import eu.isygoit.enums.CoverageDayType;
 import eu.isygoit.enums.IEnumEmployeeStatus;
+import eu.isygoit.enums.ProductionEventType;
 import eu.isygoit.enums.ShiftCategory;
 import eu.isygoit.enums.WorkforceRuleType;
 import eu.isygoit.exception.BadRequestException;
@@ -11,7 +12,9 @@ import eu.isygoit.model.EmployeeContract;
 import eu.isygoit.model.EmployeeSkillAssignment;
 import eu.isygoit.model.Machine;
 import eu.isygoit.model.MachineShiftRequirement;
+import eu.isygoit.model.ProductionEvent;
 import eu.isygoit.model.RuleSet;
+import eu.isygoit.model.Schedule;
 import eu.isygoit.model.ShiftTemplate;
 import eu.isygoit.model.Site;
 import eu.isygoit.model.Skill;
@@ -22,24 +25,31 @@ import eu.isygoit.repository.EmployeeContractRepository;
 import eu.isygoit.repository.EmployeeRepository;
 import eu.isygoit.repository.MachineRepository;
 import eu.isygoit.repository.MachineShiftRequirementRepository;
+import eu.isygoit.repository.ProductionEventRepository;
 import eu.isygoit.repository.RuleSetRepository;
+import eu.isygoit.repository.ScheduleRepository;
 import eu.isygoit.repository.ShiftTemplateRepository;
 import eu.isygoit.repository.SiteRepository;
 import eu.isygoit.repository.SkillRepository;
 import eu.isygoit.repository.TeamRepository;
+import eu.isygoit.remote.aps.ApsProductionLine;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.context.annotation.Profile;
 import org.springframework.stereotype.Service;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.time.LocalTime;
+import java.time.DayOfWeek;
+import java.time.temporal.TemporalAdjusters;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.function.Function;
 import java.util.function.Predicate;
@@ -101,6 +111,10 @@ public class WorkforceDemoService {
     private final EmployeeRepository employees;
     private final EmployeeContractRepository contracts;
     private final TeamRepository teams;
+    private final ScheduleRepository schedules;
+    private final ProductionEventRepository productionEvents;
+    private final ProductionEventService productionEventService;
+    private final ProductionModelClient productionModelClient;
 
     public WorkforceDemoService(SiteService siteService, ShiftTemplateService shiftService, SkillService skillService,
                                 RuleSetService ruleSetService, MachineService machineService,
@@ -109,7 +123,10 @@ public class WorkforceDemoService {
                                 SiteRepository sites, ShiftTemplateRepository shifts, SkillRepository skills,
                                 RuleSetRepository ruleSets, MachineRepository machines,
                                 MachineShiftRequirementRepository requirements, EmployeeRepository employees,
-                                EmployeeContractRepository contracts, TeamRepository teams) {
+                                EmployeeContractRepository contracts, TeamRepository teams,
+                                ScheduleRepository schedules, ProductionEventRepository productionEvents,
+                                ProductionEventService productionEventService,
+                                ProductionModelClient productionModelClient) {
         this.siteService = siteService;
         this.shiftService = shiftService;
         this.skillService = skillService;
@@ -128,6 +145,10 @@ public class WorkforceDemoService {
         this.employees = employees;
         this.contracts = contracts;
         this.teams = teams;
+        this.schedules = schedules;
+        this.productionEvents = productionEvents;
+        this.productionEventService = productionEventService;
+        this.productionModelClient = productionModelClient;
     }
 
     public SeedReport seed(String tenant, String scenarioName) {
@@ -166,6 +187,107 @@ public class WorkforceDemoService {
         log.info("Workforce demonstration {} seeded for tenant {}: {} created, {} kept", scenario, tenant,
                 created.size(), kept.size());
         return new SeedReport(scenario, created, kept);
+    }
+
+    public SeedReport seedMondayMorning(String tenant, Long scheduleId) {
+        Schedule schedule = schedules.findByTenantIgnoreCaseAndId(tenant, scheduleId)
+                .orElseThrow(() -> new BadRequestException("The selected production schedule is unavailable."));
+        if (!Boolean.TRUE.equals(schedule.getIncludeProduction()) || schedule.getSite() == null) {
+            throw new BadRequestException("The Monday stress test requires a production schedule with a site.");
+        }
+        LocalDate monday = schedule.getStartDate().with(TemporalAdjusters.nextOrSame(DayOfWeek.MONDAY));
+        if (monday.isAfter(schedule.getEndDate())) {
+            throw new BadRequestException("The schedule horizon does not contain a Monday for the stress test.");
+        }
+        Long siteId = schedule.getSite().getId();
+        Machine cnc = find(machines.findAll(), tenant, Machine::getTenant,
+                value -> value.getSite() != null && Objects.equals(value.getSite().getId(), siteId)
+                        && Boolean.TRUE.equals(value.getActive())
+                        && "S2-01".equalsIgnoreCase(value.getName()));
+        Machine laboratory = find(machines.findAll(), tenant, Machine::getTenant,
+                value -> value.getSite() != null && Objects.equals(value.getSite().getId(), siteId)
+                        && Boolean.TRUE.equals(value.getActive())
+                        && "S2-45".equalsIgnoreCase(value.getName())
+                        && value.getCapacity() != null && value.getCapacity() >= 2);
+        if (cnc == null || laboratory == null) {
+            throw new BadRequestException("Seed the S2 Workforce machines before loading the Monday stress test.");
+        }
+        List<Employee> staff = employees.findByTenantIgnoreCase(tenant).stream()
+                .filter(value -> value.getSite() != null && Objects.equals(value.getSite().getId(), siteId))
+                .filter(value -> value.getStatus() == IEnumEmployeeStatus.Types.ACTIVE)
+                .toList();
+        Employee firstAbsent = staff.stream().filter(value -> "S2-001".equalsIgnoreCase(value.getLastName()))
+                .findFirst().orElseThrow(() -> new BadRequestException("Seed the S2 Workforce employees first."));
+        Employee secondAbsent = staff.stream().filter(value -> "S2-002".equalsIgnoreCase(value.getLastName()))
+                .findFirst().orElseThrow(() -> new BadRequestException("Seed the S2 Workforce employees first."));
+        Team engagedTeam = find(teams.findAll(), tenant, Team::getTenant,
+                value -> value.getSite() != null && Objects.equals(value.getSite().getId(), siteId)
+                        && "S2 Équipe 01".equalsIgnoreCase(value.getName()));
+        if (engagedTeam == null) {
+            throw new BadRequestException("Seed the S2 Workforce teams before loading the Monday stress test.");
+        }
+        var productionModel = productionModelClient.snapshot(siteId);
+        if (productionModel == null || productionModel.getLines() == null) {
+            throw new BadRequestException("APS returned no production lines for the S2 stress test.");
+        }
+        ApsProductionLine bottleneckLine = productionModel.getLines().stream()
+                .filter(value -> Boolean.TRUE.equals(value.getActive()) && value.getId() != null)
+                .filter(value -> value.getNeedMachines() != null && value.getNeedMachines().stream()
+                        .anyMatch(need -> Objects.equals(need.getMachineId(), laboratory.getId())))
+                .findFirst()
+                .orElseThrow(() -> new BadRequestException(
+                        "The APS model has no active line using the S2 shared laboratory."));
+
+        LocalDateTime startsAt = monday.atTime(6, 0);
+        LocalDateTime occurredAt = startsAt.minusMinutes(15);
+        LocalDateTime endOfShift = startsAt.plusHours(8);
+        List<String> created = new ArrayList<>();
+        List<String> kept = new ArrayList<>();
+        ensureMondayEvent(tenant, schedule, "cnc", ProductionEventType.MACHINE_BREAKDOWN,
+                occurredAt, startsAt, startsAt.plusHours(12), null, cnc.getId(), null, null, null,
+                "CNC indisponible pendant 12 h", created, kept);
+        ensureMondayEvent(tenant, schedule, "absence-1", ProductionEventType.EMPLOYEE_ABSENCE,
+                occurredAt, startsAt, endOfShift, firstAbsent.getId(), null, null, null, null,
+                "Premier opérateur absent", created, kept);
+        ensureMondayEvent(tenant, schedule, "absence-2", ProductionEventType.EMPLOYEE_ABSENCE,
+                occurredAt, startsAt, endOfShift, secondAbsent.getId(), null, null, null, null,
+                "Second opérateur absent", created, kept);
+        ensureMondayEvent(tenant, schedule, "urgent-order", ProductionEventType.URGENT_ORDER,
+                occurredAt, null, null, null, null, null, bottleneckLine.getId(), 100L,
+                "Commande urgente à livrer sous 48 h", created, kept, startsAt.plusHours(48));
+        ensureMondayEvent(tenant, schedule, "team-engaged", ProductionEventType.TEAM_UNAVAILABLE,
+                occurredAt, startsAt, endOfShift, null, null, engagedTeam.getId(), null, null,
+                "Équipe engagée sur une intervention prioritaire", created, kept);
+        kept.add("laboratoire partagé S2-45 (capacité 2), goulot de la ligne " + bottleneckLine.getCode());
+        return new SeedReport("MONDAY", created, kept);
+    }
+
+    private void ensureMondayEvent(String tenant, Schedule schedule, String key, ProductionEventType type,
+                                   LocalDateTime occurredAt, LocalDateTime startsAt, LocalDateTime endsAt,
+                                   Long employeeId, Long machineId, Long teamId, Long lineId, Long quantity,
+                                   String description, List<String> created, List<String> kept) {
+        ensureMondayEvent(tenant, schedule, key, type, occurredAt, startsAt, endsAt, employeeId, machineId,
+                teamId, lineId, quantity, description, created, kept, null);
+    }
+
+    private void ensureMondayEvent(String tenant, Schedule schedule, String key, ProductionEventType type,
+                                   LocalDateTime occurredAt, LocalDateTime startsAt, LocalDateTime endsAt,
+                                   Long employeeId, Long machineId, Long teamId, Long lineId, Long quantity,
+                                   String description, List<String> created, List<String> kept,
+                                   LocalDateTime dueAt) {
+        String marker = "L10-MONDAY:" + key;
+        boolean exists = productionEvents.findByTenantIgnoreCaseAndScheduleIdOrderByOccurredAtDesc(
+                        tenant, schedule.getId()).stream()
+                .anyMatch(value -> value.getComment() != null && value.getComment().startsWith(marker));
+        if (exists) {
+            kept.add(key);
+            return;
+        }
+        productionEventService.create(tenant, ProductionEvent.builder().tenant(tenant).schedule(schedule)
+                .type(type).occurredAt(occurredAt).startsAt(startsAt).endsAt(endsAt).dueAt(dueAt)
+                .employeeId(employeeId).machineId(machineId).teamId(teamId).lineId(lineId).quantity(quantity)
+                .comment(marker + " — " + description).build());
+        created.add(key);
     }
 
     private Site ensureSite(String tenant, List<String> created, List<String> kept) {

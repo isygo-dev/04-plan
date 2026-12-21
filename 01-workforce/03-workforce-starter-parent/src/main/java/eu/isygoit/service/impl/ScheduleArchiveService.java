@@ -24,7 +24,8 @@ import java.util.List;
 /**
  * Archives a published schedule and removes it from the active plannings. The archive row is written and flushed
  * first, in the same transaction as the deletion, so a failure leaves the schedule untouched. What is kept is the
- * content as it was published; the schedule itself, its assignments, findings and publications are then deleted.
+ * content as it was published; the schedule itself, its assignments, findings, order allocations and publications
+ * are then deleted.
  */
 @Slf4j
 @Service
@@ -45,6 +46,24 @@ public class ScheduleArchiveService {
     private final ScheduleService scheduleService;
     private final SchedulePublicationService publicationService;
     private final ObjectMapper objectMapper;
+    private ScheduleOrderAllocationRepository orderAllocations;
+    private ScheduleProductionLineSnapshotRepository productionLineSnapshots;
+    private ScheduleProductionActualSnapshotRepository productionActualSnapshots;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    void setOrderAllocations(ScheduleOrderAllocationRepository orderAllocations) {
+        this.orderAllocations = orderAllocations;
+    }
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    void setProductionLineSnapshots(ScheduleProductionLineSnapshotRepository productionLineSnapshots) {
+        this.productionLineSnapshots = productionLineSnapshots;
+    }
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    void setProductionActualSnapshots(ScheduleProductionActualSnapshotRepository productionActualSnapshots) {
+        this.productionActualSnapshots = productionActualSnapshots;
+    }
 
     public ScheduleArchiveSummaryDto archiveAndDelete(String tenant, Long scheduleId, String username) {
         Schedule schedule = schedules.findForUpdate(tenant, scheduleId)
@@ -85,6 +104,18 @@ public class ScheduleArchiveService {
         publications.deleteByTenantIgnoreCaseAndScheduleId(tenant, scheduleId);
         publications.flush();
         findings.deleteByTenantIgnoreCaseAndScheduleId(tenant, scheduleId);
+        if (orderAllocations != null) {
+            orderAllocations.deleteByTenantIgnoreCaseAndScheduleId(tenant, scheduleId);
+            orderAllocations.flush();
+        }
+        if (productionLineSnapshots != null) {
+            productionLineSnapshots.deleteByTenantIgnoreCaseAndScheduleId(tenant, scheduleId);
+            productionLineSnapshots.flush();
+        }
+        if (productionActualSnapshots != null) {
+            productionActualSnapshots.deleteByTenantIgnoreCaseAndScheduleId(tenant, scheduleId);
+            productionActualSnapshots.flush();
+        }
         assignments.deleteByTenantIgnoreCaseAndScheduleId(tenant, scheduleId);
         assignments.flush();
         schedules.delete(schedule);

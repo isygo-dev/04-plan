@@ -33,7 +33,7 @@ import java.util.TreeMap;
  * what the colours mean (shift, team or origin), the visible hours, shift/team filters, the row
  * density and whether bars show employee names or codes. Settings live for the lifetime of the view.
  */
-class ScheduleGanttChart extends Div {
+public class ScheduleGanttChart extends Div {
     private static final String PREFERENCES_KEY = "workforce.schedule.gantt.preferences";
 
     enum ColorBy { SHIFT, TEAM, ORIGIN }
@@ -67,7 +67,7 @@ class ScheduleGanttChart extends Div {
     /** Persists the user's preferences on the server. */
     private final java.util.function.Consumer<String> serverSaver;
 
-    ScheduleGanttChart(ScheduleDto schedule, java.util.function.Supplier<String> serverLoader,
+    public ScheduleGanttChart(ScheduleDto schedule, java.util.function.Supplier<String> serverLoader,
                        java.util.function.Consumer<String> serverSaver) {
         this.schedule = schedule;
         this.serverLoader = serverLoader;

@@ -10,7 +10,14 @@ final class FindingObjectLabeler {
 
     record Catalog(Map<Long, String> machineRequirements, Map<Long, String> coverageRequirements,
                    Map<Long, String> employees, Map<Long, String> machines, Map<Long, String> contracts,
-                   Map<Long, String> assignments, Map<Long, String> schedules) {
+                   Map<Long, String> assignments, Map<Long, String> schedules,
+                   Map<Long, String> productionLines, Map<Long, String> productionOrders) {
+        Catalog(Map<Long, String> machineRequirements, Map<Long, String> coverageRequirements,
+                Map<Long, String> employees, Map<Long, String> machines, Map<Long, String> contracts,
+                Map<Long, String> assignments, Map<Long, String> schedules) {
+            this(machineRequirements, coverageRequirements, employees, machines, contracts, assignments, schedules,
+                    Map.of(), Map.of());
+        }
     }
 
     private FindingObjectLabeler() {
@@ -38,6 +45,8 @@ final class FindingObjectLabeler {
             case "EmployeeContract" -> catalog.contracts();
             case "ScheduleAssignment" -> catalog.assignments();
             case "Schedule" -> catalog.schedules();
+            case "ProductionLine" -> catalog.productionLines();
+            case "ProductionOrder" -> catalog.productionOrders();
             default -> Map.of();
         };
     }

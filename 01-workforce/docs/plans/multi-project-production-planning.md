@@ -64,21 +64,23 @@ La feuille de route (`04-plan/docs/Analyse-PLAN.md`, §16 « P8 — APS ») rés
 | | F2 écran Chaînes (4 onglets) | ✅ | `ProductionLineView/Card/FormDialog` + `LineNeedsEditor` + `LineDependenciesEditor` (`aps/production-lines`) ; 133 clés de traduction en 6 langues |
 | **L2W** (UI Workforce) | F1 menu revu | ✅ | section Équipements, renommages, 7 langues |
 | | F2 champ capacité sur la fiche machine | ⬜ | dépend de L1W-B2 |
-| **L3** génération multi-chaînes | B1 à B6, B8 (partiel) | 🟡 | écrit, **non compilé** : `ProductionRequestBuilder`, `ProductionTaskIds`, `ProductionResultImporter`, `ScheduleLineRun`, branchement `PlanningRequestBuilder`/`ScheduleService` (préflight, génération, import, reset), filtre du vérificateur. Reste : B7 (finding `LINE_*` détaillés par chaîne), B8 contrôle `getCapabilities()`, vérificateur `RUN_UNDERSTAFFED` à la validation, F1, F2 |
+| **L3** génération multi-chaînes | B1 à B8, F1-F2 | ✅ | backend et UI écrits, **non compilés** : génération/import, vérification indépendante, préflight B7, compatibilité `getCapabilities()` Plan Core, sélection CP-SAT signalée dans l'UI, case de création liée au résumé APS et onglet Production avec runs, créneaux sans run et findings bloquants |
 | **L4** commandes | B1 `ProductionOrder` + CRUD (APS) | ✅ | entité, DTO, API `/production-order`, service (projet et chaîne actifs, chaîne du projet, référence unique par site, quantité ≥ 1, échéance non passée à la création, lot minimum ≤ quantité, annulation = clôture logique) ; un projet ou une chaîne **ne peut pas être désactivé tant qu'il a des commandes ouvertes** |
+| | B2 contraintes des commandes | ✅ | un `cumulative_target` par commande à échéance dans l'horizon, seuils cumulatifs triés par échéance puis priorité ; les relaxations de commande sont prioritaires sur les cibles périodiques ; les commandes échues sont optimisées jusqu'à la fin de l'horizon |
 | | Instantané APS → Workforce | ✅ | `orders[]` (commandes ouvertes) dans `ProductionModelDto` et dans la copie Workforce (`ApsProductionOrder`), `openOrders` dans le résumé, `dataVersion` tient compte des commandes |
 | | F1 écran Commandes (APS) | ✅ | `ProductionOrderView/Card/FormDialog` (`aps/production-orders`) : lignes filtrées par projet, priorité initiale = celle du projet, fractionnement et lot minimum avec aides « ? », statut ; étape « commandes » de la page Démarrage lue sur les données ; 35 clés en 6 langues |
-| | B2 à B4, F2 (intégration au modèle, répartition d'affichage, métriques, onglet Production du planning) | ⬜ | côté Workforce ; dépendent de L3 |
+| | B3-B4 (allocations, métriques et findings), F2 (onglet enrichi) | B3-B4, F2 (X) | côté Workforce ; B2 est intégré au modèle de requête |
 | **L5** matières et stocks | B/F | ⬜ | écran APS « Matières et stocks » provisoire ; `stock_balance` à écrire |
 | **L6** machines | B/F | ⬜ | écrans « Maintenance et pannes » (Workforce) et « Changements de série » (APS) provisoires |
 | **L7** personnel avancé | F1 « Projet d'origine » (fiche et carte d'équipe) | ✅ | liste des projets APS, champ optionnel avec « ? », désactivé avec message si APS est injoignable (la valeur enregistrée est conservée) ; 4 clés en 7 langues |
 | | B1 à B4, F2, F3 (responsable, transferts, remplacements, machines interdites) | ⬜ | |
 | **L8** qualité et coûts | B/F | ⬜ | |
-| **L9** stratégies | B/F | ⬜ | écran Workforce provisoire |
-| **L10** événements, réalisations, replanification | B/F | ⬜ | écran Workforce « Événements et scénarios » provisoire |
+| **L9** stratégies | B1, B3, F1, F2 ✅ ; B2 🟡 | ➡ | Profils, CRUD, sélection par planning et affichage du profil livrés dans le code. Application partielle : les poids `skillUse`, `workloadBalance` et `preferences` n'ont pas d'effet distinct ; la sémantique `overtime` reste à corriger/valider. |
+| **L10** événements, réalisations, replanification | B0-B5, F1-F6 (X) | ✅ | événements, réalisations, replanification, scénarios batchés et comparaison détaillée livrés ; validation manuelle S2 encore attendue |
 | **L11** vues de pilotage | B/F | ⬜ | écran Workforce « Tableau de bord production » provisoire |
 | **L12** fenêtres glissantes | B/F | ⬜ | conditionnel au banc L0-B4 |
 | **L13** import CSV | B/F | ⬜ | écran APS « Import » provisoire |
+| **G1–G10** (addendum concurrentiel) | user stories §7bis | ⬜ | analyse et justification : `aps-competitive-gap.md` ; G1/G2 prioritaires, aucune évolution de Plan Core |
 | **Hors lots** | Configuration Docker de l'APS | ✅ | `00-root/01-docker/config-files/aps-service.yml` et `aps-ui.yml` : délais d'attente des clients Workforce (contexts `aps-workforce-*` et `aps-ui-workforce-*`), commentaire du profil `demo` |
 | | Configuration Docker de Workforce pour le client APS | ✅ | `workforce-service.yml` (`workforce-aps-production-model`) et `workforce-ui.yml` (`workforce-ui-aps-project`) |
 | | Écrans provisoires (8 routes) | ✅ | `WorkforcePlaceholderView` (4 routes), `ApsPlaceholderView` (4 routes : commandes, matières, changements de série, import) |
@@ -86,15 +88,15 @@ La feuille de route (`04-plan/docs/Analyse-PLAN.md`, §16 « P8 — APS ») rés
 
 **Vérifications bloquées (2026-12-21)** — compilation APS : une erreur trouvée et corrigée (champ `final` lu dans une fonction de clic, deux éditeurs) ; à relancer. `smoke-test.ps1` : `plan-service` répond **403** sur `/actuator/health` (instance lancée sans la configuration du dossier `config-files`, donc périmètre strict) ; le script a été corrigé pour envoyer le jeton et afficher l'erreur ; il faut lancer `./smoke-test.ps1 -Scenario g15 -Token $env:TOKEN` (jeton sans le mot « Bearer »). La clé interne `root@super-tenant` (sans expiration) a été collée dans une conversation : à faire tourner si la conversation est partagée.
 
-**Vérifications en attente (par l'humain)** — ① compiler Plan Core et exécuter `smoke-test.ps1 -Scenario g15` puis `g16` et `-Engine timefold` (L0) ; ② exécuter le banc de charge et consigner la décision go/no-go (L0-B4) ; ③ compiler APS (`mvn -q -DskipTests compile` dans `04-plan/03-aps`) : surveiller MapStruct (listes imbriquées) et les requêtes JPQL sur collections ; ④ compiler Workforce ; ⑤ ouvrir les deux UI : sections, libellés, 10 écrans provisoires. ⑥ **L3** : compiler `PlanningRequestBuilder`/`ProductionRequestBuilder`/`ProductionResultImporter`/`ScheduleService`, puis premier essai S1 avec `includeProduction` (génération, import, runs persistés).
+**Vérifications en attente (par l'humain)** — ① compiler Plan Core et exécuter `smoke-test.ps1 -Scenario g15` puis `g16` et `-Engine timefold` (L0) ; ② exécuter le banc de charge et consigner la décision go/no-go (L0-B4) ; ③ compiler APS (`mvn -q -DskipTests compile` dans `04-plan/03-aps`) : surveiller MapStruct (listes imbriquées) et les requêtes JPQL sur collections ; ④ compiler Workforce ; ⑤ ouvrir les deux UI : sections, libellés, 10 écrans provisoires. ⑥ **L3** : compiler Workforce après les corrections, puis vérifier en S1 le préflight `getCapabilities()`, la génération, l'import, les runs persistés et les écrans F1/F2.
 
 **Ordre de chargement de la démonstration** (profil `demo` sur les deux services) : ① `POST /api/v1/private/workforce-demo/seed?scenario=S1|S2` (Workforce) ; ② `POST /api/v1/private/production-demo/seed?scenario=S1|S2` (APS) ; ③ vérifier `GET /api/v1/private/production-model?siteId=<id>` (APS).
 
 **Décision du 2026-12-21 :** Plan Core (L0) est **validé par le PO** ; les mesures g15/g16 et le banc S2 n'ont pas été remises, la condition du palier 1 est considérée comme levée et L3 a démarré. Rappel : si le banc S2 est trop lent, L12 (fenêtres glissantes) redevient prérequis du palier 2.
 
-**L3 — état et limites connues :** (1) la quantité de chaque run est la quantité **garantie** (cadence × vitesse minimale × rendement) ; (2) l'import recontrôle dépendances (`IMPLIES`), opérateurs complets et capacité machine ; la validation ultérieure (`validate`) ne refait pas ces deux derniers contrôles, ni les compétences des opérateurs de chaîne (garanties par le constructeur) ; (3) `getCapabilities()` n'est pas encore consulté : un Plan Core ancien est rejeté par la validation `CORE_*` du préflight ; (4) la case « Inclure la production » n'est pas encore à l'écran (L3-F1) : `includeProduction` s'envoie par l'API ; (5) à compiler : `PlanningRequestBuilder` (helpers rendus visibles dans le paquet), `ScheduleService`, `ScheduleVerifier`.
+**L3 — état et limites connues :** (1) la quantité de chaque run est la quantité **garantie** (cadence × vitesse minimale × rendement) ; (2) l'import et la validation indépendante recontrôlent les dépendances, la capacité machine et l'effectif complet d'un run ; les compétences de chaîne restent garanties par le constructeur des tâches ; (3) le préflight contrôle désormais les capacités annoncées par `getCapabilities()` et bloque si elles sont absentes ou insuffisantes ; (4) CP-SAT est requis pour la production et l'UI signale les autres moteurs ; (5) l'onglet Production construit les cases sans run à partir des shifts présents dans les runs persistés, sans inventer des shifts non observés ; (6) le code reste à compiler et à valider manuellement avec S1.
 
-**Prochaine étape recommandée :** (1) compiler Workforce (`mvn -q -DskipTests compile` dans `01-workforce`) et corriger les erreurs de L3 ; (2) écrire L3-F1 (case « Inclure la production » dans `ScheduleCreateDialog`) et L3-F2 (onglet Production) ; (3) valider de bout en bout avec les démonstrations S1 (Workforce puis APS), un planning avec `includeProduction`, puis exécution de g15/g16 et du banc S2 dès que possible. L3 modifie l'import et le vérificateur de Workforce : relire ces deux points à la compilation et au premier essai.
+**Prochaine étape recommandée :** terminer L9-B2 en respectant la décision de conserver les tiers 1-3 fixes : clarifier le traitement des poids `skillUse`, `workloadBalance` et `preferences` sans annoncer d'effet inexistant, corriger la correspondance `overtime`, puis valider les objectifs appliqués et les libellés de profil. L9-B1/B3/F1/F2 sont écrites ; le nom de profil est aussi visible dans les métadonnées du planning. Aucun élément de L9 n'est compilé ni validé manuellement. La validation manuelle L3/L4 et les bancs g15/g16 restent en attente.
 
 ---
 
@@ -141,7 +143,7 @@ Workforce planifie aujourd'hui du **personnel par machine et par shift** : la de
 ### 2.2 Hypothèses à lever **avant** le lot concerné
 | # | Hypothèse | Levée par |
 |---|---|---|
-| H4 | Le mécanisme existant de réoptimisation/publication de `ScheduleService` peut servir de base à la replanification d'événements. | L10-B0 : lecture de `ScheduleService` (réoptimisation, scénarios, publication). |
+| H4 | Le mécanisme existant de réoptimisation/publication de `ScheduleService` peut servir de base à la replanification d'événements. | **Levée (L10-B0)** : `reoptimize` construit/valide/soumet la requête ; `importResult` vérifie les tâches verrouillées et ne remplace que les affectations admissibles ; `createScenario`/`compareScenarios` pilotent les jobs de scénarios ; `SchedulePublicationService.publish` valide, versionne un snapshot, calcule le diff et notifie. L10-B3 étendra les verrous aux shifts commencés et aux éléments validés ; L10-B4 appliquera le job retenu via import, validation et publication. |
 | H5 | Le temps de résolution du scénario S2 est acceptable. | L0-B4 : banc de charge ; sinon L12. |
 | H6 | ~~Nom de service Feign~~ confirmé (`aps-service`) ; port et configuration réseau de l'environnement restent à confirmer (découverte de service supposée comme pour `workforce-service`). | L1W-B1. |
 | H7 | Un mécanisme de liens entre applications (modules) existe dans le shell WAMS (`common.nav.module.*`). | L2A-F0. |
@@ -395,7 +397,7 @@ Dépend de L1. Aides « ? » (`ApsFieldHelp` / `WorkforceFieldHelp`) sur tous le
 
 ---
 
-### L3 — Génération multi-chaînes (P1, cœur) — **backend écrit (non compilé), UI à faire**
+### L3 — Génération multi-chaînes (P1, cœur) — **backend et UI écrits, non compilés**
 Dépend de L0, L1A, L1W. Workforce lit l'instantané APS (§4.5) ; aucune donnée de production n'est recopiée.
 
 **Backend**
@@ -404,14 +406,14 @@ Dépend de L0, L1A, L1W. Workforce lit l'instantané APS (§4.5) ; aucune donné
 - **L3-B3 (X) — Liens et dépendances.** Contrainte `same_presence` (préfixe `run-`) ; `LineDependencyMapper` traduit `SIMULTANEOUS`, `TEMPORAL`, `SEQUENTIAL`, `CONDITIONAL` (§3.4). `QUANTITY` accepté à la saisie, **refusé au préflight** tant que L5 n'est pas livré (finding bloquant explicite).
 - **L3-B4 (X) — Objectifs.** Contraintes `cumulative_target` (objectif périodique + `cap`, §3.6) ; `maximize_selected_value` ; échéance de projet → `time_window` relaxable. Ordre des tiers §3.7.
 - **L3-B5 (X) — Import.** `ProductionResultImporter` (appelé depuis la zone d'import de `ScheduleService`) : décodage via `ProductionTaskIds` ; persistance de `ScheduleLineRun` (quantité garantie et planifiée, §3.5) ; persistance des affectations opérateur avec machine déduite du run (§3.2) et équipe ; refus si une tâche opérateur est sélectionnée sans run.
-- **L3-B6 (->) — Vérification indépendante.** `ProductionVerifier` appelé par `ScheduleVerifier` : dépendances (`LINE_DEPENDENCY_VIOLATED`), capacité machine ≤ `Machine.capacity` à chaque instant, opérateurs d'un run complets (`RUN_UNDERSTAFFED`), couverture des machines de chaîne inactive ignorée.
-- **L3-B7 (->) — Préflight** (`ProductionPreflight`, catalogue §8) : bloquants et avertissements.
-- **L3-B8 (->) — Compatibilité Plan Core.** Contrôle `getCapabilities()` ; moteur imposé CP-SAT en mode chaîne avec message visible si Timefold choisi.
+- **L3-B6 (X) — Vérification indépendante (code écrit, non compilé).** `ProductionVerifier` appelé par `ScheduleVerifier` à l'import et à la validation : dépendances (`LINE_DEPENDENCY_VIOLATED`), capacité machine ≤ `Machine.capacity`, opérateurs d'un run complets (`RUN_UNDERSTAFFED`). Les machines de chaîne restent exclues de la vérification de couverture classique.
+- **L3-B7 (X) — Préflight** (`ProductionPreflight`, catalogue §8) : findings bloquants et avertissements par chaîne ; références APS/Workforce, profils opérateurs, dépendances inactives/`QUANTITY`, shift non opérable, cible théorique, horizon > 28 jours. `APS_UNAVAILABLE` et `ENGINE_NOT_SUPPORTED` restent intégrés au préflight de `ScheduleService`. Code écrit, non compilé.
+- **L3-B8 (X) — Compatibilité Plan Core.** Contrôle `getCapabilities()` : solver disponible, enforcement des contraintes et objectifs actifs supportés ; finding bloquant si l'endpoint est absent, inaccessible ou insuffisant. CP-SAT est exigé en mode chaîne ; Timefold et Auto sont bloqués avec un finding explicite.
 - *Livrable vérifiable :* S1 généré : C jamais sans A et B au même shift ; E jamais sans C ; aucun employé en double ; capacités machines respectées ; un site sans chaîne produit **exactement** le planning actuel.
 
 **Frontend**
-- **L3-F1 (->) — Création/Options** : `ScheduleCreateDialog` interroge APS (`production-model/summary`) ; s'il existe des chaînes actives pour le site, affiche la case **« Inclure la production »** (cochée par défaut) + « Production : N chaînes actives, M commandes ouvertes » + « ? » ; si APS est injoignable : case désactivée avec message « Le service de production est indisponible » ; message si Timefold est choisi (CP-SAT imposé). Aucune autre saisie nouvelle.
-- **L3-F2 (->) — Résultat minimal** : onglet **« Production »** dans `ScheduleView` : tableau Chaîne × Jour × Shift (✓ actif / — inactif / ⛔ bloqué + raison en tooltip). Les findings du préflight apparaissent dans la liste existante.
+- **L3-F1 (X) — Création/Options** : `ScheduleCreateDialog` interroge APS (`production-model/summary`) ; s'il existe des chaînes actives pour le site, affiche la case **« Inclure la production »** (cochée par défaut), le résumé des chaînes/commandes et l'aide « ? » ; si APS est injoignable, la case est désactivée avec un message. `ScheduleOptionsDialog` signale que CP-SAT est requis si Timefold ou Auto est sélectionné. Aucun autre champ de saisie.
+- **L3-F2 (X) — Résultat minimal** : onglet **« Production »** dans `ScheduleView` : tableau Chaîne × Jour × Shift avec les runs actifs, les cases sans run et les findings bloquants ; le motif d'un blocage apparaît en tooltip. Les findings restent aussi visibles dans la liste de préflight.
 - *Livrable vérifiable :* planning S1 créé et lu depuis l'interface.
 
 ---
@@ -421,14 +423,14 @@ Dépend de L3.
 
 **Backend**
 - **L4-B1 (X) — Commandes.** `ProductionOrder` + CRUD ; validation §4 ; échéance ≥ aujourd'hui à la création ; clôture logique.
-- **L4-B2 (O) — Intégration au modèle.** Une contrainte `cumulative_target` par commande (§3.6), relaxation par priorité de commande ; `cap` mis à jour (§3.6).
-- **L4-B3 (O) — Répartition d'affichage.** Après résolution : répartition des quantités planifiées sur les commandes (échéance puis priorité, lots ≥ `minLotSize`) → `ScheduleOrderAllocation` (fin prévue, retard).
-- **L4-B4 (O) — Métriques et findings.** `ScheduleMetricsDto` : quantité planifiée/objectif par chaîne, retard par commande, surproduction. Findings : `ORDER_LATE` (bloquant si CRITICAL, avertissement sinon), `TARGET_NOT_MET`, `OVERPRODUCTION` ; objet via `FindingObjectLabeler`.
+- **L4-B2 (X) — Intégration au modèle.** Une contrainte `cumulative_target` par commande due dans l'horizon (§3.6), cible cumulée triée par échéance puis priorité ; les relaxations de commande (priorité 100 + rang de priorité) passent avant les cibles périodiques (priorité 0 à 5), avec les commandes critiques relâchées en dernier. Les commandes déjà échues sont optimisées jusqu'à la fin de l'horizon ; les commandes futures hors horizon n'augmentent pas le `cap`.
+- **L4-B3 (X) — Répartition d'affichage.** Après résolution : quantité planifiée recalculée selon les machines choisies, puis répartie par échéance et priorité en respectant `splitAllowed`/`minLotSize` ; `ScheduleOrderAllocation` conserve les quantités, la fin prévue et le retard. Import refusé si l'instantané APS a changé depuis la génération.
+- **L4-B4 (X) — Métriques et findings.** `ScheduleMetricsDto` : quantité planifiée/objectif par chaîne, retard par commande, surproduction. Les objectifs APS de l'instantané généré sont persistés par planning. Findings : `ORDER_LATE` (bloquant si CRITICAL, avertissement sinon), `TARGET_NOT_MET`, `OVERPRODUCTION` ; objets libellés via `FindingObjectLabeler`.
 - *Livrable vérifiable :* en pénurie volontaire d'opérateurs qualifiés, seule la commande de plus faible priorité est en retard et un finding l'explique.
 
 **Frontend**
 - **L4-F1 (X) — Écran « Commandes »** (`aps/production-orders`). Carte : référence + pastille projet ; « 2 000 pièces · échéance 15/01 » ; priorité ; statut. Filtres : projet, statut, priorité, échéance. Dialogue `WIDTH_M` : Référence* · Projet* · Chaîne finale* (filtrée par projet) · Quantité* · Échéance* · Priorité ⓘ · Fractionnement autorisé ⓘ · Lot minimum ⓘ (visible si fractionnement) · Statut.
-- **L4-F2 (O) — Onglet Production (enrichi)** : sous-vues segmentées *Chaînes · Commandes*. *Commandes* : Référence · Demandé · Planifié · Fin prévue · Retard (étiquette verte/orange/rouge). *Chaînes* : Cible · Planifié · Écart (barre). Bandeau « 3 commandes à l'heure · 1 en retard · 0 surproduction ».
+- **L4-F2 (X) — Onglet Production (enrichi)** : sous-vues *Chaînes · Commandes*. *Commandes* : Référence · Demandé · Planifié · Fin prévue · Retard (étiquette verte/orange/rouge). *Chaînes* : Cible · Planifié · Écart (barre), en conservant le détail des lancements par équipe. Bandeau de synthèse : commandes à l'heure, en retard et chaînes en surproduction.
 - *Livrable vérifiable :* CMD-001…005 saisies ; retard prévisible lisible dans le planning.
 
 ---
@@ -437,37 +439,37 @@ Dépend de L3.
 Dépend de L3 (L6/L5 pour leurs types d'événements).
 
 **Backend**
-- **L10-B0 (O) — Lecture préalable (H4).** Étudier réoptimisation, scénarios et publication dans `ScheduleService` ; consigner les points d'extension retenus.
-- **L10-B1 (O) — Réalisations.** `ProductionActual` + CRUD ; **règle** : un shift dont des réalisations existent ou qui a **commencé** à l'instant de l'événement est **verrouillé en entier** ; la quantité réalisée remplace la quantité planifiée dans les restes.
-- **L10-B2 (O) — Événements.** `ProductionEvent` + CRUD ; types : `EMPLOYEE_ABSENCE`, `MACHINE_BREAKDOWN`, `UNEXPECTED_MAINTENANCE`, `SUPPLIER_DELAY` (palier 3), `URGENT_ORDER`, `QUALITY_DEFECT`, `TARGET_MISSED`, `TEAM_UNAVAILABLE`. Validation par type.
-- **L10-B3 (O) — Application.** Absence → congé/bloc de disponibilité ; panne/maintenance → `MachineUnavailability` (L6-B1 livré avec ce lot, version minimale) ; commande urgente → `ProductionOrder` CRITICAL ; défaut qualité → quantité restante augmentée ; objectif non atteint → restes recalculés depuis les réalisations ; équipe indisponible → blocs sur ses membres. Puis **réoptimisation partielle** : verrous (`lockedAssignments`, `pin`) sur tout ce qui est antérieur à la coupure, sur les shifts commencés et sur ce que l'utilisateur a validé ; `minimize_plan_changes` ; via le mécanisme confirmé en L10-B0. *Critère :* les affectations antérieures à la coupure sont identiques.
-- **L10-B4 (O) — Scénarios comparés.** N scénarios (profils différents, avec/sans heures supplémentaires) via les scénarios existants ; comparaison enrichie : coût, commandes en retard, retard cumulé, objectifs atteints, changements d'affectation ; application d'un scénario via le mécanisme de publication existant (audit conservé).
-- **L10-B5 (O) — Jeu « lundi matin ».** Seed du stress test (CNC 12 h, 2 absents, commande urgente 48 h, équipe engagée, laboratoire goulot ; retard fournisseur ajouté au palier 3).
+- **L10-B0 (X) — Lecture préalable (H4).** Points d'extension consignés : `reoptimize` prépare et soumet une requête depuis le planning courant ; `importResult` conserve/verifie les tâches verrouillées et limite les suppressions à la fenêtre ; les scénarios sont des jobs Plan Core associés au planning ; la publication valide et archive un snapshot versionné avec diff et notifications. Extension prévue : verrous sur les shifts commencés/validés et application d'un scénario par import puis publication.
+- **L10-B1 (X) — Réalisations.** APS : `ProductionActual` + CRUD ; **règle** : un shift dont des réalisations existent ou qui a **commencé** à l'instant de l'événement est **verrouillé en entier** ; la quantité réalisée remplace la quantité planifiée dans les restes. Workforce conserve un instantané des réalisations à l'import, répartit les quantités réalisées entre commandes ouvertes par échéance puis priorité, et les inclut dans les objectifs et métriques.
+- **L10-B2 (X) — Événements.** `ProductionEvent` + CRUD ; types : `EMPLOYEE_ABSENCE`, `MACHINE_BREAKDOWN`, `UNEXPECTED_MAINTENANCE`, `SUPPLIER_DELAY` (palier 3), `URGENT_ORDER`, `QUALITY_DEFECT`, `TARGET_MISSED`, `TEAM_UNAVAILABLE`. Validation par type, y compris la ligne APS et le site du planning.
+- **L10-B3 (X) — Application.** Absence/équipe → blocs de disponibilité ; panne/maintenance → slots machine exclus ; retard fournisseur → slots de chaîne exclus ; commande urgente/défaut qualité → commande APS CRITICAL ; objectif non atteint → demande de rattrapage. L'application est idempotente et déclenche une réoptimisation partielle. Les shifts commencés, avec réalisations ou explicitement verrouillés sont conservés à l'import ; hors fenêtre, les affectations restent fixes ; `minimize_plan_changes` favorise la stabilité des autres affectations.
+- **L10-B4 (X) — Scénarios comparés.** Les profils soumettent plusieurs jobs via les scénarios existants ; endpoint d'application limité aux jobs du planning et import d'un résultat faisable ; comparaison détaillée du coût estimé (contrats horaires actifs requis), des commandes en retard, du retard cumulé, des objectifs atteints et des changements d'affectation. La validation et la publication restent séparées afin de conserver l'audit de publication.
+- **L10-B5 (X) — Jeu « lundi matin ».** Seed Workforce idempotent `POST /workforce-demo/seed/monday?scheduleId=…` (après S2) : CNC S2-01 arrêté 12 h, deux absences, commande critique à 48 h et équipe engagée ; la commande utilise une chaîne active dépendant du laboratoire partagé S2-45 (capacité 2), qui reste le goulot. Le retard fournisseur reste au palier 3.
 - *Livrable vérifiable :* stress test : 3 scénarios comparables, aucun conflit de ressource, rapport d'impact par projet.
 
 **Frontend**
-- **L10-F1 (O) — Clients Feign** `ProductionEventFeignService` (UI Workforce) ; `ProductionActualFeignService` (UI APS, saisie dans l'écran Chaînes).
-- **L10-F2 (O) — Écran « Événements & scénarios »** (`workforce/events`), 3 zones : (1) planning concerné (sélecteur) ; (2) liste des événements (cartes : icône du type, heure, résumé, statut) + « Déclarer un événement » ; (3) résultat de simulation.
-- **L10-F3 (O) — Dialogue « Déclarer un événement »** `WIDTH_M` : Type* (avec icône et phrase d'exemple) ; champs dynamiques (machine + durée ; employé + période ; commande + quantité ; équipe + période…) ; date/heure ; commentaire. « ? » par type (« Le moteur recherche un remplaçant qualifié »).
-- **L10-F4 (O) — « Replanifier »** (carte d'événement) → confirmation : « Les affectations passées, les shifts commencés et les éléments validés sont conservés. » + « Proposer plusieurs scénarios » (profils à comparer) + temps de calcul (`ScheduleOptionsDialog`).
-- **L10-F5 (O) — Comparaison** : tableau Scénario · Coût · Commandes en retard · Retard cumulé · Objectifs · Changements ; meilleure valeur en gras ; « Appliquer ce scénario » (confirmation).
-- **L10-F6 (O) — Saisie des réalisations** : dans l'écran Chaînes, action « Déclarer la production » (date, shift, quantité, rebut) ; liste récente dans l'onglet Production du planning.
+- **L10-F1 (X) — Clients Feign** `ProductionEventFeignService` (UI Workforce) ; `ProductionActualFeignService` (UI APS, saisie dans l'écran Chaînes).
+- **L10-F2 (X) — Écran « Événements & scénarios »** (`workforce/events`) : planning concerné (sélecteur) ; événements en cartes avec type, heure, résumé, statut et action de réoptimisation ; zone de résultats affichant l’état du job, le coût estimé, le nombre de commandes en retard et le retard cumulé.
+- **L10-F3 (X) — Dialogue « Déclarer un événement »** `WIDTH_M` : Type* (icône et phrase d'exemple par type) ; champs dynamiques (machine + durée ; employé + période ; commande + quantité ; équipe + période…) ; sélecteurs d'employés, machines, équipes et chaînes filtrés sur le site ; date/heure ; commentaire. Les aides sont traduites dans les sept bundles Workforce.
+- **L10-F4 (X) — « Replanifier »** (carte d'événement) → confirmation : les affectations antérieures, les shifts commencés et les affectations validées sont annoncés comme conservés ; l'utilisateur peut demander plusieurs scénarios et fixer leur temps maximal. Après la fin réussie de la replanification, l'UI ouvre le choix des profils avec le temps demandé prérempli ; le sélecteur de planning reste verrouillé pendant cette attente.
+- **L10-F5 (X) — Comparaison** : tableau alimenté par l'API détaillée : scénario, coût estimé, commandes en retard, retard cumulé, objectifs atteints et changements d'affectation ; meilleures valeurs en gras ; application avec confirmation et import du résultat. Le flux de validation/publication audité reste séparé.
+- **L10-F6 (X) — Saisie des réalisations** : dans l'écran Chaînes, action « Déclarer la production » (date, shift autorisé, quantité, rebut) ; les 20 réalisations récentes de la période sont affichées en direct dans l'onglet Production du planning, avec repli journalisé sur l'instantané Workforce si APS est indisponible.
 - *Livrable vérifiable :* déclarer une panne, lancer 3 scénarios, appliquer le meilleur.
 
 ---
 
-### L9 — Stratégies d'optimisation (P2, palier 2)
+### L9 — Stratégies d'optimisation (P2, palier 2) — en cours
 Dépend de L3.
 
 **Backend**
-- **L9-B1 (O) — Profils.** `OptimizationProfile` + CRUD ; 9 poids 0-10 ; un seul défaut ; trois profils fournis (« Équilibré », « Délais d'abord », « Coûts d'abord »).
-- **L9-B2 (O) — Application.** Correspondance poids → objectifs **existants uniquement** : deadlines → `minimize_total_tardiness` pondéré priorité ; targets → poids des relaxations périodiques ; machineUse → `minimize_idle` (à valider par un essai en L9) ; skillUse → préférences de compétence existantes ; workloadBalance → `minimize_max_normalized_load` ; overtime → limites contractuelles souples existantes ; setups → `minimize_setup` (si L6) ; preferences → `minimize_preference_penalty` + pénalité de multi-équipes (§3.8) ; cost → `minimize_resource_cost`. Poids 0 = désactivé. **Les contraintes dures et les tiers 1-3 (§3.7) ne dépendent jamais du profil.** *Limite assumée :* pas d'objectif « réduire les stocks » (plafond de stock dur seulement).
-- **L9-B3 (O) — Choix par planning.** `Schedule.optimizationProfile` (défaut du tenant), modifiable en brouillon.
+- **L9-B1 (X) — Profils.** `OptimizationProfile` + CRUD ; 9 poids 0-10 ; un seul défaut ; trois profils prédéfinis (`BALANCED`, `DEADLINES_FIRST`, `COSTS_FIRST`). Le backend crée les presets à la demande ; les poids sont configurables.
+- **L9-B2 (🟡) — Application.** Correspondance poids → objectifs **existants uniquement** : deadlines → `minimize_total_tardiness` pondéré priorité ; targets → poids des relaxations périodiques ; machineUse → `minimize_idle` (ressources de capacité 1) ; setups → `minimize_setup` si matrice disponible ; cost → `minimize_resource_cost`. **Partiel / à valider :** `skillUse` ne modifie pas un objectif distinct, `workloadBalance` reste au tier fixe 2, `preferences` au tier fixe 1 ; leur poids est conservé sans effet profilé, conformément à la décision de garder les tiers 1-3 fixes. La correspondance `overtime` avec les contraintes de minimum d'heures doit être revue avant de considérer ce poids appliqué. Les contraintes dures et les tiers 1-3 (§3.7) restent indépendants du profil. Aucun objectif de réduction des stocks.
+- **L9-B3 (X) — Choix par planning.** `Schedule.optimizationProfile` (défaut du tenant), sélectionné à la création et modifiable en brouillon.
 - *Livrable vérifiable :* changer de profil modifie visiblement l'arbitrage sans toucher aux obligations.
 
 **Frontend**
-- **L9-F1 (O) — Écran « Stratégies d'optimisation »** (`workforce/optimization-profiles`). Carte : nom, étiquette « Par défaut », 3 barres des poids dominants. Dialogue `WIDTH_L` : Nom* · Modèle de départ (Équilibré / Délais / Coûts, remplit les curseurs) · **9 curseurs 0-10 en 3 blocs** — *Livraison* (délais, objectifs), *Ressources* (utilisation machines, compétences, changements de série, coûts), *Personnel* (équilibre, heures supplémentaires, préférences/équipes) — chacun avec « ? » ; rappel « Les règles obligatoires (compétences, repos, contrats, quantités maximales) ne changent jamais ».
-- **L9-F2 (O) — Choix** dans `ScheduleCreateDialog` et `ScheduleOptionsDialog` (ComboBox « Stratégie » + « ? »).
+- **L9-F1 (X) — Écran « Stratégies d'optimisation »** (`workforce/optimization-profiles`). Carte paginée/grille, étiquette « Par défaut », trois poids dominants ; dialogue `WIDTH_L` avec presets et neuf curseurs 0-10 en trois blocs. Les aides traduites indiquent explicitement que les poids `skillUse`, `workloadBalance` et `preferences` n'ont pas d'effet distinct à ce stade ; les règles obligatoires restent inchangées.
+- **L9-F2 (X) — Choix** dans `ScheduleCreateDialog` et `ScheduleOptionsDialog` (ComboBox « Stratégie » + aide) ; le profil courant est affiché dans les métadonnées du planning.
 - *Livrable vérifiable :* profil « Délais d'abord » créé et appliqué.
 
 ---
@@ -572,6 +574,92 @@ Dépend de L3.
 - **L12-B3 (O) — Agrégation.** Les résultats sont fusionnés en un seul planning ; la vérification indépendante tourne sur l'ensemble.
 **Frontend** — **L12-F1 (O)** : avancement « Fenêtre 2/4 » sur la progression de génération existante ; option « Calcul par fenêtres » ⓘ dans `ScheduleOptionsDialog` (activée automatiquement au-delà de 28 jours).
 - *Livrable vérifiable :* S2 sur 8 semaines généré par fenêtres, sans conflit aux jonctions.
+
+---
+
+## 7bis. Lots G — user stories issues de l'analyse concurrentielle
+
+Source et justification (Ortems, Opcenter APS, Asprova ; points « non documenté » inclus) : `docs/plans/aps-competitive-gap.md`. Mêmes conventions que les lots L : (O) pas fait. Principe : Plan Core reste générique ; l'interprétation industrielle (explication, charge, chemin critique) est calculée **dans Workforce après résolution**. Sans option activée, comportement inchangé (D6). Ordre : G1 → G2 → G9 → G8 → G4 → G3 → G5/G6/G7/G10 (palier 2 pour G1, G2, G8, G9 ; palier 3 pour le reste).
+
+### G1 — Explication des décisions et pegging (P1, palier 2)
+Dépend de L3, L4, L10.
+- **G1-S1 (O) — Expliquer un créneau sans run.** *En tant que planificateur, je clique « Pourquoi ? » sur un créneau vide du Gantt.*
+  - Le panneau liste au moins une cause typée (`DEPENDENCY_NOT_MET`, `MACHINE_UNAVAILABLE`, `MACHINE_CAPACITY_FULL`, `NO_QUALIFIED_STAFF`, `STAFF_ABSENT`, `MATERIAL_SHORTAGE` après L5, `CAP_REACHED`, `LOWER_PRIORITY_PREFERRED`, `CONSTRAINT_RELAXED`) avec l'objet concerné.
+  - Plusieurs causes : toutes listées, triées par impact.
+  - Aucune cause de faisabilité : message « possible mais non retenu » avec la raison (prix inférieur, plafond atteint).
+  - *Backend* : `ProductionExplainer` (Workforce), tests de faisabilité unitaires rejoués sur le modèle APS ; endpoints `…/explain/run|order|line`. *Frontend* : bouton « Pourquoi ? » + panneau latéral, tooltip sur l'icône.
+- **G1-S2 (O) — Expliquer un retard de commande.**
+  - Chaîne de pegging commande → runs → machines → équipes (→ matières après L5) affichée.
+  - Cause racine nommée ; l'action suggérée ne contredit aucune contrainte dure.
+- **G1-S3 (O) — Explications vérifiables.** Lever la cause annoncée rend le run faisable (contrôle par le vérificateur indépendant) ; sinon l'explication est un défaut.
+- *Livrable vérifiable :* S2 : chaque commande en retard et chaque créneau sans run a au moins une cause typée.
+
+### G2 — Charge vs capacité, goulots, chemin critique (P1, palier 2)
+Dépend de L3 ; complète L11 (ne remplace pas L6-B4).
+- **G2-S1 (O) — Voir le goulot.**
+  - Charge et capacité par ressource et par semaine, **personnel par compétence inclus**.
+  - Goulot désigné avec le nombre de runs ou d'unités perdus qu'il explique.
+  - Bascule « capacité infinie » : même demande sans contraintes de ressources, écart de retard affiché par rapport au mode fini.
+  - *Backend* : `BottleneckAnalyzer`. *Frontend* : onglet « Charge » du planning (histogramme, goulot surligné).
+- **G2-S2 (O) — Chemin critique.**
+  - Pour une commande : suite de runs dont un glissement d'un shift retarde la livraison, surlignée dans le graphe de dépendances (L11-F2).
+  - Marge en shifts par chaîne ; marge 0 = critique.
+  - *Backend* : `CriticalPathCalculator`.
+- *Livrable vérifiable :* S2 : le laboratoire partagé (capacité 2) ressort comme goulot ; chemin critique de la commande « lundi matin » affiché.
+
+### G3 — Direction de planification (P2, palier 3) — spike obligatoire
+Dépend de L3.
+- **G3-S0 (O) — Spike.** Vérifier si un objectif générique d'avance est réalisable dans Plan Core, ou si un second passage (décalage des runs non critiques vers la fin de leur marge sans toucher à la faisabilité du personnel) suffit ; décision consignée avant G3-S1. Si infaisable : G3 non livré.
+- **G3-S1 (O) — Choisir la direction.** Option par planning `AU_PLUS_TOT` (défaut = comportement actuel) · `AU_PLUS_TARD` · `MIXTE` (goulot au plus tôt, amont en arrière, aval en avant).
+  - Aucune régression avec la valeur par défaut.
+  - En « au plus tard », aucun run non critique n'est avancé inutilement et toutes les échéances restent tenues.
+  - *Frontend* : liste « Direction » avec « ? ».
+
+### G4 — Ressources auxiliaires et option matières (P2, palier 3)
+Dépend de L3 ; la partie matières dépend de L5 (amende L5 et L6-B3).
+- **G4-S1 (O) — Outillage partagé.** Besoin « auxiliaire » par chaîne (libellé, nombre, candidats, finie ou optionnelle).
+  - Deux chaînes demandant le même moule ne l'utilisent jamais sur le même shift.
+  - Moule indisponible : run bloqué avec la cause `AUXILIARY_UNAVAILABLE` (visible via G1).
+  - Propriétaires : besoin = APS ; capacité et indisponibilité = Workforce (type d'entité à trancher avant le lot).
+- **G4-S2 (O) — Pénurie matière réglable.** Option par planning : `CONTRAINTE_DURE` · `SOUPLE` (le run passe, finding) · `IGNOREE` ; changer l'option change le résultat de façon lisible.
+
+### G5 — Réglages avancés (P3, palier 3)
+Dépend de **L6-B0** ; si le spike échoue, G5 se limite au repli post-résolution.
+- **G5-S1 (O) — Matrice multi-attributs.** Réglage = f(attributs) avec agrégation `MAX` ou `SOMME` pondérée, en plus de la matrice classe × classe.
+- **G5-S2 (O) — Changements cycliques forcés** (nettoyage tous les N runs ou X heures), exprimés par une contrainte générique existante ou étendue, sans logique de solveur dédiée.
+
+### G6 — Clés de priorité explicites (P3, palier 3) — à valider par le PO
+Dépend de L9.
+- **G6-S1 (O) — Clés ordonnées.** Priorité de commande, échéance, priorité de projet alimentent le prix des runs et l'ordre de relaxation ; les tiers 1–3 (§3.7) restent fixes ; remplace l'opacité des poids sans effet de L9-B2. Valeur vs complexité à confirmer avant tout développement.
+
+### G7 — Délais maximaux entre chaînes (P3, palier 3)
+Dépend de L1A-B3.
+- **G7-S1 (O) — `maxShiftOffset`.** Sur `TEMPORAL` et `SEQUENTIAL` : l'aval démarre au plus tard k créneaux après l'amont (séchage, péremption).
+  - Violation signalée par le vérificateur indépendant et par le préflight si la configuration est impossible.
+  - APS : champ + écran dépendances ; Workforce : traduction (`maxLag` Plan Core à vérifier, sinon contrainte générique à ajouter).
+
+### G8 — What-if libre et scénarios persistants (P2, palier 2)
+Dépend de L10-B4 et G1.
+- **G8-S1 (O) — Simulation sans effet de bord.** *En tant que planificateur, je crée un scénario « +20 % de demande ».*
+  - Ni APS ni le planning publié ne changent (`dataVersion` inchangée).
+  - Modifications typées : demande, machine ajoutée/retirée, shift supplémentaire, heures supplémentaires, absences massives.
+  - Appliquées sur une **copie** de la requête Plan Core.
+- **G8-S2 (O) — Comparaison.** Par scénario : commandes en retard, retard cumulé, coût, goulot (G2), engagements déplacés, cause de l'écart (G1) ; réutilise L10-F5.
+- *Frontend* : écran « Simulations », assistant « Que se passe-t-il si… ? ».
+
+### G9 — Replanification pilotée et horizon gelé (P2, palier 2)
+Dépend de L10-B3.
+- **G9-S1 (O) — Replanifier un sous-ensemble.** Sélection par projet, chaîne, ressource, période ou commande ; le reste est verrouillé (mécanisme L10-B3).
+  - Aucune affectation hors sélection ne change (comparaison avant/après vide).
+- **G9-S2 (O) — Horizon gelé.** Paramètre (ex. 48 h) ; rien dans la zone n'est modifié sans confirmation ; une demande qui la toucherait est refusée avec un message actionnable.
+- **G9-S3 (O) — Stabilité.** Métrique « engagements déplacés » (avec `minimize_plan_changes`) et rapport avant/après avec la raison de chaque déplacement (G1).
+
+### G10 — Vue consolidée multi-usines (P3, palier 3)
+- **G10-S1 (O) — Lecture seule.** Agrégation de plusieurs plannings (charge, retards, prêts inter-sites) ; **aucune** optimisation inter-sites tant que le besoin n'est pas confirmé par le PO.
+
+**Codes complémentaires (préflight et explications)** : `AUXILIARY_UNAVAILABLE`, `MAX_LAG_UNREACHABLE` (G7), `FROZEN_HORIZON_VIOLATION` (G9) ; à ajouter au catalogue §8 au moment du lot concerné.
+
+**Questions ouvertes PO** : besoin réel de « au plus tard » (G3) ; clés de priorité vs tiers fixes (G6) ; portée du multi-usines (G10) — voir `aps-competitive-gap.md` §9.
 
 ---
 

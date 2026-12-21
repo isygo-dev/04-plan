@@ -16,6 +16,8 @@ import eu.isygoit.ui.common.view.AbstractPaginatedView;
 import eu.isygoit.ui.plan.aps.layout.ApsMainLayout;
 import eu.isygoit.ui.plan.aps.views.common.ApsCriteriaSupport;
 import eu.isygoit.ui.plan.aps.views.common.ApsGridColumns;
+import eu.isygoit.ui.plan.aps.views.common.dialog.ApsEntityDetailsDialog;
+import eu.isygoit.ui.plan.aps.views.orders.dialog.ProductionOrderFormDialog;
 import jakarta.annotation.security.PermitAll;
 import org.springframework.beans.factory.annotation.Autowired;
 
@@ -86,8 +88,11 @@ public class ProductionOrderView extends AbstractPaginatedView<ProductionOrderDt
                 "aps.priority");
         ApsGridColumns.tagColumn(grid, I18n.t("aps.order.field.status"), ProductionOrderDto::getStatus,
                 "aps.order.status");
-        ApsGridColumns.actionsColumn(grid, List.of(ApsGridColumns.RowAction.of(
-                VaadinIcon.EDIT, I18n.t("aps.order.action.edit"), this::openUpdateDialog)));
+        ApsGridColumns.actionsColumn(grid, List.of(
+                ApsGridColumns.RowAction.<ProductionOrderDto>of(VaadinIcon.EYE,
+                        I18n.t("common.action.view"), this::openDetailsDialog),
+                ApsGridColumns.RowAction.<ProductionOrderDto>of(
+                        VaadinIcon.EDIT, I18n.t("aps.order.action.edit"), this::openUpdateDialog)));
         return true;
     }
 
@@ -113,6 +118,27 @@ public class ProductionOrderView extends AbstractPaginatedView<ProductionOrderDt
 
     public void openUpdateDialog(ProductionOrderDto value) {
         new ProductionOrderFormDialog(this, service, projects, lines, value, this::refresh).open();
+    }
+
+    public void openDetailsDialog(ProductionOrderDto value) {
+        ApsEntityDetailsDialog.open(value.getReference(), value,
+                ApsEntityDetailsDialog.field("aps.order.field.code", VaadinIcon.CODE, value.getCode()),
+                ApsEntityDetailsDialog.field("aps.order.field.reference", VaadinIcon.FILE_TEXT,
+                        value.getReference()),
+                ApsEntityDetailsDialog.field("aps.order.field.project", VaadinIcon.BUILDING,
+                        value.getProject() == null ? null : value.getProject().getName()),
+                ApsEntityDetailsDialog.field("aps.order.field.line", VaadinIcon.COG,
+                        value.getLine() == null ? null : value.getLine().getName()),
+                ApsEntityDetailsDialog.field("aps.order.field.quantity", VaadinIcon.COG, value.getQuantity()),
+                ApsEntityDetailsDialog.field("aps.order.field.dueDate", VaadinIcon.CALENDAR, value.getDueDate()),
+                ApsEntityDetailsDialog.enumeration("aps.order.field.priority", VaadinIcon.FLAG,
+                        value.getPriority(), "aps.priority."),
+                ApsEntityDetailsDialog.bool("aps.order.field.splitAllowed", VaadinIcon.EXCHANGE,
+                        value.getSplitAllowed()),
+                ApsEntityDetailsDialog.field("aps.order.field.minLotSize", VaadinIcon.COG, value.getMinLotSize()),
+                ApsEntityDetailsDialog.enumeration("aps.order.field.status", VaadinIcon.INFO_CIRCLE,
+                        value.getStatus(), "aps.order.status."),
+                ApsEntityDetailsDialog.active("aps.order.field.active", VaadinIcon.CHECK, value.getActive()));
     }
 
     @Override protected String getTitleKey() { return "aps.order.view.title"; }

@@ -9,11 +9,13 @@ import com.vaadin.flow.spring.annotation.SpringComponent;
 import eu.isygoit.dto.common.PaginatedResponseDto;
 import eu.isygoit.dto.data.SkillDto;
 import eu.isygoit.i18n.I18n;
+import eu.isygoit.ui.plan.workforce.views.common.dialog.WorkforceEntityDetailsDialog;
 import eu.isygoit.plan.feign.workforce.SkillFeignService;
 import eu.isygoit.ui.common.view.AbstractPaginatedView;
 import eu.isygoit.ui.plan.workforce.layout.WorkforceMainLayout;
 import eu.isygoit.ui.plan.workforce.views.common.WorkforceCriteriaSupport;
 import eu.isygoit.ui.plan.workforce.views.common.WorkforceGridColumns;
+import eu.isygoit.ui.plan.workforce.views.skills.dialog.SkillFormDialog;
 import jakarta.annotation.security.PermitAll;
 import org.springframework.beans.factory.annotation.Autowired;
 
@@ -67,6 +69,8 @@ public class SkillView extends AbstractPaginatedView<SkillDto> {
                 .setHeader(I18n.t("skill.field.category")).setAutoWidth(true);
         WorkforceGridColumns.activeColumn(grid, I18n.t("skill.field.active"), SkillDto::getActive);
         WorkforceGridColumns.actionsColumn(grid, List.of(
+                WorkforceGridColumns.RowAction.<SkillDto>of(VaadinIcon.EYE,
+                        I18n.t("common.action.view"), this::openDetailsDialog),
                 WorkforceGridColumns.RowAction.<SkillDto>of(VaadinIcon.EDIT,
                         I18n.t("skill.card.edit"), this::openUpdateDialog)));
         return true;
@@ -93,6 +97,14 @@ public class SkillView extends AbstractPaginatedView<SkillDto> {
 
     public void openUpdateDialog(SkillDto skill) {
         new SkillFormDialog(this, service, skill, this::refresh).open();
+    }
+
+    public void openDetailsDialog(SkillDto skill) {
+        WorkforceEntityDetailsDialog.open(skill.getName(), skill,
+                WorkforceEntityDetailsDialog.field("skill.field.code", VaadinIcon.CODE, skill.getCode()),
+                WorkforceEntityDetailsDialog.field("skill.field.name", VaadinIcon.STAR, skill.getName()),
+                WorkforceEntityDetailsDialog.field("skill.field.category", VaadinIcon.TAGS, skill.getCategory()),
+                WorkforceEntityDetailsDialog.active("skill.field.active", VaadinIcon.CHECK, skill.getActive()));
     }
 
     @Override

@@ -6,14 +6,18 @@ import eu.isygoit.dto.data.ProductionModelDto;
 import eu.isygoit.dto.data.ProductionOrderDto;
 import eu.isygoit.dto.data.ProductionModelSummaryDto;
 import eu.isygoit.dto.data.ProjectDto;
+import eu.isygoit.dto.data.ProductionActualDto;
+import eu.isygoit.mapper.ProductionActualMapper;
 import eu.isygoit.mapper.ProductionLineMapper;
 import eu.isygoit.mapper.ProductionOrderMapper;
 import eu.isygoit.mapper.ProjectMapper;
+import eu.isygoit.model.ProductionActual;
 import eu.isygoit.model.ProductionLine;
 import eu.isygoit.model.ProductionOrder;
 import eu.isygoit.model.Project;
 import eu.isygoit.repository.ProductionLineRepository;
 import eu.isygoit.repository.ProductionOrderRepository;
+import eu.isygoit.repository.ProductionActualRepository;
 import eu.isygoit.repository.ProjectRepository;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -39,22 +43,29 @@ public class ProductionModelService {
     private final ProductionLineMapper lineMapper;
     private final ProductionOrderRepository orders;
     private final ProductionOrderMapper orderMapper;
+    private final ProductionActualRepository actuals;
+    private final ProductionActualMapper actualMapper;
 
     public ProductionModelService(ProjectRepository projects, ProductionLineRepository lines,
                                   ProjectMapper projectMapper, ProductionLineMapper lineMapper,
-                                  ProductionOrderRepository orders, ProductionOrderMapper orderMapper) {
+                                  ProductionOrderRepository orders, ProductionOrderMapper orderMapper,
+                                  ProductionActualRepository actuals, ProductionActualMapper actualMapper) {
         this.projects = projects;
         this.lines = lines;
         this.projectMapper = projectMapper;
         this.lineMapper = lineMapper;
         this.orders = orders;
         this.orderMapper = orderMapper;
+        this.actuals = actuals;
+        this.actualMapper = actualMapper;
     }
 
     public ProductionModelDto snapshot(String tenant, Long siteId) {
         List<Project> siteProjects = projects.findByTenantIgnoreCaseAndSiteId(tenant, siteId);
         List<ProductionLine> siteLines = lines.findByTenantIgnoreCaseAndSiteId(tenant, siteId);
         List<ProductionOrder> siteOrders = orders.findByTenantIgnoreCaseAndSiteId(tenant, siteId);
+        List<ProductionActual> siteActuals = actuals.findByTenantIgnoreCaseAndLine_SiteIdOrderByWorkDateDesc(
+                tenant, siteId);
         List<ProjectDto> activeProjects = siteProjects.stream()
                 .filter(project -> Boolean.TRUE.equals(project.getActive()))
                 .sorted(Comparator.comparing(Project::getId))
@@ -71,13 +82,23 @@ public class ProductionModelService {
                 .sorted(Comparator.comparing(ProductionOrder::getId))
                 .map(orderMapper::entityToDto)
                 .toList();
+        List<ProductionActualDto> actualDtos = siteActuals.stream()
+                .map(actualMapper::entityToDto)
+                .peek(actual -> actual.setShiftName(siteLines.stream()
+                        .filter(line -> Objects.equals(line.getId(), actual.getLineId()))
+                        .flatMap(line -> line.getAllowedShifts().stream())
+                        .filter(shift -> Objects.equals(shift.getShiftTemplateId(), actual.getShiftTemplateId()))
+                        .map(eu.isygoit.model.LineShift::getShiftName)
+                        .findFirst().orElse(null)))
+                .toList();
         return ProductionModelDto.builder()
                 .generatedAt(Instant.now())
-                .dataVersion(dataVersion(siteProjects, siteLines, siteOrders))
+                .dataVersion(dataVersion(siteProjects, siteLines, siteOrders, siteActuals))
                 .siteId(siteId)
                 .projects(activeProjects)
                 .lines(activeLines)
                 .orders(openOrders)
+                .actuals(actualDtos)
                 .build();
     }
 
@@ -85,13 +106,15 @@ public class ProductionModelService {
         List<Project> siteProjects = projects.findByTenantIgnoreCaseAndSiteId(tenant, siteId);
         List<ProductionLine> siteLines = lines.findByTenantIgnoreCaseAndSiteId(tenant, siteId);
         List<ProductionOrder> siteOrders = orders.findByTenantIgnoreCaseAndSiteId(tenant, siteId);
+        List<ProductionActual> siteActuals = actuals.findByTenantIgnoreCaseAndLine_SiteIdOrderByWorkDateDesc(
+                tenant, siteId);
         return ProductionModelSummaryDto.builder()
                 .siteId(siteId)
                 .activeProjects((int) siteProjects.stream().filter(p -> Boolean.TRUE.equals(p.getActive())).count())
                 .activeLines((int) siteLines.stream().filter(l -> Boolean.TRUE.equals(l.getActive())).count())
                 .openOrders((int) siteOrders.stream().filter(o -> Boolean.TRUE.equals(o.getActive())
                         && o.getStatus() != null && o.getStatus().isOpen()).count())
-                .dataVersion(dataVersion(siteProjects, siteLines, siteOrders))
+                .dataVersion(dataVersion(siteProjects, siteLines, siteOrders, siteActuals))
                 .build();
     }
 
@@ -104,11 +127,11 @@ public class ProductionModelService {
     }
 
     /**
-     * Version of the production data of a site: the latest modification instant of its projects, lines and orders
+     * Version of the production data of a site: the latest modification instant of its projects, lines, orders and actuals
      * (including the inactive ones, so that a deactivation or a cancellation changes it) and the number of elements.
      */
     private static String dataVersion(List<Project> siteProjects, List<ProductionLine> siteLines,
-                                      List<ProductionOrder> siteOrders) {
+                                      List<ProductionOrder> siteOrders, List<ProductionActual> siteActuals) {
         long latest = 0;
         for (Project project : siteProjects) {
             latest = Math.max(latest, epoch(project.getUpdateDate(), project.getCreateDate()));
@@ -119,7 +142,11 @@ public class ProductionModelService {
         for (ProductionOrder order : siteOrders) {
             latest = Math.max(latest, epoch(order.getUpdateDate(), order.getCreateDate()));
         }
-        return latest + "-" + siteProjects.size() + "-" + siteLines.size() + "-" + siteOrders.size();
+        for (ProductionActual actual : siteActuals) {
+            latest = Math.max(latest, epoch(actual.getUpdateDate(), actual.getCreateDate()));
+        }
+        return latest + "-" + siteProjects.size() + "-" + siteLines.size() + "-" + siteOrders.size()
+                + "-" + siteActuals.size();
     }
 
     private static long epoch(LocalDateTime updated, LocalDateTime created) {
