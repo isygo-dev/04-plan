@@ -3,6 +3,7 @@ package eu.isygoit.ui.plan.workforce.views.machines;
 import com.vaadin.flow.component.checkbox.Checkbox;
 import com.vaadin.flow.component.combobox.ComboBox;
 import com.vaadin.flow.component.formlayout.FormLayout;
+import com.vaadin.flow.component.textfield.IntegerField;
 import com.vaadin.flow.component.textfield.TextField;
 import eu.isygoit.dto.common.PaginatedResponseDto;
 import eu.isygoit.dto.data.MachineDto;
@@ -13,6 +14,7 @@ import eu.isygoit.plan.feign.workforce.SiteFeignService;
 import eu.isygoit.ui.common.dialog.AbstractEditionDialog;
 import eu.isygoit.ui.common.notification.AppNotifications;
 import eu.isygoit.ui.plan.workforce.views.common.WorkforceDialogLayout;
+import eu.isygoit.ui.plan.workforce.views.common.WorkforceFieldHelp;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.ResponseEntity;
 
@@ -27,6 +29,7 @@ final class MachineFormDialog extends AbstractEditionDialog {
     private final TextField code = new TextField();
     private final TextField name = new TextField();
     private final TextField category = new TextField();
+    private final IntegerField capacity = new IntegerField();
     private final Checkbox active = new Checkbox();
     private boolean referencesLoaded;
 
@@ -50,9 +53,14 @@ final class MachineFormDialog extends AbstractEditionDialog {
         code.setReadOnly(true);
         name.setLabel(I18n.t("machine.field.name"));
         category.setLabel(I18n.t("machine.field.category"));
+        capacity.setLabel(I18n.t("machine.field.capacity"));
+        capacity.setMin(1);
+        capacity.setStepButtonsVisible(true);
+        capacity.setValue(1);
         active.setLabel(I18n.t("machine.field.active"));
         FormLayout form = WorkforceDialogLayout.responsiveForm();
-        form.add(site, code, name, category, active);
+        form.add(site, code, name, category,
+                WorkforceFieldHelp.of(capacity, I18n.t("machine.help.capacity")), active);
         return form;
     }
 
@@ -88,6 +96,7 @@ final class MachineFormDialog extends AbstractEditionDialog {
         code.setValue(original.getCode() == null ? "" : original.getCode());
         name.setValue(original.getName());
         category.setValue(original.getCategory() == null ? "" : original.getCategory());
+        capacity.setValue(original.getCapacity() == null ? 1 : original.getCapacity());
         active.setValue(Boolean.TRUE.equals(original.getActive()));
     }
 
@@ -98,13 +107,15 @@ final class MachineFormDialog extends AbstractEditionDialog {
         dto.setCode(original == null ? null : original.getCode());
         dto.setName(name.getValue());
         dto.setCategory(category.getValue());
+        dto.setCapacity(capacity.getValue() == null ? 1 : capacity.getValue());
         dto.setActive(active.getValue());
         return dto;
     }
 
     @Override
     protected boolean onOk() {
-        if (!referencesLoaded || site.getValue() == null || name.getValue() == null || name.getValue().isBlank()) {
+        if (!referencesLoaded || site.getValue() == null || name.getValue() == null || name.getValue().isBlank()
+                || capacity.getValue() == null || capacity.getValue() < 1) {
             append(I18n.t("machine.error.required"));
             return false;
         }

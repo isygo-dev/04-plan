@@ -41,6 +41,9 @@ public final class MachineCard extends BaseCard<MachineView, Void> {
         add(WorkforceCardContent.detail(item.getCode()));
         add(WorkforceCardContent.detail(item.getCategory()));
         add(WorkforceCardContent.detail(item.getSite() == null ? null : item.getSite().getName()));
+        if (item.getCapacity() != null && item.getCapacity() > 1) {
+            add(WorkforceCardContent.detail(eu.isygoit.i18n.I18n.t("machine.card.capacity", item.getCapacity())));
+        }
         add(WorkforceEnumTag.ofLabel(eu.isygoit.i18n.I18n.t(Boolean.TRUE.equals(item.getActive())
                         ? "grid.status.active" : "grid.status.inactive"),
                 Boolean.TRUE.equals(item.getActive()) ? "ACTIVE" : "INACTIVE"));

@@ -34,14 +34,16 @@ La feuille de route (`04-plan/docs/Analyse-PLAN.md`, §16 « P8 — APS ») rés
 - Conséquences : lots L1 et L2 scindés en **A** (APS) et **W** (Workforce) ; ajout des préflights `APS_UNAVAILABLE` et `PRODUCTION_REFERENCE_BROKEN` ; case « Inclure la production » à la création d'un planning ; le tableau de bord de production reste dans Workforce (il lit les résultats de planning).
 
 ### État d'avancement (au 2026-12-21)
+**Légende des user stories :** (X) fait (code écrit, non compilé) · (->) prochaine à traiter · (O) pas fait.
+
 **Légende :** ✅ code écrit · 🟡 partiel · ⬜ à faire. **Aucun ✅ n'a été compilé ni exécuté** (règle `AGENTS.md` : l'humain lance build et tests) ; les validations attendues sont listées plus bas.
 
 | Lot | Élément | Statut | Détail |
 |---|---|---|---|
 | **L0** (Plan Core) | B1 `same_presence` | ✅ | famille, contributeur CP-SAT, vérificateur, clé i18n 7 langues |
 | | B2 `cumulative_target` | ✅ | idem ; relaxable, souple, plafond |
-| | B3 exemples g15/g16 + smoke tests | ✅ | valeurs attendues déduites, à confirmer |
-| | B4 banc de charge | 🟡 | générateur et procédure faits ; **mesures à faire** |
+| | B3 exemples g15/g16 + smoke tests | ✅ | valeurs attendues déduites ; **résultats non remis** (403 sur `/actuator/health` corrigé côté script) |
+| | B4 banc de charge | 🟡 | générateur et procédure faits ; **mesures non remises** ; palier 1 levé par décision PO du 2026-12-21 (L0 « validé ») ; si S2 trop lent → L12 |
 | **L1A** (APS backend) | B0 assainissement du squelette | ✅ | 39 fichiers `Student*` supprimés |
 | | B1 projets | ✅ | `Project` + CRUD + validation du site chez Workforce |
 | | B2 chaînes + besoins machines | ✅ | machines alternatives, shifts, responsable |
@@ -84,7 +86,7 @@ La feuille de route (`04-plan/docs/Analyse-PLAN.md`, §16 « P8 — APS ») rés
 
 **Vérifications bloquées (2026-12-21)** — compilation APS : une erreur trouvée et corrigée (champ `final` lu dans une fonction de clic, deux éditeurs) ; à relancer. `smoke-test.ps1` : `plan-service` répond **403** sur `/actuator/health` (instance lancée sans la configuration du dossier `config-files`, donc périmètre strict) ; le script a été corrigé pour envoyer le jeton et afficher l'erreur ; il faut lancer `./smoke-test.ps1 -Scenario g15 -Token $env:TOKEN` (jeton sans le mot « Bearer »). La clé interne `root@super-tenant` (sans expiration) a été collée dans une conversation : à faire tourner si la conversation est partagée.
 
-**Vérifications en attente (par l'humain)** — ① compiler Plan Core et exécuter `smoke-test.ps1 -Scenario g15` puis `g16` et `-Engine timefold` (L0) ; ② exécuter le banc de charge et consigner la décision go/no-go (L0-B4) ; ③ compiler APS (`mvn -q -DskipTests compile` dans `04-plan/03-aps`) : surveiller MapStruct (listes imbriquées) et les requêtes JPQL sur collections ; ④ compiler Workforce ; ⑤ ouvrir les deux UI : sections, libellés, 10 écrans provisoires.
+**Vérifications en attente (par l'humain)** — ① compiler Plan Core et exécuter `smoke-test.ps1 -Scenario g15` puis `g16` et `-Engine timefold` (L0) ; ② exécuter le banc de charge et consigner la décision go/no-go (L0-B4) ; ③ compiler APS (`mvn -q -DskipTests compile` dans `04-plan/03-aps`) : surveiller MapStruct (listes imbriquées) et les requêtes JPQL sur collections ; ④ compiler Workforce ; ⑤ ouvrir les deux UI : sections, libellés, 10 écrans provisoires. ⑥ **L3** : compiler `PlanningRequestBuilder`/`ProductionRequestBuilder`/`ProductionResultImporter`/`ScheduleService`, puis premier essai S1 avec `includeProduction` (génération, import, runs persistés).
 
 **Ordre de chargement de la démonstration** (profil `demo` sur les deux services) : ① `POST /api/v1/private/workforce-demo/seed?scenario=S1|S2` (Workforce) ; ② `POST /api/v1/private/production-demo/seed?scenario=S1|S2` (APS) ; ③ vérifier `GET /api/v1/private/production-model?siteId=<id>` (APS).
 
@@ -92,7 +94,7 @@ La feuille de route (`04-plan/docs/Analyse-PLAN.md`, §16 « P8 — APS ») rés
 
 **L3 — état et limites connues :** (1) la quantité de chaque run est la quantité **garantie** (cadence × vitesse minimale × rendement) ; (2) l'import recontrôle dépendances (`IMPLIES`), opérateurs complets et capacité machine ; la validation ultérieure (`validate`) ne refait pas ces deux derniers contrôles, ni les compétences des opérateurs de chaîne (garanties par le constructeur) ; (3) `getCapabilities()` n'est pas encore consulté : un Plan Core ancien est rejeté par la validation `CORE_*` du préflight ; (4) la case « Inclure la production » n'est pas encore à l'écran (L3-F1) : `includeProduction` s'envoie par l'API ; (5) à compiler : `PlanningRequestBuilder` (helpers rendus visibles dans le paquet), `ScheduleService`, `ScheduleVerifier`.
 
-**Prochaine étape recommandée :** une fois Plan Core, APS et Workforce compilés, valider le pont de bout en bout (démonstration ci-dessus, puis saisie d'un projet et d'une chaîne par les écrans APS). **L3 (génération multi-chaînes) ne démarre qu'après** la compilation de Plan Core, les essais g15/g16 et le verdict go/no-go du banc de charge L0-B4 (condition du plan) ; L3 modifie l'import et le vérificateur de Workforce, qui rejettent aujourd'hui toute tâche inconnue.
+**Prochaine étape recommandée :** (1) compiler Workforce (`mvn -q -DskipTests compile` dans `01-workforce`) et corriger les erreurs de L3 ; (2) écrire L3-F1 (case « Inclure la production » dans `ScheduleCreateDialog`) et L3-F2 (onglet Production) ; (3) valider de bout en bout avec les démonstrations S1 (Workforce puis APS), un planning avec `includeProduction`, puis exécution de g15/g16 et du banc S2 dès que possible. L3 modifie l'import et le vérificateur de Workforce : relire ces deux points à la compilation et au premier essai.
 
 ---
 
@@ -332,10 +334,10 @@ APS  (nouvelle application, son propre registre de navigation `ApsNavRegistry`, 
 ### L0 — Contraintes Plan Core et banc de charge (P0) — **implémenté, à exécuter**
 *Aucun frontend. Dépôt : `02-wams-core/08-plan-core`. Statut : code et jeux d'essai écrits ; **rien n'a été compilé ni exécuté** (consigne `AGENTS.md`). Les valeurs attendues des exemples sont déduites par raisonnement et restent à confirmer à la première exécution.*
 
-- **L0-B1 — `same_presence` (fait).** Les contributeurs sont des beans Spring découverts automatiquement (registres construits à partir des collections de beans) : aucun enregistrement manuel. Params `{ groupByTagPrefix }` (même convention que `same_resource`) ; groupes = tâches partageant la même valeur de tag parmi celles commençant par le préfixe ; tout-ou-rien. Fichiers : `02-plan-shared/.../request/params/SamePresenceParams.java` ; `03-plan-starter-parent/.../solver/family/SamePresenceFamily.java` (HARD et RELAXABLE, vérificateur indépendant) ; `.../solver/cpsat/contrib/SamePresenceContributor.java` ; clé `plan.constraint.same_presence.description` dans les 7 bundles `04-plan-starter-ui/.../i18n/plan/messages*.properties`. Timefold : aucun contributeur → rejet par la matrice dérivée (à vérifier au premier essai : code `ENGINE_UNSUPPORTED_*`).
-- **L0-B2 — `cumulative_target` (fait).** Params `{ quantityPerTask, target?, cap?, windowStart?, deadline? }` ; HARD, SOFT et RELAXABLE ; mesure = unités manquantes (cible) ou en excès (plafond) ; tâches « dans la fenêtre » : constantes si leur domaine est entièrement dedans, ignorées si elles ne peuvent jamais l'être, sinon réifiées. Fichiers : `CumulativeTargetParams.java`, `CumulativeTargetFamily.java` (codes `CUMULATIVE_TARGET_NOT_MET` / `CUMULATIVE_CAP_EXCEEDED`), `CumulativeTargetContributor.java`, clé de description dans les 7 bundles.
-- **L0-B3 — Exemples (fait).** `examples/g15-line-runs.json` (runs + opérateurs, `same_presence`, dépendance simultanée C←A,B ; attendu : 7 runs et 7 opérateurs, valeur totale 160) et `examples/g16-order-targets.json` (deux lignes sur une machine bloquée un shift, cibles relaxables de priorités 5 et 0, plafond dur de 200 sur X ; attendu : X 2 runs, Y 1 run, relaxations `target-X` = 100 et `target-Y` = 200). Lignes G15/G16 ajoutées à `examples/README.md` ; scénarios ajoutés à `smoke-test.ps1` et `smoke-test.sh` (rejet Timefold inclus).
-- **L0-B4 — Banc de charge (générateur fait, mesures à faire).** `examples/bench/generate-factory.js` (options `--days --lines --machines --employees --tick --seed --time --out`) ; sortie par défaut vérifiée : **1 260 runs + 3 780 tâches opérateur = 5 040 tâches, 165 ressources, 61 contraintes, ≈ 113 000 candidats employé**. La première estimation du plan (≈ 11 000 tâches) était trop haute. Procédure, seuils, tableau de résultats et arbre de décision : `docs/operations/factory-benchmark.md`. **Seuils** : première solution ≤ 60 s, solution acceptable ≤ 5 min (à confirmer par le métier) ; le banc ne modélise ni équipes, ni pauses, ni repos : marge ×2.
+- **L0-B1 (X) — `same_presence` (fait).** Les contributeurs sont des beans Spring découverts automatiquement (registres construits à partir des collections de beans) : aucun enregistrement manuel. Params `{ groupByTagPrefix }` (même convention que `same_resource`) ; groupes = tâches partageant la même valeur de tag parmi celles commençant par le préfixe ; tout-ou-rien. Fichiers : `02-plan-shared/.../request/params/SamePresenceParams.java` ; `03-plan-starter-parent/.../solver/family/SamePresenceFamily.java` (HARD et RELAXABLE, vérificateur indépendant) ; `.../solver/cpsat/contrib/SamePresenceContributor.java` ; clé `plan.constraint.same_presence.description` dans les 7 bundles `04-plan-starter-ui/.../i18n/plan/messages*.properties`. Timefold : aucun contributeur → rejet par la matrice dérivée (à vérifier au premier essai : code `ENGINE_UNSUPPORTED_*`).
+- **L0-B2 (X) — `cumulative_target` (fait).** Params `{ quantityPerTask, target?, cap?, windowStart?, deadline? }` ; HARD, SOFT et RELAXABLE ; mesure = unités manquantes (cible) ou en excès (plafond) ; tâches « dans la fenêtre » : constantes si leur domaine est entièrement dedans, ignorées si elles ne peuvent jamais l'être, sinon réifiées. Fichiers : `CumulativeTargetParams.java`, `CumulativeTargetFamily.java` (codes `CUMULATIVE_TARGET_NOT_MET` / `CUMULATIVE_CAP_EXCEEDED`), `CumulativeTargetContributor.java`, clé de description dans les 7 bundles.
+- **L0-B3 (X) — Exemples (fait).** `examples/g15-line-runs.json` (runs + opérateurs, `same_presence`, dépendance simultanée C←A,B ; attendu : 7 runs et 7 opérateurs, valeur totale 160) et `examples/g16-order-targets.json` (deux lignes sur une machine bloquée un shift, cibles relaxables de priorités 5 et 0, plafond dur de 200 sur X ; attendu : X 2 runs, Y 1 run, relaxations `target-X` = 100 et `target-Y` = 200). Lignes G15/G16 ajoutées à `examples/README.md` ; scénarios ajoutés à `smoke-test.ps1` et `smoke-test.sh` (rejet Timefold inclus).
+- **L0-B4 (O) — Banc de charge (générateur fait, mesures à faire).** `examples/bench/generate-factory.js` (options `--days --lines --machines --employees --tick --seed --time --out`) ; sortie par défaut vérifiée : **1 260 runs + 3 780 tâches opérateur = 5 040 tâches, 165 ressources, 61 contraintes, ≈ 113 000 candidats employé**. La première estimation du plan (≈ 11 000 tâches) était trop haute. Procédure, seuils, tableau de résultats et arbre de décision : `docs/operations/factory-benchmark.md`. **Seuils** : première solution ≤ 60 s, solution acceptable ≤ 5 min (à confirmer par le métier) ; le banc ne modélise ni équipes, ni pauses, ni repos : marge ×2.
 - **À faire pour clore le lot (par l'humain)** : compiler Plan Core, lancer `./smoke-test.ps1 -Scenario g15` puis `g16` et `./smoke-test.ps1 -Engine timefold` (rejets), exécuter le banc, remplir le tableau de `factory-benchmark.md`, consigner la décision go/no-go palier 1.
 - **Livrable vérifiable :** g15 et g16 conformes ; mesures du banc consignées ; décision go/no-go signée.
 
@@ -344,27 +346,27 @@ APS  (nouvelle application, son propre registre de navigation `ApsNavRegistry`, 
 ### L1 — Fondations : APS (domaine production) et ponts Workforce (P1)
 
 #### L1A — APS, backend
-- **L1A-B0 — Assainir le squelette APS (fait, non compilé).** `03-aps` est une copie renommée du modèle EDYRA (`Student*`). Supprimer : entités `Student`, `StudentFile`, `StudentLinkedFile`, repositories, DTO, mappers, services (`StudentService`, `StudentFileService`, `StudentImageService`, `StudentMultiFileService`), contrôleurs, constantes de schéma propres à `Student`, propriété `plan.aps.enrollment.capacity.warning-threshold-percent`, et côté UI `StudentFeignService` et le package `views/academic/student`. **Conserver** `Annex`, `ApiPermission`, `AppNextCode`, `config`, `async`, `quartz`, `security`, `exception`, `ApiExtractorService`, `NextCodeService`, les composants communs `Aps*` de l'UI. Lever H6 : nom de service Feign (`aps-service`), port, `application.properties`. *Critère :* plus aucune référence à `Student` dans le code. **Résultat (2026-12-21)** : 39 fichiers Java `Student*` supprimés (jpa 5, shared 10, starter 15, UI 9) ; `ApsMainView` (raccourci étudiants retiré), `ApsMainLayout` (cas particulier fiche étudiant retiré) et `ApsNavRegistry` (entrée étudiants retirée) corrigés ; dépendance `itextpdf` (PDF fiche étudiant, AGPL) retirée du pom de l'UI APS ; propriété `plan.aps.enrollment...` retirée. **Laissés volontairement** (inertes, hors périmètre) : constantes `Schema*ConstantName` héritées d'EDYRA, styles SCSS `student-*`, clés i18n EDYRA (≈ 5 700 lignes par langue) et le reste du menu scolaire de `ApsNavRegistry`, qui sera réécrit en L2A-F0. **Nom de service Feign confirmé : `aps-service`** (déjà utilisé par `AnnexFeignService`).
-- **L1A-B1 — Projets (fait, non compilé).** `Project` + CRUD (patron `Machine*`). Validation : `siteId` valide chez Workforce (existence, actif) via `WorkforceReferenceService` / `WorkforceSiteFeignService` (`GET /api/v1/private/site/id/{id}`) avec libellés de capture ; nom unique par (tenant, site) ; couleur `#RRGGBB` ; désactivation refusée si des commandes ouvertes existent (L4). *Critère :* création/modification/désactivation via Swagger.
-- **L1A-B2 — Chaînes et besoins machines (fait, non compilé).** `ProductionLine` avec besoins, machines des besoins (`speedPercent`), shifts autorisés, responsable (§4.3). Validation : projet actif du même site ; machines, compétence et shifts valides chez Workforce et du même site ; `machineCount ≤` nombre de machines du besoin ; libellés de besoin uniques ; cadence > 0 ; rendement 1-100 ; `targetQuantity`/`targetPeriod` ensemble. Sauvegarde atomique du DTO imbriqué. *Critère :* une chaîne avec 2 besoins dont un à 2 machines alternatives ; une machine dans 2 chaînes. **Réalisation** : le site de la chaîne est toujours celui de son projet ; un besoin doit lister au moins `machineCount` machines (une chaîne sans aucun besoin reste enregistrable, le préflight la signale) ; unité par défaut « pièce » ; nom de chaîne unique par site ; les besoins sont stockés à plat (`machineNeeds[]` + `needMachines[]` reliés par le libellé du besoin, `shifts` : `allowedShifts[]`) ; clients Workforce locaux pour machine, compétence et shift (`WorkforceReferenceService`).
-- **L1A-B3 — Dépendances (fait, non compilé).** Collection de dépendances de la chaîne aval. Validation : pas d'auto-dépendance, **détection de cycle avec chemin dans le message**, unicité (amont, type), paramètres exigés selon le type (§3.4). *Critère :* C←{A,B} accepté ; boucle refusée avec chemin. **Réalisation** : dépendances stockées dans la chaîne aval (identifiant de l'amont + libellés de capture, rafraîchis quand l'amont est renommé) ; amont actif et du même site ; paramètres propres à chaque type, les autres sont effacés ; détection de cycle par `LineDependencyGraph` (logique pure, message « A → B → A ») ; **une chaîne ne peut pas être désactivée tant que des chaînes actives dépendent d'elle** (message listant ces chaînes).
-- **L1A-B4 — Instantané de lecture (fait, non compilé).** `ProductionModelDto`, `ApsProductionModelApi` (dans `02-aps-shared`), contrôleur `/production-model` et `/production-model/summary` (§4.5) ; lecture cohérente en une transaction ; exclut les chaînes/projets inactifs. *Critère :* après saisie de S1, l'instantané contient les 5 chaînes, leurs besoins et dépendances. **Réalisation** : `ProductionModelDto` (`contractVersion` 1, `generatedAt`, `dataVersion` = dernière modification + effectifs du site, projets et chaînes actifs), `summary` (compteurs), contrôleur `ProductionModelController` ; les listes de commandes, matières, etc. s'ajoutent avec leurs lots.
-- **L1A-B5 — Usage d'une machine (fait, non compilé).** `GET /api/v1/private/production-model/machine-usage?machineId=` (même contrôleur de lecture que l'instantané ; l'ancienne route `/production-line/usage` est abandonnée) : liste des chaînes actives qui l'utilisent (consommé par Workforce à la désactivation d'une machine).
-- **L1A-B6 — Jeu de démonstration APS (fait, non compilé).** Données de démonstration (profil `demo`) créées par un appel authentifié `POST /api/v1/private/production-demo/seed?scenario=S1|S2` (et non au démarrage, pour que les références Workforce soient validées comme toute sauvegarde) ; idempotent (un projet ou une chaîne du même nom est conservé). **S1** : 3 projets, 5 chaînes (C ← A et B simultanées, E ← C décalée d'un shift). **S2** : 8 projets, **19 chaînes** (les 15 de P1 à P4 + une par projet P5 à P8), 2 machines propres + 1 partagée par chaîne, dépendances décalées (la dépendance « quantité » du scénario est approchée par une dépendance temporelle tant que le modèle de stocks n'existe pas ; D2 attend le séchage de C3 : 2 shifts). Les objets Workforce sont retrouvés **par leur nom** (leurs codes sont générés) : site « Usine Démo », shifts « Matin », « Après-midi », « Nuit », machines « S1-A » à « S1-E » (S1) ou « S2-01 » à « S2-45 » (S2) ; si l'un manque, l'appel échoue en les listant. *Dépend de L1W-B5.*
+- **L1A-B0 (X) — Assainir le squelette APS (fait, non compilé).** `03-aps` est une copie renommée du modèle EDYRA (`Student*`). Supprimer : entités `Student`, `StudentFile`, `StudentLinkedFile`, repositories, DTO, mappers, services (`StudentService`, `StudentFileService`, `StudentImageService`, `StudentMultiFileService`), contrôleurs, constantes de schéma propres à `Student`, propriété `plan.aps.enrollment.capacity.warning-threshold-percent`, et côté UI `StudentFeignService` et le package `views/academic/student`. **Conserver** `Annex`, `ApiPermission`, `AppNextCode`, `config`, `async`, `quartz`, `security`, `exception`, `ApiExtractorService`, `NextCodeService`, les composants communs `Aps*` de l'UI. Lever H6 : nom de service Feign (`aps-service`), port, `application.properties`. *Critère :* plus aucune référence à `Student` dans le code. **Résultat (2026-12-21)** : 39 fichiers Java `Student*` supprimés (jpa 5, shared 10, starter 15, UI 9) ; `ApsMainView` (raccourci étudiants retiré), `ApsMainLayout` (cas particulier fiche étudiant retiré) et `ApsNavRegistry` (entrée étudiants retirée) corrigés ; dépendance `itextpdf` (PDF fiche étudiant, AGPL) retirée du pom de l'UI APS ; propriété `plan.aps.enrollment...` retirée. **Laissés volontairement** (inertes, hors périmètre) : constantes `Schema*ConstantName` héritées d'EDYRA, styles SCSS `student-*`, clés i18n EDYRA (≈ 5 700 lignes par langue) et le reste du menu scolaire de `ApsNavRegistry`, qui sera réécrit en L2A-F0. **Nom de service Feign confirmé : `aps-service`** (déjà utilisé par `AnnexFeignService`).
+- **L1A-B1 (X) — Projets (fait, non compilé).** `Project` + CRUD (patron `Machine*`). Validation : `siteId` valide chez Workforce (existence, actif) via `WorkforceReferenceService` / `WorkforceSiteFeignService` (`GET /api/v1/private/site/id/{id}`) avec libellés de capture ; nom unique par (tenant, site) ; couleur `#RRGGBB` ; désactivation refusée si des commandes ouvertes existent (L4). *Critère :* création/modification/désactivation via Swagger.
+- **L1A-B2 (X) — Chaînes et besoins machines (fait, non compilé).** `ProductionLine` avec besoins, machines des besoins (`speedPercent`), shifts autorisés, responsable (§4.3). Validation : projet actif du même site ; machines, compétence et shifts valides chez Workforce et du même site ; `machineCount ≤` nombre de machines du besoin ; libellés de besoin uniques ; cadence > 0 ; rendement 1-100 ; `targetQuantity`/`targetPeriod` ensemble. Sauvegarde atomique du DTO imbriqué. *Critère :* une chaîne avec 2 besoins dont un à 2 machines alternatives ; une machine dans 2 chaînes. **Réalisation** : le site de la chaîne est toujours celui de son projet ; un besoin doit lister au moins `machineCount` machines (une chaîne sans aucun besoin reste enregistrable, le préflight la signale) ; unité par défaut « pièce » ; nom de chaîne unique par site ; les besoins sont stockés à plat (`machineNeeds[]` + `needMachines[]` reliés par le libellé du besoin, `shifts` : `allowedShifts[]`) ; clients Workforce locaux pour machine, compétence et shift (`WorkforceReferenceService`).
+- **L1A-B3 (X) — Dépendances (fait, non compilé).** Collection de dépendances de la chaîne aval. Validation : pas d'auto-dépendance, **détection de cycle avec chemin dans le message**, unicité (amont, type), paramètres exigés selon le type (§3.4). *Critère :* C←{A,B} accepté ; boucle refusée avec chemin. **Réalisation** : dépendances stockées dans la chaîne aval (identifiant de l'amont + libellés de capture, rafraîchis quand l'amont est renommé) ; amont actif et du même site ; paramètres propres à chaque type, les autres sont effacés ; détection de cycle par `LineDependencyGraph` (logique pure, message « A → B → A ») ; **une chaîne ne peut pas être désactivée tant que des chaînes actives dépendent d'elle** (message listant ces chaînes).
+- **L1A-B4 (X) — Instantané de lecture (fait, non compilé).** `ProductionModelDto`, `ApsProductionModelApi` (dans `02-aps-shared`), contrôleur `/production-model` et `/production-model/summary` (§4.5) ; lecture cohérente en une transaction ; exclut les chaînes/projets inactifs. *Critère :* après saisie de S1, l'instantané contient les 5 chaînes, leurs besoins et dépendances. **Réalisation** : `ProductionModelDto` (`contractVersion` 1, `generatedAt`, `dataVersion` = dernière modification + effectifs du site, projets et chaînes actifs), `summary` (compteurs), contrôleur `ProductionModelController` ; les listes de commandes, matières, etc. s'ajoutent avec leurs lots.
+- **L1A-B5 (X) — Usage d'une machine (fait, non compilé).** `GET /api/v1/private/production-model/machine-usage?machineId=` (même contrôleur de lecture que l'instantané ; l'ancienne route `/production-line/usage` est abandonnée) : liste des chaînes actives qui l'utilisent (consommé par Workforce à la désactivation d'une machine).
+- **L1A-B6 (X) — Jeu de démonstration APS (fait, non compilé).** Données de démonstration (profil `demo`) créées par un appel authentifié `POST /api/v1/private/production-demo/seed?scenario=S1|S2` (et non au démarrage, pour que les références Workforce soient validées comme toute sauvegarde) ; idempotent (un projet ou une chaîne du même nom est conservé). **S1** : 3 projets, 5 chaînes (C ← A et B simultanées, E ← C décalée d'un shift). **S2** : 8 projets, **19 chaînes** (les 15 de P1 à P4 + une par projet P5 à P8), 2 machines propres + 1 partagée par chaîne, dépendances décalées (la dépendance « quantité » du scénario est approchée par une dépendance temporelle tant que le modèle de stocks n'existe pas ; D2 attend le séchage de C3 : 2 shifts). Les objets Workforce sont retrouvés **par leur nom** (leurs codes sont générés) : site « Usine Démo », shifts « Matin », « Après-midi », « Nuit », machines « S1-A » à « S1-E » (S1) ou « S2-01 » à « S2-45 » (S2) ; si l'un manque, l'appel échoue en les listant. *Dépend de L1W-B5.*
 - *Livrable vérifiable :* squelette assaini ; CRUD Swagger des projets et chaînes ; instantané lisible.
 
 #### L1W — Workforce, backend
-- **L1W-B1 — Client APS (fait, non compilé).** Couche anti-corruption (D13, aucune dépendance Maven) : `remote/aps/ApsProductionFeignService` (routes `production-model` explicites), DTO d'instantané locaux et `ProductionModelClient` (délai d'attente, erreur typée `ApsUnavailableException`, instantané immuable pour une génération). *Critère :* appel de `summary` réussi depuis Workforce ; panne d'APS simulée → erreur typée.
-- **L1W-B2 — `Machine.capacity` (fait, non compilé).** Entité/DTO/mapper ; défaut 1 ; validation ≥ 1.
-- **L1W-B3 — `Team.homeProjectId` (fait, non compilé).** Entité/DTO/mapper (identifiant APS, nullable, sans clé étrangère).
-- **L1W-B4 — `Schedule.includeProduction` (fait, non compilé).** Booléen (défaut faux), DTO de création/lecture (`ScheduleCreateRequest`, `ScheduleDto`), conservé à la réoptimisation.
-- **L1W-B5 — Jeu de démonstration Workforce (fait, non compilé).** Seed idempotent (profil `demo`, appel authentifié) : **doit créer les noms attendus par le seed APS** — site « Usine Démo » ; shifts « Matin » 06-14, « Après-midi » 14-22, « Nuit » 22-06 ; machines « S1-A » à « S1-E » et « S2-01 » à « S2-45 » avec leurs `MachineShiftRequirement` (opérateurs et compétences) sur les trois shifts ; compétences, équipes et employés (S1 : une dizaine ; S2 : 120 employés, 10 équipes).
-- **L1W-B6 — Refus de désactivation d'une machine utilisée (fait, non compilé).** `MachineService.delete` consulte l'usage APS (L1A-B5) : si des chaînes actives l'utilisent, refus avec la liste (ou avertissement selon la décision à prendre avec le métier) ; si APS est injoignable, désactivation autorisée avec journal d'avertissement.
+- **L1W-B1 (X) — Client APS (fait, non compilé).** Couche anti-corruption (D13, aucune dépendance Maven) : `remote/aps/ApsProductionFeignService` (routes `production-model` explicites), DTO d'instantané locaux et `ProductionModelClient` (délai d'attente, erreur typée `ApsUnavailableException`, instantané immuable pour une génération). *Critère :* appel de `summary` réussi depuis Workforce ; panne d'APS simulée → erreur typée.
+- **L1W-B2 (X) — `Machine.capacity` (fait, non compilé).** Entité/DTO/mapper ; défaut 1 ; validation ≥ 1.
+- **L1W-B3 (X) — `Team.homeProjectId` (fait, non compilé).** Entité/DTO/mapper (identifiant APS, nullable, sans clé étrangère).
+- **L1W-B4 (X) — `Schedule.includeProduction` (fait, non compilé).** Booléen (défaut faux), DTO de création/lecture (`ScheduleCreateRequest`, `ScheduleDto`), conservé à la réoptimisation.
+- **L1W-B5 (X) — Jeu de démonstration Workforce (fait, non compilé).** Seed idempotent (profil `demo`, appel authentifié) : **doit créer les noms attendus par le seed APS** — site « Usine Démo » ; shifts « Matin » 06-14, « Après-midi » 14-22, « Nuit » 22-06 ; machines « S1-A » à « S1-E » et « S2-01 » à « S2-45 » avec leurs `MachineShiftRequirement` (opérateurs et compétences) sur les trois shifts ; compétences, équipes et employés (S1 : une dizaine ; S2 : 120 employés, 10 équipes).
+- **L1W-B6 (X) — Refus de désactivation d'une machine utilisée (fait, non compilé).** `MachineService.delete` consulte l'usage APS (L1A-B5) : si des chaînes actives l'utilisent, refus avec la liste (ou avertissement selon la décision à prendre avec le métier) ; si APS est injoignable, désactivation autorisée avec journal d'avertissement.
 - *Livrable vérifiable :* Workforce lit le résumé d'APS ; capacité machine et projet d'origine enregistrables ; S1 Workforce chargé.
 
 #### L1 — Frontend (clients uniquement ; écrans en L2)
-- **L1A-F0 — Clients Feign de l'UI APS (fait, non compilé)** (`04-aps-starter-ui/.../plan/feign/aps/`) : `ProjectFeignService`, `ProductionLineFeignService` (patron `MachineFeignService`) et clients de **lecture Workforce** (`.../plan/feign/workforce/` : sites, machines, compétences, shifts) ; clients et DTO minimaux locaux (D13, aucune dépendance Maven vers `workforce-shared`).
-- **L1W-F0 — Client Feign de l'UI Workforce (fait, non compilé)** vers APS (`.../plan/feign/aps/ProjectFeignService`) pour afficher le libellé du projet d'origine d'une équipe (L7).
+- **L1A-F0 (X) — Clients Feign de l'UI APS (fait, non compilé)** (`04-aps-starter-ui/.../plan/feign/aps/`) : `ProjectFeignService`, `ProductionLineFeignService` (patron `MachineFeignService`) et clients de **lecture Workforce** (`.../plan/feign/workforce/` : sites, machines, compétences, shifts) ; clients et DTO minimaux locaux (D13, aucune dépendance Maven vers `workforce-shared`).
+- **L1W-F0 (X) — Client Feign de l'UI Workforce (fait, non compilé)** vers APS (`.../plan/feign/aps/ProjectFeignService`) pour afficher le libellé du projet d'origine d'une équipe (L7).
 
 ---
 
@@ -372,12 +374,12 @@ APS  (nouvelle application, son propre registre de navigation `ApsNavRegistry`, 
 Dépend de L1. Aides « ? » (`ApsFieldHelp` / `WorkforceFieldHelp`) sur tous les champs marqués ⓘ ; bundles i18n de chaque application (Workforce : 7 fichiers ; APS : fichiers présents `messages_*` + vérifier le fichier par défaut).
 
 #### L2A — Application APS
-- **L2A-F0 — Mise en place de la navigation APS (fait, non compilé).** `ApsSection` : `PRODUCTION`, `CONFIGURATION` ; `ApsNavRegistry` (§5.3) ; retirer l'entrée « étudiants » ; page d'accueil « Démarrage » (checklist ① Projets ② Chaînes ③ Dépendances ④ Commandes ⑤ Matières, chaque pas avec coche, « Aller à » et « ? ») ; confirmer le mécanisme de liens entre applications. *Critère :* menu APS conforme ; aucune route orpheline.
-- **L2A-F1 — Écran « Projets » (fait, non compilé)** (`aps/projects` ; `ProjectView/Card/FormDialog`).
+- **L2A-F0 (X) — Mise en place de la navigation APS (fait, non compilé).** `ApsSection` : `PRODUCTION`, `CONFIGURATION` ; `ApsNavRegistry` (§5.3) ; retirer l'entrée « étudiants » ; page d'accueil « Démarrage » (checklist ① Projets ② Chaînes ③ Dépendances ④ Commandes ⑤ Matières, chaque pas avec coche, « Aller à » et « ? ») ; confirmer le mécanisme de liens entre applications. *Critère :* menu APS conforme ; aucune route orpheline.
+- **L2A-F1 (X) — Écran « Projets » (fait, non compilé)** (`aps/projects` ; `ProjectView/Card/FormDialog`).
   - Carte : pastille de couleur + nom ; code ; priorité (`ApsEnumTag`) ; « Échéance 15/01/2026 » (rouge si dépassée) ; « 3 chaînes » ; actif/inactif ; action modifier (tooltip). Filtres : nom, priorité, actif.
   - Dialogue `WIDTH_M` : Site* · Code (ro) · Nom* · Priorité* ⓘ (« Détermine quel projet est servi en premier quand les ressources manquent ») · Échéance ⓘ (« Date limite globale ; chaque commande a la sienne ») · Couleur ⓘ (« Reconnaître le projet dans les plannings ») · Description · Actif. Le sélecteur de site lit Workforce (client L1A-F0).
   - Vide : « Aucun projet. Un projet regroupe des chaînes et porte leur priorité. » + « Créer un projet ».
-- **L2A-F2 — Écran « Chaînes » (fait, non compilé)** (`aps/production-lines`).
+- **L2A-F2 (X) — Écran « Chaînes » (fait, non compilé)** (`aps/production-lines`).
   - Carte : pastille projet + nom ; « 120 pièces / shift » ; « Cible : 2 000 / semaine » ; « 3 machines · 2 dépendances » ; « ← A2, A3 » ; état. Filtres : projet, nom, actif.
   - Dialogue `WIDTH_L`, **4 onglets** :
     1. *Général* : Site*, Projet*, Code (ro), Nom*, Produit/Unité ⓘ, Cadence par shift* ⓘ (« Quantité fabriquée quand la chaîne tourne un shift complet »), Cible + Période ⓘ, Rendement % ⓘ (« Part de bonnes pièces »), Actif.
@@ -387,29 +389,29 @@ Dépend de L1. Aides « ? » (`ApsFieldHelp` / `WorkforceFieldHelp`) sur tous le
   - « Enregistrer » inactif tant que les obligatoires manquent. Le séchage (peinture) se saisit comme dépendance `SEQUENTIAL` ou `TEMPORAL` avec décalage — exemple dans l'aide. Les listes de sites, machines, compétences et shifts viennent de Workforce ; en cas d'échec de chargement : message de repli et « Enregistrer » désactivé.
 
 #### L2W — Application Workforce
-- **L2W-F1 — Menu Workforce revu (fait, non compilé)** (§5.3) : section `EQUIPMENT` dans `WorkforceSection` (+ clé `plan.workforce.section.equipment`) ; déplacement des machines et de « Opérateurs par machine » ; renommages « Opérateurs par machine » et « Besoins par poste (mode classique) » avec « ? » d'en-tête expliquant la différence. *Critère :* toutes les routes existantes fonctionnent ; la section active s'ouvre selon la page.
-- **L2W-F2 — Fiche machine** : champ « Capacité » ⓘ (« Nombre de productions simultanées ; 2 pour un laboratoire qui accepte deux essais à la fois ») et étiquette « Capacité N » sur la carte si > 1.
+- **L2W-F1 (X) — Menu Workforce revu (fait, non compilé)** (§5.3) : section `EQUIPMENT` dans `WorkforceSection` (+ clé `plan.workforce.section.equipment`) ; déplacement des machines et de « Opérateurs par machine » ; renommages « Opérateurs par machine » et « Besoins par poste (mode classique) » avec « ? » d'en-tête expliquant la différence. *Critère :* toutes les routes existantes fonctionnent ; la section active s'ouvre selon la page.
+- **L2W-F2 (X) — Fiche machine** : champ « Capacité » ⓘ (« Nombre de productions simultanées ; 2 pour un laboratoire qui accepte deux essais à la fois ») et étiquette « Capacité N » sur la carte si > 1.
 - *Livrable vérifiable :* S1 saisi **entièrement par les interfaces** (Workforce pour les machines/équipes, APS pour projets/chaînes/dépendances) ; menus éclatés ; chaque « ? » ouvre une explication ; libellés dans toutes les langues.
 
 ---
 
-### L3 — Génération multi-chaînes (P1, cœur)
+### L3 — Génération multi-chaînes (P1, cœur) — **backend écrit (non compilé), UI à faire**
 Dépend de L0, L1A, L1W. Workforce lit l'instantané APS (§4.5) ; aucune donnée de production n'est recopiée.
 
 **Backend**
-- **L3-B1 — Runs et opérateurs.** `ProductionRequestBuilder` (appelé par `PlanningRequestBuilder.build` **uniquement** si `Schedule.includeProduction` est vrai ; instantané lu via `ProductionModelClient`, version et date conservées sur le `Schedule`) : créneaux opérables (§3.3), run et tâches opérateur (§3.2), ids via `ProductionTaskIds`, calendrier de fermetures, éligibilité employés/équipes **réutilisant** les méthodes existantes (`qualifies`, `eligibleForShift`, `teamHasEligibleMember`). *Critère :* mêmes entrées → mêmes ids.
-- **L3-B2 — Ressources.** Machines en mode chaîne avec `capacity = Machine.capacity` (§3.3) ; machines de chaîne **exclues** de la génération classique ; ressources équipe/employés inchangées (capacité équipe étendue aux opérateurs de chaîne).
-- **L3-B3 — Liens et dépendances.** Contrainte `same_presence` (préfixe `run-`) ; `LineDependencyMapper` traduit `SIMULTANEOUS`, `TEMPORAL`, `SEQUENTIAL`, `CONDITIONAL` (§3.4). `QUANTITY` accepté à la saisie, **refusé au préflight** tant que L5 n'est pas livré (finding bloquant explicite).
-- **L3-B4 — Objectifs.** Contraintes `cumulative_target` (objectif périodique + `cap`, §3.6) ; `maximize_selected_value` ; échéance de projet → `time_window` relaxable. Ordre des tiers §3.7.
-- **L3-B5 — Import.** `ProductionResultImporter` (appelé depuis la zone d'import de `ScheduleService`) : décodage via `ProductionTaskIds` ; persistance de `ScheduleLineRun` (quantité garantie et planifiée, §3.5) ; persistance des affectations opérateur avec machine déduite du run (§3.2) et équipe ; refus si une tâche opérateur est sélectionnée sans run.
-- **L3-B6 — Vérification indépendante.** `ProductionVerifier` appelé par `ScheduleVerifier` : dépendances (`LINE_DEPENDENCY_VIOLATED`), capacité machine ≤ `Machine.capacity` à chaque instant, opérateurs d'un run complets (`RUN_UNDERSTAFFED`), couverture des machines de chaîne inactive ignorée.
-- **L3-B7 — Préflight** (`ProductionPreflight`, catalogue §8) : bloquants et avertissements.
-- **L3-B8 — Compatibilité Plan Core.** Contrôle `getCapabilities()` ; moteur imposé CP-SAT en mode chaîne avec message visible si Timefold choisi.
+- **L3-B1 (X) — Runs et opérateurs.** `ProductionRequestBuilder` (appelé par `PlanningRequestBuilder.build` **uniquement** si `Schedule.includeProduction` est vrai ; instantané lu via `ProductionModelClient`, version et date conservées sur le `Schedule`) : créneaux opérables (§3.3), run et tâches opérateur (§3.2), ids via `ProductionTaskIds`, calendrier de fermetures, éligibilité employés/équipes **réutilisant** les méthodes existantes (`qualifies`, `eligibleForShift`, `teamHasEligibleMember`). *Critère :* mêmes entrées → mêmes ids.
+- **L3-B2 (X) — Ressources.** Machines en mode chaîne avec `capacity = Machine.capacity` (§3.3) ; machines de chaîne **exclues** de la génération classique ; ressources équipe/employés inchangées (capacité équipe étendue aux opérateurs de chaîne).
+- **L3-B3 (X) — Liens et dépendances.** Contrainte `same_presence` (préfixe `run-`) ; `LineDependencyMapper` traduit `SIMULTANEOUS`, `TEMPORAL`, `SEQUENTIAL`, `CONDITIONAL` (§3.4). `QUANTITY` accepté à la saisie, **refusé au préflight** tant que L5 n'est pas livré (finding bloquant explicite).
+- **L3-B4 (X) — Objectifs.** Contraintes `cumulative_target` (objectif périodique + `cap`, §3.6) ; `maximize_selected_value` ; échéance de projet → `time_window` relaxable. Ordre des tiers §3.7.
+- **L3-B5 (X) — Import.** `ProductionResultImporter` (appelé depuis la zone d'import de `ScheduleService`) : décodage via `ProductionTaskIds` ; persistance de `ScheduleLineRun` (quantité garantie et planifiée, §3.5) ; persistance des affectations opérateur avec machine déduite du run (§3.2) et équipe ; refus si une tâche opérateur est sélectionnée sans run.
+- **L3-B6 (->) — Vérification indépendante.** `ProductionVerifier` appelé par `ScheduleVerifier` : dépendances (`LINE_DEPENDENCY_VIOLATED`), capacité machine ≤ `Machine.capacity` à chaque instant, opérateurs d'un run complets (`RUN_UNDERSTAFFED`), couverture des machines de chaîne inactive ignorée.
+- **L3-B7 (->) — Préflight** (`ProductionPreflight`, catalogue §8) : bloquants et avertissements.
+- **L3-B8 (->) — Compatibilité Plan Core.** Contrôle `getCapabilities()` ; moteur imposé CP-SAT en mode chaîne avec message visible si Timefold choisi.
 - *Livrable vérifiable :* S1 généré : C jamais sans A et B au même shift ; E jamais sans C ; aucun employé en double ; capacités machines respectées ; un site sans chaîne produit **exactement** le planning actuel.
 
 **Frontend**
-- **L3-F1 — Création/Options** : `ScheduleCreateDialog` interroge APS (`production-model/summary`) ; s'il existe des chaînes actives pour le site, affiche la case **« Inclure la production »** (cochée par défaut) + « Production : N chaînes actives, M commandes ouvertes » + « ? » ; si APS est injoignable : case désactivée avec message « Le service de production est indisponible » ; message si Timefold est choisi (CP-SAT imposé). Aucune autre saisie nouvelle.
-- **L3-F2 — Résultat minimal** : onglet **« Production »** dans `ScheduleView` : tableau Chaîne × Jour × Shift (✓ actif / — inactif / ⛔ bloqué + raison en tooltip). Les findings du préflight apparaissent dans la liste existante.
+- **L3-F1 (->) — Création/Options** : `ScheduleCreateDialog` interroge APS (`production-model/summary`) ; s'il existe des chaînes actives pour le site, affiche la case **« Inclure la production »** (cochée par défaut) + « Production : N chaînes actives, M commandes ouvertes » + « ? » ; si APS est injoignable : case désactivée avec message « Le service de production est indisponible » ; message si Timefold est choisi (CP-SAT imposé). Aucune autre saisie nouvelle.
+- **L3-F2 (->) — Résultat minimal** : onglet **« Production »** dans `ScheduleView` : tableau Chaîne × Jour × Shift (✓ actif / — inactif / ⛔ bloqué + raison en tooltip). Les findings du préflight apparaissent dans la liste existante.
 - *Livrable vérifiable :* planning S1 créé et lu depuis l'interface.
 
 ---
@@ -418,15 +420,15 @@ Dépend de L0, L1A, L1W. Workforce lit l'instantané APS (§4.5) ; aucune donné
 Dépend de L3.
 
 **Backend**
-- **L4-B1 — Commandes.** `ProductionOrder` + CRUD ; validation §4 ; échéance ≥ aujourd'hui à la création ; clôture logique.
-- **L4-B2 — Intégration au modèle.** Une contrainte `cumulative_target` par commande (§3.6), relaxation par priorité de commande ; `cap` mis à jour (§3.6).
-- **L4-B3 — Répartition d'affichage.** Après résolution : répartition des quantités planifiées sur les commandes (échéance puis priorité, lots ≥ `minLotSize`) → `ScheduleOrderAllocation` (fin prévue, retard).
-- **L4-B4 — Métriques et findings.** `ScheduleMetricsDto` : quantité planifiée/objectif par chaîne, retard par commande, surproduction. Findings : `ORDER_LATE` (bloquant si CRITICAL, avertissement sinon), `TARGET_NOT_MET`, `OVERPRODUCTION` ; objet via `FindingObjectLabeler`.
+- **L4-B1 (X) — Commandes.** `ProductionOrder` + CRUD ; validation §4 ; échéance ≥ aujourd'hui à la création ; clôture logique.
+- **L4-B2 (O) — Intégration au modèle.** Une contrainte `cumulative_target` par commande (§3.6), relaxation par priorité de commande ; `cap` mis à jour (§3.6).
+- **L4-B3 (O) — Répartition d'affichage.** Après résolution : répartition des quantités planifiées sur les commandes (échéance puis priorité, lots ≥ `minLotSize`) → `ScheduleOrderAllocation` (fin prévue, retard).
+- **L4-B4 (O) — Métriques et findings.** `ScheduleMetricsDto` : quantité planifiée/objectif par chaîne, retard par commande, surproduction. Findings : `ORDER_LATE` (bloquant si CRITICAL, avertissement sinon), `TARGET_NOT_MET`, `OVERPRODUCTION` ; objet via `FindingObjectLabeler`.
 - *Livrable vérifiable :* en pénurie volontaire d'opérateurs qualifiés, seule la commande de plus faible priorité est en retard et un finding l'explique.
 
 **Frontend**
-- **L4-F1 — Écran « Commandes »** (`aps/production-orders`). Carte : référence + pastille projet ; « 2 000 pièces · échéance 15/01 » ; priorité ; statut. Filtres : projet, statut, priorité, échéance. Dialogue `WIDTH_M` : Référence* · Projet* · Chaîne finale* (filtrée par projet) · Quantité* · Échéance* · Priorité ⓘ · Fractionnement autorisé ⓘ · Lot minimum ⓘ (visible si fractionnement) · Statut.
-- **L4-F2 — Onglet Production (enrichi)** : sous-vues segmentées *Chaînes · Commandes*. *Commandes* : Référence · Demandé · Planifié · Fin prévue · Retard (étiquette verte/orange/rouge). *Chaînes* : Cible · Planifié · Écart (barre). Bandeau « 3 commandes à l'heure · 1 en retard · 0 surproduction ».
+- **L4-F1 (X) — Écran « Commandes »** (`aps/production-orders`). Carte : référence + pastille projet ; « 2 000 pièces · échéance 15/01 » ; priorité ; statut. Filtres : projet, statut, priorité, échéance. Dialogue `WIDTH_M` : Référence* · Projet* · Chaîne finale* (filtrée par projet) · Quantité* · Échéance* · Priorité ⓘ · Fractionnement autorisé ⓘ · Lot minimum ⓘ (visible si fractionnement) · Statut.
+- **L4-F2 (O) — Onglet Production (enrichi)** : sous-vues segmentées *Chaînes · Commandes*. *Commandes* : Référence · Demandé · Planifié · Fin prévue · Retard (étiquette verte/orange/rouge). *Chaînes* : Cible · Planifié · Écart (barre). Bandeau « 3 commandes à l'heure · 1 en retard · 0 surproduction ».
 - *Livrable vérifiable :* CMD-001…005 saisies ; retard prévisible lisible dans le planning.
 
 ---
@@ -435,21 +437,21 @@ Dépend de L3.
 Dépend de L3 (L6/L5 pour leurs types d'événements).
 
 **Backend**
-- **L10-B0 — Lecture préalable (H4).** Étudier réoptimisation, scénarios et publication dans `ScheduleService` ; consigner les points d'extension retenus.
-- **L10-B1 — Réalisations.** `ProductionActual` + CRUD ; **règle** : un shift dont des réalisations existent ou qui a **commencé** à l'instant de l'événement est **verrouillé en entier** ; la quantité réalisée remplace la quantité planifiée dans les restes.
-- **L10-B2 — Événements.** `ProductionEvent` + CRUD ; types : `EMPLOYEE_ABSENCE`, `MACHINE_BREAKDOWN`, `UNEXPECTED_MAINTENANCE`, `SUPPLIER_DELAY` (palier 3), `URGENT_ORDER`, `QUALITY_DEFECT`, `TARGET_MISSED`, `TEAM_UNAVAILABLE`. Validation par type.
-- **L10-B3 — Application.** Absence → congé/bloc de disponibilité ; panne/maintenance → `MachineUnavailability` (L6-B1 livré avec ce lot, version minimale) ; commande urgente → `ProductionOrder` CRITICAL ; défaut qualité → quantité restante augmentée ; objectif non atteint → restes recalculés depuis les réalisations ; équipe indisponible → blocs sur ses membres. Puis **réoptimisation partielle** : verrous (`lockedAssignments`, `pin`) sur tout ce qui est antérieur à la coupure, sur les shifts commencés et sur ce que l'utilisateur a validé ; `minimize_plan_changes` ; via le mécanisme confirmé en L10-B0. *Critère :* les affectations antérieures à la coupure sont identiques.
-- **L10-B4 — Scénarios comparés.** N scénarios (profils différents, avec/sans heures supplémentaires) via les scénarios existants ; comparaison enrichie : coût, commandes en retard, retard cumulé, objectifs atteints, changements d'affectation ; application d'un scénario via le mécanisme de publication existant (audit conservé).
-- **L10-B5 — Jeu « lundi matin ».** Seed du stress test (CNC 12 h, 2 absents, commande urgente 48 h, équipe engagée, laboratoire goulot ; retard fournisseur ajouté au palier 3).
+- **L10-B0 (O) — Lecture préalable (H4).** Étudier réoptimisation, scénarios et publication dans `ScheduleService` ; consigner les points d'extension retenus.
+- **L10-B1 (O) — Réalisations.** `ProductionActual` + CRUD ; **règle** : un shift dont des réalisations existent ou qui a **commencé** à l'instant de l'événement est **verrouillé en entier** ; la quantité réalisée remplace la quantité planifiée dans les restes.
+- **L10-B2 (O) — Événements.** `ProductionEvent` + CRUD ; types : `EMPLOYEE_ABSENCE`, `MACHINE_BREAKDOWN`, `UNEXPECTED_MAINTENANCE`, `SUPPLIER_DELAY` (palier 3), `URGENT_ORDER`, `QUALITY_DEFECT`, `TARGET_MISSED`, `TEAM_UNAVAILABLE`. Validation par type.
+- **L10-B3 (O) — Application.** Absence → congé/bloc de disponibilité ; panne/maintenance → `MachineUnavailability` (L6-B1 livré avec ce lot, version minimale) ; commande urgente → `ProductionOrder` CRITICAL ; défaut qualité → quantité restante augmentée ; objectif non atteint → restes recalculés depuis les réalisations ; équipe indisponible → blocs sur ses membres. Puis **réoptimisation partielle** : verrous (`lockedAssignments`, `pin`) sur tout ce qui est antérieur à la coupure, sur les shifts commencés et sur ce que l'utilisateur a validé ; `minimize_plan_changes` ; via le mécanisme confirmé en L10-B0. *Critère :* les affectations antérieures à la coupure sont identiques.
+- **L10-B4 (O) — Scénarios comparés.** N scénarios (profils différents, avec/sans heures supplémentaires) via les scénarios existants ; comparaison enrichie : coût, commandes en retard, retard cumulé, objectifs atteints, changements d'affectation ; application d'un scénario via le mécanisme de publication existant (audit conservé).
+- **L10-B5 (O) — Jeu « lundi matin ».** Seed du stress test (CNC 12 h, 2 absents, commande urgente 48 h, équipe engagée, laboratoire goulot ; retard fournisseur ajouté au palier 3).
 - *Livrable vérifiable :* stress test : 3 scénarios comparables, aucun conflit de ressource, rapport d'impact par projet.
 
 **Frontend**
-- **L10-F1 — Clients Feign** `ProductionEventFeignService` (UI Workforce) ; `ProductionActualFeignService` (UI APS, saisie dans l'écran Chaînes).
-- **L10-F2 — Écran « Événements & scénarios »** (`workforce/events`), 3 zones : (1) planning concerné (sélecteur) ; (2) liste des événements (cartes : icône du type, heure, résumé, statut) + « Déclarer un événement » ; (3) résultat de simulation.
-- **L10-F3 — Dialogue « Déclarer un événement »** `WIDTH_M` : Type* (avec icône et phrase d'exemple) ; champs dynamiques (machine + durée ; employé + période ; commande + quantité ; équipe + période…) ; date/heure ; commentaire. « ? » par type (« Le moteur recherche un remplaçant qualifié »).
-- **L10-F4 — « Replanifier »** (carte d'événement) → confirmation : « Les affectations passées, les shifts commencés et les éléments validés sont conservés. » + « Proposer plusieurs scénarios » (profils à comparer) + temps de calcul (`ScheduleOptionsDialog`).
-- **L10-F5 — Comparaison** : tableau Scénario · Coût · Commandes en retard · Retard cumulé · Objectifs · Changements ; meilleure valeur en gras ; « Appliquer ce scénario » (confirmation).
-- **L10-F6 — Saisie des réalisations** : dans l'écran Chaînes, action « Déclarer la production » (date, shift, quantité, rebut) ; liste récente dans l'onglet Production du planning.
+- **L10-F1 (O) — Clients Feign** `ProductionEventFeignService` (UI Workforce) ; `ProductionActualFeignService` (UI APS, saisie dans l'écran Chaînes).
+- **L10-F2 (O) — Écran « Événements & scénarios »** (`workforce/events`), 3 zones : (1) planning concerné (sélecteur) ; (2) liste des événements (cartes : icône du type, heure, résumé, statut) + « Déclarer un événement » ; (3) résultat de simulation.
+- **L10-F3 (O) — Dialogue « Déclarer un événement »** `WIDTH_M` : Type* (avec icône et phrase d'exemple) ; champs dynamiques (machine + durée ; employé + période ; commande + quantité ; équipe + période…) ; date/heure ; commentaire. « ? » par type (« Le moteur recherche un remplaçant qualifié »).
+- **L10-F4 (O) — « Replanifier »** (carte d'événement) → confirmation : « Les affectations passées, les shifts commencés et les éléments validés sont conservés. » + « Proposer plusieurs scénarios » (profils à comparer) + temps de calcul (`ScheduleOptionsDialog`).
+- **L10-F5 (O) — Comparaison** : tableau Scénario · Coût · Commandes en retard · Retard cumulé · Objectifs · Changements ; meilleure valeur en gras ; « Appliquer ce scénario » (confirmation).
+- **L10-F6 (O) — Saisie des réalisations** : dans l'écran Chaînes, action « Déclarer la production » (date, shift, quantité, rebut) ; liste récente dans l'onglet Production du planning.
 - *Livrable vérifiable :* déclarer une panne, lancer 3 scénarios, appliquer le meilleur.
 
 ---
@@ -458,14 +460,14 @@ Dépend de L3 (L6/L5 pour leurs types d'événements).
 Dépend de L3.
 
 **Backend**
-- **L9-B1 — Profils.** `OptimizationProfile` + CRUD ; 9 poids 0-10 ; un seul défaut ; trois profils fournis (« Équilibré », « Délais d'abord », « Coûts d'abord »).
-- **L9-B2 — Application.** Correspondance poids → objectifs **existants uniquement** : deadlines → `minimize_total_tardiness` pondéré priorité ; targets → poids des relaxations périodiques ; machineUse → `minimize_idle` (à valider par un essai en L9) ; skillUse → préférences de compétence existantes ; workloadBalance → `minimize_max_normalized_load` ; overtime → limites contractuelles souples existantes ; setups → `minimize_setup` (si L6) ; preferences → `minimize_preference_penalty` + pénalité de multi-équipes (§3.8) ; cost → `minimize_resource_cost`. Poids 0 = désactivé. **Les contraintes dures et les tiers 1-3 (§3.7) ne dépendent jamais du profil.** *Limite assumée :* pas d'objectif « réduire les stocks » (plafond de stock dur seulement).
-- **L9-B3 — Choix par planning.** `Schedule.optimizationProfile` (défaut du tenant), modifiable en brouillon.
+- **L9-B1 (O) — Profils.** `OptimizationProfile` + CRUD ; 9 poids 0-10 ; un seul défaut ; trois profils fournis (« Équilibré », « Délais d'abord », « Coûts d'abord »).
+- **L9-B2 (O) — Application.** Correspondance poids → objectifs **existants uniquement** : deadlines → `minimize_total_tardiness` pondéré priorité ; targets → poids des relaxations périodiques ; machineUse → `minimize_idle` (à valider par un essai en L9) ; skillUse → préférences de compétence existantes ; workloadBalance → `minimize_max_normalized_load` ; overtime → limites contractuelles souples existantes ; setups → `minimize_setup` (si L6) ; preferences → `minimize_preference_penalty` + pénalité de multi-équipes (§3.8) ; cost → `minimize_resource_cost`. Poids 0 = désactivé. **Les contraintes dures et les tiers 1-3 (§3.7) ne dépendent jamais du profil.** *Limite assumée :* pas d'objectif « réduire les stocks » (plafond de stock dur seulement).
+- **L9-B3 (O) — Choix par planning.** `Schedule.optimizationProfile` (défaut du tenant), modifiable en brouillon.
 - *Livrable vérifiable :* changer de profil modifie visiblement l'arbitrage sans toucher aux obligations.
 
 **Frontend**
-- **L9-F1 — Écran « Stratégies d'optimisation »** (`workforce/optimization-profiles`). Carte : nom, étiquette « Par défaut », 3 barres des poids dominants. Dialogue `WIDTH_L` : Nom* · Modèle de départ (Équilibré / Délais / Coûts, remplit les curseurs) · **9 curseurs 0-10 en 3 blocs** — *Livraison* (délais, objectifs), *Ressources* (utilisation machines, compétences, changements de série, coûts), *Personnel* (équilibre, heures supplémentaires, préférences/équipes) — chacun avec « ? » ; rappel « Les règles obligatoires (compétences, repos, contrats, quantités maximales) ne changent jamais ».
-- **L9-F2 — Choix** dans `ScheduleCreateDialog` et `ScheduleOptionsDialog` (ComboBox « Stratégie » + « ? »).
+- **L9-F1 (O) — Écran « Stratégies d'optimisation »** (`workforce/optimization-profiles`). Carte : nom, étiquette « Par défaut », 3 barres des poids dominants. Dialogue `WIDTH_L` : Nom* · Modèle de départ (Équilibré / Délais / Coûts, remplit les curseurs) · **9 curseurs 0-10 en 3 blocs** — *Livraison* (délais, objectifs), *Ressources* (utilisation machines, compétences, changements de série, coûts), *Personnel* (équilibre, heures supplémentaires, préférences/équipes) — chacun avec « ? » ; rappel « Les règles obligatoires (compétences, repos, contrats, quantités maximales) ne changent jamais ».
+- **L9-F2 (O) — Choix** dans `ScheduleCreateDialog` et `ScheduleOptionsDialog` (ComboBox « Stratégie » + « ? »).
 - *Livrable vérifiable :* profil « Délais d'abord » créé et appliqué.
 
 ---
@@ -474,18 +476,18 @@ Dépend de L3.
 Dépend de L3, L4.
 
 **Backend**
-- **L11-B1 — Lectures agrégées** (`ScheduleServiceApi`) : `…/production/global`, `…/machines`, `…/employees`, `…/dependency-graph`, `…/dashboard`, calculées depuis `ScheduleLineRun`, affectations, allocations et métriques (`ProductionMetricsCalculator`).
-- **L11-B2 — Coûts.** Coût estimé = heures normales + heures supplémentaires (+ changements de série si L6) ; ventilé par projet.
-- **L11-B3 — Export.** Étendre l'export CSV de rapport existant (runs, commandes).
+- **L11-B1 (O) — Lectures agrégées** (`ScheduleServiceApi`) : `…/production/global`, `…/machines`, `…/employees`, `…/dependency-graph`, `…/dashboard`, calculées depuis `ScheduleLineRun`, affectations, allocations et métriques (`ProductionMetricsCalculator`).
+- **L11-B2 (O) — Coûts.** Coût estimé = heures normales + heures supplémentaires (+ changements de série si L6) ; ventilé par projet.
+- **L11-B3 (O) — Export.** Étendre l'export CSV de rapport existant (runs, commandes).
 - *Livrable vérifiable :* chaque lecture est cohérente avec le planning S2.
 
 **Frontend**
-- **L11-F1 — « Tableau de bord production »** (`workforce/production-dashboard`) : sélecteur de planning ; 4 cartes (Objectifs atteints %, Commandes en retard, Utilisation machines %, Coût estimé) ; tableau Projets (priorité, avancement, retard) ; liste d'alertes (findings triés, clic → objet) ; **checklist de démarrage** (① Projets ② Chaînes ③ Dépendances ④ Commandes ⑤ Matières, chaque pas avec coche, « Aller à » et « ? »).
-- **L11-F2 — Onglets de `ScheduleView`** : conserver *Aperçu · Gantt · Tableaux · Affectations* ; ajouter **Production** (*Chaînes · Commandes · Stocks*), **Machines**, **Dépendances**.
+- **L11-F1 (O) — « Tableau de bord production »** (`workforce/production-dashboard`) : sélecteur de planning ; 4 cartes (Objectifs atteints %, Commandes en retard, Utilisation machines %, Coût estimé) ; tableau Projets (priorité, avancement, retard) ; liste d'alertes (findings triés, clic → objet) ; **checklist de démarrage** (① Projets ② Chaînes ③ Dépendances ④ Commandes ⑤ Matières, chaque pas avec coche, « Aller à » et « ? »).
+- **L11-F2 (O) — Onglets de `ScheduleView`** : conserver *Aperçu · Gantt · Tableaux · Affectations* ; ajouter **Production** (*Chaînes · Commandes · Stocks*), **Machines**, **Dépendances**.
   - *Gantt global* : ligne par chaîne groupée par projet (couleur), blocs = runs ; zones grisées = indisponibilités ; ⛔ = bloqué ; tooltip = quantité, machines, équipe (`ScheduleGanttModel/Chart`, `WorkforceUiPalette`).
   - *Machines* : grille machine × jour/shift colorée (libre / projet / maintenance / panne) + barre d'utilisation.
   - *Dépendances* : graphe en couches (profondeur topologique), nœud = chaîne (couleur projet, ✓/⛔), arête = dépendance (type en libellé, rouge si violée), SVG Vaadin ; clic nœud → runs dans le Gantt ; légende + « ? ».
-- **L11-F3 — Filtres communs** (projet, chaîne, machine, période) mémorisés avec `GanttPreferences`.
+- **L11-F3 (O) — Filtres communs** (projet, chaîne, machine, période) mémorisés avec `GanttPreferences`.
 - *Livrable vérifiable :* les 5 vues lisibles sur S2 sans export.
 
 ---
@@ -494,10 +496,10 @@ Dépend de L3, L4.
 Dépend de L1, L4.
 
 **Backend**
-- **L13-B1** — (APS) `POST /<entité>/import` (projets, chaînes avec besoins et dépendances, commandes, matières, livraisons ; les machines, compétences et shifts sont **référencés par code** et validés chez Workforce) : fichier CSV UTF-8, séparateur `;`, en-têtes documentés ; **mode simulation** (validation sans enregistrement) puis **mode application** ; rapport par ligne (créé / modifié / refusé + motif) ; idempotent par code ou référence.
-- **L13-B2** — Gabarits téléchargeables (une ligne d'exemple par fichier).
+- **L13-B1 (O)** — (APS) `POST /<entité>/import` (projets, chaînes avec besoins et dépendances, commandes, matières, livraisons ; les machines, compétences et shifts sont **référencés par code** et validés chez Workforce) : fichier CSV UTF-8, séparateur `;`, en-têtes documentés ; **mode simulation** (validation sans enregistrement) puis **mode application** ; rapport par ligne (créé / modifié / refusé + motif) ; idempotent par code ou référence.
+- **L13-B2 (O)** — Gabarits téléchargeables (une ligne d'exemple par fichier).
 **Frontend**
-- **L13-F1 — Écran « Import »** (`aps/production-import`) : choix du type → téléchargement du gabarit ⓘ → dépôt du fichier (`WorkforceUploads`) → **aperçu de validation** (tableau coloré, compteurs) → bouton « Appliquer » (inactif tant qu'il reste des erreurs bloquantes).
+- **L13-F1 (O) — Écran « Import »** (`aps/production-import`) : choix du type → téléchargement du gabarit ⓘ → dépôt du fichier (`WorkforceUploads`) → **aperçu de validation** (tableau coloré, compteurs) → bouton « Appliquer » (inactif tant qu'il reste des erreurs bloquantes).
 - *Livrable vérifiable :* S2 importé depuis des CSV ; relance sans doublon.
 
 ---
@@ -506,17 +508,17 @@ Dépend de L1, L4.
 Dépend de L3 ; ajoute la contrainte Plan Core `stock_balance`.
 
 **Backend**
-- **L5-B0 — Plan Core : `stock_balance`.** Params `{ stockId, initial, min?, max?, movements:[{taskScope, quantity, timing: START|END, kind: PRODUCE|CONSUME|REQUIRE_LEVEL}], supplies:[{at, quantity}] }`. À chaque instant d'événement : `initial + Σ supplies + Σ mouvements des tâches sélectionnées survenus` ∈ [min, max] ; `REQUIRE_LEVEL` lit sans consommer. Mêmes fichiers/patron que L0-B1 ; exemple `g17-stock-balance.json` : un consommateur n'est pas sélectionné avant la livraison, niveau toujours dans [min, max].
-- **L5-B1 — Matières, livraisons, flux.** Entités et CRUD (§4) ; validations ; une chaîne seule productrice d'un composant.
-- **L5-B2 — Modèle.** Une contrainte `stock_balance` par matière (livraisons = `supplies` ; OUTPUT net du rendement et de la perte ; INPUT = `CONSUME` ; dépendance `QUANTITY` = `REQUIRE_LEVEL`) ; levée du refus de `QUANTITY` (L3-B3) ; réservations : une matière peut être **réservée** par projet (quota) — si omis, finding d'avertissement « matière partagée sans réservation ».
-- **L5-B3 — Findings.** `RUN_WAITING_MATERIAL` (raison d'absence d'un run), `STOCK_AT_MIN`, courbe de stock par shift en métrique.
+- **L5-B0 (O) — Plan Core : `stock_balance`.** Params `{ stockId, initial, min?, max?, movements:[{taskScope, quantity, timing: START|END, kind: PRODUCE|CONSUME|REQUIRE_LEVEL}], supplies:[{at, quantity}] }`. À chaque instant d'événement : `initial + Σ supplies + Σ mouvements des tâches sélectionnées survenus` ∈ [min, max] ; `REQUIRE_LEVEL` lit sans consommer. Mêmes fichiers/patron que L0-B1 ; exemple `g17-stock-balance.json` : un consommateur n'est pas sélectionné avant la livraison, niveau toujours dans [min, max].
+- **L5-B1 (O) — Matières, livraisons, flux.** Entités et CRUD (§4) ; validations ; une chaîne seule productrice d'un composant.
+- **L5-B2 (O) — Modèle.** Une contrainte `stock_balance` par matière (livraisons = `supplies` ; OUTPUT net du rendement et de la perte ; INPUT = `CONSUME` ; dépendance `QUANTITY` = `REQUIRE_LEVEL`) ; levée du refus de `QUANTITY` (L3-B3) ; réservations : une matière peut être **réservée** par projet (quota) — si omis, finding d'avertissement « matière partagée sans réservation ».
+- **L5-B3 (O) — Findings.** `RUN_WAITING_MATERIAL` (raison d'absence d'un run), `STOCK_AT_MIN`, courbe de stock par shift en métrique.
 - *Livrable vérifiable :* retard de livraison de 24 h → runs consommateurs décalés ; stock dans [min, max].
 
 **Frontend**
-- **L5-F1 — Clients Feign (UI APS)** `MaterialFeignService`, `MaterialDeliveryFeignService`.
-- **L5-F2 — Écran « Matières & stocks »** (`aps/materials`). Carte : nom + type ; « Stock : 1 200 · min 200 · max 5 000 » avec mini-jauge ; prochaine livraison. Dialogue `WIDTH_L` : *Général* (Site*, Code, Nom*, Type* ⓘ, Unité*, Stock initial* ⓘ, Min ⓘ, Max ⓘ « capacité de stockage », Perte % ⓘ, Actif) · *Livraisons* (tableau Date · Shift · Quantité · Statut, ajout/suppression par icônes à tooltip) · *Utilisation* (lecture seule).
-- **L5-F3 — Dialogue de chaîne** : onglet **Matières** ajouté (Matière · Consomme/Produit · Quantité par run ⓘ).
-- **L5-F4 — Planning : sous-vue « Stocks »** : courbe par matière (SVG) avec bandes min/max et marqueurs de livraison.
+- **L5-F1 (O) — Clients Feign (UI APS)** `MaterialFeignService`, `MaterialDeliveryFeignService`.
+- **L5-F2 (O) — Écran « Matières & stocks »** (`aps/materials`). Carte : nom + type ; « Stock : 1 200 · min 200 · max 5 000 » avec mini-jauge ; prochaine livraison. Dialogue `WIDTH_L` : *Général* (Site*, Code, Nom*, Type* ⓘ, Unité*, Stock initial* ⓘ, Min ⓘ, Max ⓘ « capacité de stockage », Perte % ⓘ, Actif) · *Livraisons* (tableau Date · Shift · Quantité · Statut, ajout/suppression par icônes à tooltip) · *Utilisation* (lecture seule).
+- **L5-F3 (O) — Dialogue de chaîne** : onglet **Matières** ajouté (Matière · Consomme/Produit · Quantité par run ⓘ).
+- **L5-F4 (O) — Planning : sous-vue « Stocks »** : courbe par matière (SVG) avec bandes min/max et marqueurs de livraison.
 - *Livrable vérifiable :* saisie acier et composants électroniques, retard fournisseur simulé, courbe lue.
 
 ---
@@ -525,18 +527,18 @@ Dépend de L3 ; ajoute la contrainte Plan Core `stock_balance`.
 Dépend de L3 (la partie minimale « indisponibilités » est livrée avec L10).
 
 **Backend**
-- **L6-B0 — Spike changements de série.** Valider sur un mini-exemple CP-SAT : runs à fenêtre de shift avec `duration = shift − setup max`, début libre dans la fenêtre, `setupClass` + `SetupMatrix` sur la machine unaire. **Si infaisable ou trop coûteux → repli** : pas de modèle de série dans le solveur ; la perte `setupMinutes ÷ durée du shift` est appliquée **après** résolution à la quantité planifiée quand la classe change d'un run au suivant sur la même machine, et signalée par un finding. Décision consignée avant L6-B2.
-- **L6-B1 — Indisponibilités.** `MachineUnavailability` + CRUD ; transmises dans `Resource.unavailable` ; règle §3.3 (fenêtre qui touche le shift ⇒ machine inutilisable ce shift).
-- **L6-B2 — Changements de série.** `SetupMatrixEntry` + CRUD ; application selon la décision de L6-B0.
-- **L6-B3 — Préférence de machine principale** (coût léger sur les alternatives) et ressources auxiliaires (capacité > 1).
-- **L6-B4 — Findings.** `MACHINE_BOTTLENECK` (> 90 % d'utilisation), `RUN_REASSIGNED_AFTER_UNAVAILABILITY` (info).
+- **L6-B0 (O) — Spike changements de série.** Valider sur un mini-exemple CP-SAT : runs à fenêtre de shift avec `duration = shift − setup max`, début libre dans la fenêtre, `setupClass` + `SetupMatrix` sur la machine unaire. **Si infaisable ou trop coûteux → repli** : pas de modèle de série dans le solveur ; la perte `setupMinutes ÷ durée du shift` est appliquée **après** résolution à la quantité planifiée quand la classe change d'un run au suivant sur la même machine, et signalée par un finding. Décision consignée avant L6-B2.
+- **L6-B1 (O) — Indisponibilités.** `MachineUnavailability` + CRUD ; transmises dans `Resource.unavailable` ; règle §3.3 (fenêtre qui touche le shift ⇒ machine inutilisable ce shift).
+- **L6-B2 (O) — Changements de série.** `SetupMatrixEntry` + CRUD ; application selon la décision de L6-B0.
+- **L6-B3 (O) — Préférence de machine principale** (coût léger sur les alternatives) et ressources auxiliaires (capacité > 1).
+- **L6-B4 (O) — Findings.** `MACHINE_BOTTLENECK` (> 90 % d'utilisation), `RUN_REASSIGNED_AFTER_UNAVAILABILITY` (info).
 - *Livrable vérifiable :* panne de 12 h → production réaffectée à la machine compatible ; laboratoire (capacité 2) jamais surchargé.
 
 **Frontend**
-- **L6-F1 — Clients Feign** `MachineUnavailabilityFeignService` (UI Workforce), `SetupMatrixEntryFeignService` (UI APS).
-- **L6-F2 — Machine** : `MachineFormDialog` en `WIDTH_L` à onglets *Général* (existant + Capacité, livrée en L2W-F2) · *Indisponibilités* (Du · Au · Type · Commentaire ; action rapide « Déclarer une panne » = maintenant → +12 h modifiable). Carte : étiquette « Capacité N » si > 1.
-- **L6-F3 — « Maintenance & pannes »** (`workforce/machine-unavailability`) : liste/calendrier par machine ; filtres machine, type, période ; maintenance bleue, panne rouge.
-- **L6-F4 — « Changements de série »** (`aps/setup-matrix`) : grille **De × Vers** en minutes, classes issues des chaînes, case vide = 0 ; « ? » d'en-tête.
+- **L6-F1 (O) — Clients Feign** `MachineUnavailabilityFeignService` (UI Workforce), `SetupMatrixEntryFeignService` (UI APS).
+- **L6-F2 (O) — Machine** : `MachineFormDialog` en `WIDTH_L` à onglets *Général* (existant + Capacité, livrée en L2W-F2) · *Indisponibilités* (Du · Au · Type · Commentaire ; action rapide « Déclarer une panne » = maintenant → +12 h modifiable). Carte : étiquette « Capacité N » si > 1.
+- **L6-F3 (O) — « Maintenance & pannes »** (`workforce/machine-unavailability`) : liste/calendrier par machine ; filtres machine, type, période ; maintenance bleue, panne rouge.
+- **L6-F4 (O) — « Changements de série »** (`aps/setup-matrix`) : grille **De × Vers** en minutes, classes issues des chaînes, case vide = 0 ; « ? » d'en-tête.
 - *Livrable vérifiable :* panne déclarée depuis l'écran machine et visible au calcul suivant.
 
 ---
@@ -545,30 +547,30 @@ Dépend de L3 (la partie minimale « indisponibilités » est livrée avec L10).
 Dépend de L3.
 
 **Backend**
-- **L7-B1 — Responsable obligatoire.** Pour une chaîne avec `supervisorSkill` : une tâche opérateur supplémentaire par run (sélecteur compétence + niveau, même `same_presence`) ; recontrôle par `ProductionVerifier`.
-- **L7-B2 — Transferts.** Affectation sur une chaîne d'un projet ≠ `Team.homeProject` → finding INFO `EMPLOYEE_TRANSFERRED` (employé, de → vers, shift). Les compétences minimales du projet d'origine sont garanties par construction : ses runs sélectionnés doivent être entièrement staffés.
-- **L7-B3 — Remplacements.** Aucun nouveau modèle ; finding INFO `EMPLOYEE_REPLACED` quand un remplaçant qualifié prend un poste laissé par un absent.
-- **L7-B4 — Machines interdites par employé.** Liste sur la fiche employé → `forbidden_pair` existant.
+- **L7-B1 (O) — Responsable obligatoire.** Pour une chaîne avec `supervisorSkill` : une tâche opérateur supplémentaire par run (sélecteur compétence + niveau, même `same_presence`) ; recontrôle par `ProductionVerifier`.
+- **L7-B2 (O) — Transferts.** Affectation sur une chaîne d'un projet ≠ `Team.homeProject` → finding INFO `EMPLOYEE_TRANSFERRED` (employé, de → vers, shift). Les compétences minimales du projet d'origine sont garanties par construction : ses runs sélectionnés doivent être entièrement staffés.
+- **L7-B3 (O) — Remplacements.** Aucun nouveau modèle ; finding INFO `EMPLOYEE_REPLACED` quand un remplaçant qualifié prend un poste laissé par un absent.
+- **L7-B4 (O) — Machines interdites par employé.** Liste sur la fiche employé → `forbidden_pair` existant.
 - *Livrable vérifiable :* « 2 opérateurs de P1 transférés vers P4 pour une commande urgente » visible, P1 reste couvert.
 
 **Frontend**
-- **L7-F1** — Fiche équipe : « Projet d'origine » ⓘ. **L7-F2** — Fiche employé : « Machines interdites » ⓘ. **L7-F3** — Planning : pastille « Transféré » (tooltip de → vers) ; findings INFO filtrables.
+- **L7-F1 (X)** — Fiche équipe : « Projet d'origine » ⓘ. **L7-F2 (O)** — Fiche employé : « Machines interdites » ⓘ. **L7-F3 (O)** — Planning : pastille « Transféré » (tooltip de → vers) ; findings INFO filtrables.
 
 ---
 
 ### L8 — Qualité et coûts avancés (P3, palier 3)
-**Backend** — **L8-B1** : contrôle qualité = chaîne de type contrôle dont la dépendance `CONDITIONAL` aval s'ouvre quand le contrôle a tourné ; reprise via `QUALITY_DEFECT` (L10). **L8-B2** : coûts détaillés (coût horaire employé/machine, coût de série, prix matière optionnel).
-**Frontend** — **L8-F1** : champs « Coût » (avec « ? ») sur machine et matière ; carte « Coût par projet ». **L8-F2** : bascule de la condition depuis le graphe (clic sur l'arête, confirmation).
+**Backend** — **L8-B1 (O)** : contrôle qualité = chaîne de type contrôle dont la dépendance `CONDITIONAL` aval s'ouvre quand le contrôle a tourné ; reprise via `QUALITY_DEFECT` (L10). **L8-B2 (O)** : coûts détaillés (coût horaire employé/machine, coût de série, prix matière optionnel).
+**Frontend** — **L8-F1 (O)** : champs « Coût » (avec « ? ») sur machine et matière ; carte « Coût par projet ». **L8-F2 (O)** : bascule de la condition depuis le graphe (clic sur l'arête, confirmation).
 
 ---
 
 ### L12 — Fenêtres glissantes (conditionnel, selon L0-B4)
 **Déclencheur :** le banc S2 dépasse le seuil. Si déclenché avant le palier 2, il devient prérequis de L4.
 **Backend**
-- **L12-B1 — Découpage.** Fenêtres de 7 jours, recouvrement de 2 jours, résolues dans l'ordre ; chaque fenêtre est une soumission Plan Core distincte.
-- **L12-B2 — Continuité.** Les runs et affectations des jours de recouvrement validés par la fenêtre précédente sont envoyés comme verrous ; **le stock final** d'une fenêtre est le **stock initial** de la suivante ; les cibles périodiques à cheval sur deux fenêtres sont réduites des quantités déjà planifiées.
-- **L12-B3 — Agrégation.** Les résultats sont fusionnés en un seul planning ; la vérification indépendante tourne sur l'ensemble.
-**Frontend** — **L12-F1** : avancement « Fenêtre 2/4 » sur la progression de génération existante ; option « Calcul par fenêtres » ⓘ dans `ScheduleOptionsDialog` (activée automatiquement au-delà de 28 jours).
+- **L12-B1 (O) — Découpage.** Fenêtres de 7 jours, recouvrement de 2 jours, résolues dans l'ordre ; chaque fenêtre est une soumission Plan Core distincte.
+- **L12-B2 (O) — Continuité.** Les runs et affectations des jours de recouvrement validés par la fenêtre précédente sont envoyés comme verrous ; **le stock final** d'une fenêtre est le **stock initial** de la suivante ; les cibles périodiques à cheval sur deux fenêtres sont réduites des quantités déjà planifiées.
+- **L12-B3 (O) — Agrégation.** Les résultats sont fusionnés en un seul planning ; la vérification indépendante tourne sur l'ensemble.
+**Frontend** — **L12-F1 (O)** : avancement « Fenêtre 2/4 » sur la progression de génération existante ; option « Calcul par fenêtres » ⓘ dans `ScheduleOptionsDialog` (activée automatiquement au-delà de 28 jours).
 - *Livrable vérifiable :* S2 sur 8 semaines généré par fenêtres, sans conflit aux jonctions.
 
 ---
