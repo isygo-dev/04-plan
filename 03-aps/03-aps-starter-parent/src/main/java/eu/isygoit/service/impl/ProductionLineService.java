@@ -7,6 +7,7 @@ import eu.isygoit.constants.TenantConstants;
 import eu.isygoit.exception.BadRequestException;
 import eu.isygoit.exception.ObjectNotFoundException;
 import eu.isygoit.enums.LineDependencyType;
+import eu.isygoit.enums.ProductionOrderStatus;
 import eu.isygoit.model.AppNextCode;
 import eu.isygoit.model.LineDependency;
 import eu.isygoit.model.LineMachineNeed;
@@ -19,6 +20,7 @@ import eu.isygoit.remote.workforce.WorkforceMachineRef;
 import eu.isygoit.remote.workforce.WorkforceShiftTemplateRef;
 import eu.isygoit.remote.workforce.WorkforceSkillRef;
 import eu.isygoit.repository.ProductionLineRepository;
+import eu.isygoit.repository.ProductionOrderRepository;
 import eu.isygoit.repository.ProjectRepository;
 import eu.isygoit.service.IProductionLineService;
 import lombok.extern.slf4j.Slf4j;
@@ -26,6 +28,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.util.ArrayList;
+import java.util.EnumSet;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
@@ -52,10 +55,13 @@ public class ProductionLineService extends CodeAssignableTenantService<Long, Pro
 
     private final ProjectRepository projects;
     private final WorkforceReferenceService workforce;
+    private final ProductionOrderRepository orders;
 
-    public ProductionLineService(ProjectRepository projects, WorkforceReferenceService workforce) {
+    public ProductionLineService(ProjectRepository projects, WorkforceReferenceService workforce,
+                                 ProductionOrderRepository orders) {
         this.projects = projects;
         this.workforce = workforce;
+        this.orders = orders;
     }
 
     @Override
@@ -93,6 +99,7 @@ public class ProductionLineService extends CodeAssignableTenantService<Long, Pro
         applyDependencies(tenant, line);
         if (Boolean.FALSE.equals(line.getActive()) && line.getId() != null) {
             ensureNoActiveDependents(tenant, line);
+            ensureNoOpenOrders(tenant, line);
         }
     }
 
@@ -346,6 +353,16 @@ public class ProductionLineService extends CodeAssignableTenantService<Long, Pro
         }
     }
 
+    private void ensureNoOpenOrders(String tenant, ProductionLine line) {
+        List<String> references = orders.findByTenantIgnoreCaseAndLineIdAndStatusIn(tenant, line.getId(),
+                        EnumSet.of(ProductionOrderStatus.PLANNED, ProductionOrderStatus.IN_PROGRESS)).stream()
+                .map(order -> order.getReference()).sorted().collect(Collectors.toList());
+        if (!references.isEmpty()) {
+            throw new BadRequestException("The line '" + line.getName()
+                    + "' cannot be deactivated: it has open orders (" + String.join(", ", references) + ").");
+        }
+    }
+
     /**
      * Keeps the captured labels of the downstream lines in step with a renamed upstream line.
      */
@@ -397,6 +414,7 @@ public class ProductionLineService extends CodeAssignableTenantService<Long, Pro
                 .orElseThrow(() -> new ObjectNotFoundException("Production line not found with id: " + id));
         if (Boolean.TRUE.equals(line.getActive())) {
             ensureNoActiveDependents(tenant, line);
+            ensureNoOpenOrders(tenant, line);
             line.setActive(false);
             super.update(tenant, line);
             log.info("Deactivated production line {} for tenant {}", id, tenant);

@@ -1,0 +1,127 @@
+package eu.isygoit.ui.plan.aps.views.orders;
+
+import com.vaadin.flow.component.Component;
+import com.vaadin.flow.component.grid.Grid;
+import com.vaadin.flow.component.icon.VaadinIcon;
+import com.vaadin.flow.router.Route;
+import com.vaadin.flow.spring.annotation.RouteScope;
+import com.vaadin.flow.spring.annotation.SpringComponent;
+import eu.isygoit.dto.common.PaginatedResponseDto;
+import eu.isygoit.dto.data.ProductionOrderDto;
+import eu.isygoit.i18n.I18n;
+import eu.isygoit.plan.feign.aps.ProductionLineFeignService;
+import eu.isygoit.plan.feign.aps.ProductionOrderFeignService;
+import eu.isygoit.plan.feign.aps.ProjectFeignService;
+import eu.isygoit.ui.common.view.AbstractPaginatedView;
+import eu.isygoit.ui.plan.aps.layout.ApsMainLayout;
+import eu.isygoit.ui.plan.aps.views.common.ApsCriteriaSupport;
+import eu.isygoit.ui.plan.aps.views.common.ApsGridColumns;
+import jakarta.annotation.security.PermitAll;
+import org.springframework.beans.factory.annotation.Autowired;
+
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+
+/**
+ * Customer orders: quantity, due date and priority; the scheduler protects the most critical ones first.
+ */
+@SpringComponent
+@RouteScope
+@Route(value = "aps/production-orders", layout = ApsMainLayout.class)
+@PermitAll
+public class ProductionOrderView extends AbstractPaginatedView<ProductionOrderDto> {
+
+    private final ProductionOrderFeignService service;
+    private final ProjectFeignService projects;
+    private final ProductionLineFeignService lines;
+
+    @Autowired
+    public ProductionOrderView(ProductionOrderFeignService service, ProjectFeignService projects,
+                               ProductionLineFeignService lines) {
+        this.service = service;
+        this.projects = projects;
+        this.lines = lines;
+        initPaginatedView();
+    }
+
+    @Override
+    protected PaginatedResponseDto<ProductionOrderDto> fetchPage(int page, int size) {
+        var response = service.findAll(page, size);
+        return response == null ? null : response.getBody();
+    }
+
+    @Override
+    protected PaginatedResponseDto<? extends ProductionOrderDto> fetchFilteredPage(String criteria, int page,
+                                                                                   int size) {
+        var response = service.findAllFilteredByCriteria(criteria, page, size);
+        return response == null ? null : response.getBody();
+    }
+
+    @Override
+    protected Map<String, String> fetchCriteriaMetadata() {
+        return ApsCriteriaSupport.fetchMetadata(service::getAnnotatedCriteria);
+    }
+
+    @Override
+    protected Component renderItem(ProductionOrderDto order) {
+        return new ProductionOrderCard(this, order);
+    }
+
+    @Override
+    protected boolean configureGrid(Grid<ProductionOrderDto> grid) {
+        grid.addColumn(value -> value.getCode() == null ? "" : value.getCode())
+                .setHeader(I18n.t("aps.order.field.code")).setAutoWidth(true);
+        grid.addColumn(ProductionOrderDto::getReference).setHeader(I18n.t("aps.order.field.reference"))
+                .setAutoWidth(true);
+        grid.addColumn(value -> value.getProject() == null ? "" : value.getProject().getName())
+                .setHeader(I18n.t("aps.order.field.project")).setAutoWidth(true);
+        grid.addColumn(value -> value.getLine() == null ? "" : value.getLine().getName())
+                .setHeader(I18n.t("aps.order.field.line")).setAutoWidth(true);
+        grid.addColumn(ProductionOrderDto::getQuantity).setHeader(I18n.t("aps.order.field.quantity"))
+                .setAutoWidth(true);
+        grid.addColumn(value -> ApsGridColumns.date(value.getDueDate()))
+                .setHeader(I18n.t("aps.order.field.dueDate")).setAutoWidth(true);
+        ApsGridColumns.tagColumn(grid, I18n.t("aps.order.field.priority"), ProductionOrderDto::getPriority,
+                "aps.priority");
+        ApsGridColumns.tagColumn(grid, I18n.t("aps.order.field.status"), ProductionOrderDto::getStatus,
+                "aps.order.status");
+        ApsGridColumns.actionsColumn(grid, List.of(ApsGridColumns.RowAction.of(
+                VaadinIcon.EDIT, I18n.t("aps.order.action.edit"), this::openUpdateDialog)));
+        return true;
+    }
+
+    @Override
+    protected boolean matchesSearch(ProductionOrderDto value, String search) {
+        if (search == null || search.isBlank()) {
+            return true;
+        }
+        String query = search.toLowerCase(Locale.ROOT);
+        return contains(value.getCode(), query) || contains(value.getReference(), query)
+                || value.getProject() != null && contains(value.getProject().getName(), query)
+                || value.getLine() != null && contains(value.getLine().getName(), query);
+    }
+
+    private boolean contains(String value, String query) {
+        return value != null && value.toLowerCase(Locale.ROOT).contains(query);
+    }
+
+    @Override
+    protected void openCreateDialog() {
+        new ProductionOrderFormDialog(this, service, projects, lines, null, this::refresh).open();
+    }
+
+    public void openUpdateDialog(ProductionOrderDto value) {
+        new ProductionOrderFormDialog(this, service, projects, lines, value, this::refresh).open();
+    }
+
+    @Override protected String getTitleKey() { return "aps.order.view.title"; }
+    @Override protected String getSubtitleKey() { return "aps.order.view.subtitle"; }
+    @Override protected String getCreateButtonKey() { return "aps.order.view.create"; }
+    @Override protected String getSearchPlaceholderKey() { return "aps.order.view.search"; }
+    @Override protected String getEmptyTitleKey() { return "aps.order.view.empty.title"; }
+    @Override protected String getEmptyDescriptionKey() { return "aps.order.view.empty.description"; }
+    @Override protected VaadinIcon getEmptyIcon() { return VaadinIcon.CLIPBOARD_TEXT; }
+    @Override protected String getLoadErrorKey() { return "aps.order.view.load.error"; }
+    @Override public String getPageTitle() { return I18n.t("aps.order.view.title"); }
+}

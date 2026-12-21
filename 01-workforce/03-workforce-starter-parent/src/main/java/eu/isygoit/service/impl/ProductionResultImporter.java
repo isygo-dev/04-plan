@@ -1,0 +1,232 @@
+package eu.isygoit.service.impl;
+
+import eu.isygoit.dto.request.PrecedenceRef;
+import eu.isygoit.dto.request.Task;
+import eu.isygoit.dto.response.Assignment;
+import eu.isygoit.dto.response.ResourceAssignment;
+import eu.isygoit.model.Employee;
+import eu.isygoit.model.Machine;
+import eu.isygoit.model.Schedule;
+import eu.isygoit.model.ScheduleLineRun;
+import eu.isygoit.model.ShiftTemplate;
+import eu.isygoit.model.Team;
+
+import java.time.Instant;
+import java.time.LocalDate;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Set;
+import java.util.TreeMap;
+import java.util.stream.Collectors;
+
+/**
+ * Turns the production tasks of a Plan Core result (runs and operators) into Workforce data and re-checks, from the
+ * stored request alone, what the solver promised: every selected run is fully staffed, its predecessors are selected,
+ * and no machine runs more simultaneous runs than its capacity. Pure: it persists nothing and throws
+ * {@link IllegalArgumentException} with a short reason when the result cannot be trusted.
+ */
+final class ProductionResultImporter {
+
+    /** One operator of a run, resolved to Workforce objects (not yet checked against contracts and teams). */
+    record OperatorDraft(String taskId, Employee employee, Team team, Machine machine, ShiftTemplate shift,
+                         LocalDate workDate, Instant start, Instant end) {
+    }
+
+    record Imported(List<ScheduleLineRun> runs, List<OperatorDraft> operators) {
+    }
+
+    private ProductionResultImporter() {
+    }
+
+    static Imported importAll(String tenant, Schedule schedule, Long jobId, List<Assignment> production,
+                              Map<String, Task> submittedTasks, Map<String, Employee> employeesByResource,
+                              Map<String, Machine> machinesByResource, List<Team> teams,
+                              Map<Long, ShiftTemplate> shifts, Set<String> lockedTaskIds) {
+        Map<String, Assignment> selected = new HashMap<>();
+        production.forEach(assignment -> selected.put(assignment.taskId(), assignment));
+        Map<String, Map<Integer, List<Machine>>> machinesByRun = new HashMap<>();
+        List<ScheduleLineRun> runs = new ArrayList<>();
+        for (Assignment assignment : production) {
+            if (!ProductionTaskIds.isRun(assignment.taskId())) {
+                continue;
+            }
+            Task task = requireTask(submittedTasks, assignment);
+            Map<String, List<String>> byRole = resourcesByRole(assignment);
+            Map<Integer, List<Machine>> perNeed = new TreeMap<>();
+            for (var requirement : task.effectiveRequirements()) {
+                List<String> chosen = byRole.getOrDefault(requirement.role(), List.of());
+                if (chosen.size() != requirement.count() || new HashSet<>(chosen).size() != chosen.size()
+                        || !requirement.selector().resourceIds().containsAll(chosen)) {
+                    throw new IllegalArgumentException("A production run does not use the machines it asked for.");
+                }
+                int need = Integer.parseInt(requirement.role().substring(requirement.role().lastIndexOf('-') + 1));
+                List<Machine> machines = new ArrayList<>();
+                for (String resourceId : chosen) {
+                    Machine machine = machinesByResource.get(resourceId);
+                    if (machine == null) {
+                        throw new IllegalArgumentException("A production run uses an unknown machine.");
+                    }
+                    machines.add(machine);
+                }
+                machines.sort(Comparator.comparing(Machine::getId));
+                perNeed.put(need, machines);
+            }
+            machinesByRun.put(assignment.taskId(), perNeed);
+            for (PrecedenceRef predecessor : task.predecessors()) {
+                if (predecessor.presence() == PrecedenceRef.Presence.IMPLIES
+                        && !selected.containsKey(predecessor.taskId())) {
+                    throw new IllegalArgumentException("A production run runs without the run it depends on.");
+                }
+            }
+            Map<String, Object> attributes = task.attributes();
+            ShiftTemplate shift = shifts.get(longOf(attributes.get("shiftTemplateId")));
+            if (shift == null) {
+                throw new IllegalArgumentException("A production run references an unknown shift.");
+            }
+            runs.add(ScheduleLineRun.builder().tenant(tenant).schedule(schedule)
+                    .lineId(longOf(attributes.get("lineId")))
+                    .lineCode(text(attributes.get("lineCode"))).lineName(text(attributes.get("lineName")))
+                    .projectId(zeroToNull(longOf(attributes.get("projectId"))))
+                    .workDate(LocalDate.parse(String.valueOf(attributes.get("workDate")))).shiftTemplate(shift)
+                    .guaranteedQuantity(longOf(attributes.get("guaranteedQuantity"))).sourceJobId(jobId)
+                    .sourceTaskId(assignment.taskId()).build());
+        }
+        checkFullyStaffed(submittedTasks, selected);
+        checkMachineCapacity(production, machinesByRun, submittedTasks);
+
+        List<OperatorDraft> operators = new ArrayList<>();
+        for (Assignment assignment : production) {
+            if (!ProductionTaskIds.isOperator(assignment.taskId())) {
+                continue;
+            }
+            Task task = requireTask(submittedTasks, assignment);
+            Map<String, Object> attributes = task.attributes();
+            String runId = String.valueOf(attributes.get("runId"));
+            if (!selected.containsKey(runId)) {
+                throw new IllegalArgumentException("A production operator is assigned to a run that does not run.");
+            }
+            Map<String, List<String>> byRole = resourcesByRole(assignment);
+            for (var requirement : task.effectiveRequirements()) {
+                List<String> chosen = byRole.getOrDefault(requirement.role(), List.of());
+                if (chosen.size() != 1 || !requirement.selector().resourceIds().contains(chosen.get(0))) {
+                    throw new IllegalArgumentException("A production operator does not match the stored request.");
+                }
+            }
+            Employee employee = employeesByResource.get(byRole.get("employee").get(0));
+            LocalDate workDate = LocalDate.parse(String.valueOf(attributes.get("workDate")));
+            String teamResourceId = byRole.get("team").get(0);
+            Team team = teams.stream().filter(value -> value.getId() != null && Objects.equals(
+                    PlanningRequestBuilder.teamResourceId(schedule.getId(), value.getId(), workDate),
+                    teamResourceId)).findFirst().orElse(null);
+            int need = (int) (long) longOf(attributes.get("needIndex"));
+            int perMachine = Math.max(1, (int) (long) longOf(attributes.get("operatorsPerMachine")));
+            int ordinal = (int) (long) longOf(attributes.get("ordinal"));
+            List<Machine> machines = machinesByRun.getOrDefault(runId, Map.of()).getOrDefault(need, List.of());
+            int machineIndex = ordinal / perMachine;
+            ShiftTemplate shift = shifts.get(longOf(attributes.get("shiftTemplateId")));
+            if (employee == null || team == null || shift == null || machineIndex >= machines.size()) {
+                throw new IllegalArgumentException("A production operator references an unknown employee, team,"
+                        + " shift or machine.");
+            }
+            operators.add(new OperatorDraft(assignment.taskId(), employee, team, machines.get(machineIndex), shift,
+                    workDate, assignment.start(), assignment.end()));
+        }
+        return new Imported(runs, operators);
+    }
+
+    /** Every operator task of a selected run is selected, and no operator is selected without its run. */
+    private static void checkFullyStaffed(Map<String, Task> submittedTasks, Map<String, Assignment> selected) {
+        Map<String, Integer> expected = new HashMap<>();
+        for (Task task : submittedTasks.values()) {
+            if (ProductionTaskIds.isOperator(task.id())) {
+                expected.merge(String.valueOf(task.attributes().get("runId")), 1, Integer::sum);
+            }
+        }
+        Map<String, Integer> actual = new HashMap<>();
+        for (String taskId : selected.keySet()) {
+            if (ProductionTaskIds.isOperator(taskId)) {
+                Task task = submittedTasks.get(taskId);
+                actual.merge(String.valueOf(task.attributes().get("runId")), 1, Integer::sum);
+            }
+        }
+        for (String taskId : selected.keySet()) {
+            if (ProductionTaskIds.isRun(taskId) && !Objects.equals(expected.getOrDefault(taskId, 0),
+                    actual.getOrDefault(taskId, 0))) {
+                throw new IllegalArgumentException("A production run is not fully staffed.");
+            }
+        }
+    }
+
+    private static void checkMachineCapacity(List<Assignment> production,
+                                             Map<String, Map<Integer, List<Machine>>> machinesByRun,
+                                             Map<String, Task> submittedTasks) {
+        Map<Long, List<Assignment>> byMachine = new HashMap<>();
+        for (Assignment assignment : production) {
+            if (!ProductionTaskIds.isRun(assignment.taskId())) {
+                continue;
+            }
+            machinesByRun.get(assignment.taskId()).values().stream().flatMap(List::stream)
+                    .map(Machine::getId).collect(Collectors.toSet())
+                    .forEach(id -> byMachine.computeIfAbsent(id, key -> new ArrayList<>()).add(assignment));
+        }
+        for (Map.Entry<Long, List<Assignment>> entry : byMachine.entrySet()) {
+            Machine machine = machinesByRun.values().stream().flatMap(value -> value.values().stream())
+                    .flatMap(List::stream).filter(value -> Objects.equals(value.getId(), entry.getKey()))
+                    .findFirst().orElseThrow();
+            int capacity = machine.getCapacity() == null ? 1 : Math.max(1, machine.getCapacity());
+            for (Assignment left : entry.getValue()) {
+                long overlapping = entry.getValue().stream().filter(right ->
+                        right.start().isBefore(left.end()) && right.end().isAfter(left.start())).count();
+                if (overlapping > capacity) {
+                    throw new IllegalArgumentException("A machine runs more simultaneous runs than its capacity.");
+                }
+            }
+        }
+    }
+
+    private static Task requireTask(Map<String, Task> submittedTasks, Assignment assignment) {
+        Task task = submittedTasks.get(assignment.taskId());
+        if (task == null || assignment.resources() == null) {
+            throw new IllegalArgumentException("Plan Core result does not match the stored production request.");
+        }
+        return task;
+    }
+
+    private static Map<String, List<String>> resourcesByRole(Assignment assignment) {
+        Map<String, List<String>> result = new HashMap<>();
+        for (ResourceAssignment resource : assignment.resources()) {
+            if (resource.role() == null) {
+                throw new IllegalArgumentException("Plan Core result has a resource without a role.");
+            }
+            result.computeIfAbsent(resource.role(), key -> new ArrayList<>()).add(resource.resourceId());
+        }
+        return result;
+    }
+
+    private static Long longOf(Object value) {
+        if (value instanceof Number number) {
+            return number.longValue();
+        }
+        if (value != null) {
+            try {
+                return Long.valueOf(String.valueOf(value));
+            } catch (NumberFormatException ignored) {
+                // falls through
+            }
+        }
+        throw new IllegalArgumentException("A production task lacks a required attribute.");
+    }
+
+    private static Long zeroToNull(Long value) {
+        return value == null || value == 0L ? null : value;
+    }
+
+    private static String text(Object value) {
+        return value == null ? null : String.valueOf(value);
+    }
+}

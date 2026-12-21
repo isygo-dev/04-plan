@@ -11,13 +11,18 @@ import eu.isygoit.i18n.I18n;
 import eu.isygoit.ui.common.component.DashboardShortcutsBar;
 import eu.isygoit.ui.common.component.PageHeader;
 import eu.isygoit.ui.common.view.ManagementVerticalView;
+import eu.isygoit.plan.feign.aps.ProductionLineFeignService;
+import eu.isygoit.plan.feign.aps.ProductionOrderFeignService;
+import eu.isygoit.plan.feign.aps.ProjectFeignService;
 import eu.isygoit.ui.plan.aps.layout.ApsMainLayout;
+import eu.isygoit.ui.plan.aps.views.start.StartChecklist;
+import org.springframework.beans.factory.annotation.Autowired;
 
 import java.util.List;
 
 /**
- * Start page of the module: a header and shortcuts to the production data screens, in the order in which they are
- * filled in. The getting-started checklist is added by the step of the production plan that builds the screens.
+ * Start page of the module: a header, the getting-started checklist of the production data (projects, lines,
+ * dependencies, orders, materials) and shortcuts to the screens, in the order in which they are filled in.
  */
 @RouteAlias(value = "aps/home", layout = ApsMainLayout.class)
 @RouteAlias(value = "aps/dashboard", layout = ApsMainLayout.class)
@@ -26,13 +31,16 @@ import java.util.List;
 @Route(value = "aps", layout = ApsMainLayout.class)
 public class ApsMainView extends ManagementVerticalView implements HasDynamicTitle {
 
-    public ApsMainView() {
+    @Autowired
+    public ApsMainView(ProjectFeignService projects, ProductionLineFeignService lines,
+                       ProductionOrderFeignService orders) {
         setSizeFull();
         setPadding(true);
         setSpacing(true);
         addClassName("management-view");
 
         add(new PageHeader("plan.aps.start.title", "plan.aps.start.subtitle"));
+        add(new StartChecklist(projects, lines, orders));
         add(buildShortcutsBar());
     }
 

@@ -76,6 +76,15 @@ public class Schedule extends AuditableEntity<Long> implements ITenantAssignable
     @Builder.Default
     private Boolean allowUncoveredNeeds = false;
 
+    /**
+     * When true, the production lines of the site (APS service) are planned together with the staff; when false the
+     * schedule is built exactly as before.
+     */
+    @Column(name = "include_production", nullable = false)
+    @ColumnDefault("false")
+    @Builder.Default
+    private Boolean includeProduction = false;
+
     /** How shift breaks count in the solver hour limits and fairness (levels 1 and 2). */
     @Enumerated(EnumType.STRING)
     @Column(name = "break_load_mode", nullable = false, length = 30)
@@ -136,6 +145,24 @@ public class Schedule extends AuditableEntity<Long> implements ITenantAssignable
 
     @Column(name = "reoptimization_employee_id")
     private Long reoptimizationEmployeeId;
+
+    /**
+     * Workforce machines that belong to an active production line when production is included: they are planned by
+     * the production runs and no longer by the classic machine needs. Set when the generation is submitted.
+     */
+    @ElementCollection
+    @CollectionTable(name = "T_WORKFORCE_SCHEDULE_PRODUCTION_MACHINE",
+            joinColumns = @JoinColumn(name = SchemaColumnConstantName.C_SCHEDULE_ID))
+    @Column(name = "machine_id", nullable = false)
+    @Builder.Default
+    private Set<Long> productionMachineIds = new LinkedHashSet<>();
+
+    /** Version and read instant of the APS production snapshot the schedule was generated from. */
+    @Column(name = "production_data_version", length = 100)
+    private String productionDataVersion;
+
+    @Column(name = "production_generated_at")
+    private java.time.Instant productionGeneratedAt;
 
     @ElementCollection
     @CollectionTable(name = SchemaTableConstantName.T_SCHEDULE_IMPORTED_JOB,

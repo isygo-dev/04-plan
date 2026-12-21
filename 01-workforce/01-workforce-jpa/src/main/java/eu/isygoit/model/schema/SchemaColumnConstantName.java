@@ -394,6 +394,7 @@ public interface SchemaColumnConstantName extends ComSchemaColumnConstantName {
     String C_FLOOR = "FLOOR";
     String C_BUILDING = "BUILDING";
     String C_CAPACITY = "CAPACITY";
+    String C_HOME_PROJECT_ID = "HOME_PROJECT_ID";
     String C_NOTES = "NOTES";
     String C_REPORT = "REPORT ";
 

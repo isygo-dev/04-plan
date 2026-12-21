@@ -102,6 +102,13 @@ public class Team extends AuditableEntity<Long> implements ITenantAssignable, IC
     @OrderColumn(name = SchemaColumnConstantName.C_ORDER_INDEX)
     private List<TeamMembership> members = new ArrayList<>();
 
+    /**
+     * Identifier of the production project (APS service) the team normally works for; used to spot staff lent to
+     * another project. No foreign key: the project lives in another service.
+     */
+    @Column(name = SchemaColumnConstantName.C_HOME_PROJECT_ID)
+    private Long homeProjectId;
+
     @Builder.Default
     @ColumnDefault("true")
     @Column(name = SchemaColumnConstantName.C_ACTIVE, nullable = false)

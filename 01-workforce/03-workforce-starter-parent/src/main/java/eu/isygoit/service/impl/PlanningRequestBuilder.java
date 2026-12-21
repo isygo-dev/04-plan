@@ -85,7 +85,29 @@ public class PlanningRequestBuilder {
                              List<WorkforceCalendarEntry> calendarEntries,
                              List<EmployeePreference> preferences,
                              List<ScheduleAssignment> lockedAssignments) {
+        return build(schedule, employees, requirements, machineRequirements, teams, availabilities, blocks, leaves,
+                contracts, calendarEntries, preferences, lockedAssignments, null);
+    }
+
+    /**
+     * Same as the classic build, plus the production lines of the APS snapshot when it is not {@code null}: the
+     * machines of those lines are driven by their line runs instead of the fixed machine needs.
+     */
+    public BuildResult build(Schedule schedule, List<Employee> employees,
+                             List<CoverageRequirement> requirements,
+                             List<MachineShiftRequirement> machineRequirements,
+                             List<Team> teams,
+                             List<EmployeeAvailability> availabilities,
+                             List<EmployeeAvailabilityBlock> blocks,
+                             List<LeaveRequest> leaves,
+                             List<EmployeeContract> contracts,
+                             List<WorkforceCalendarEntry> calendarEntries,
+                             List<EmployeePreference> preferences,
+                             List<ScheduleAssignment> lockedAssignments,
+                             eu.isygoit.remote.aps.ApsProductionModel productionModel) {
         Objects.requireNonNull(schedule, "schedule");
+        Set<Long> chainMachineIds = ProductionRequestBuilder.chainMachineIds(productionModel,
+                schedule.getSite().getId());
         ZoneId zone = ZoneId.of(schedule.getSite().getTimezone());
         Instant horizonStart = schedule.getStartDate().atStartOfDay(zone).toInstant();
         Instant horizonEnd = horizonEnd(schedule, zone, requirements, machineRequirements);
@@ -107,6 +129,8 @@ public class PlanningRequestBuilder {
                 .toList();
         List<MachineShiftRequirement> sortedMachineRequirements = machineRequirements.stream()
                 .filter(requirement -> Boolean.TRUE.equals(requirement.getActive()))
+                .filter(requirement -> requirement.getMachine() == null
+                        || !chainMachineIds.contains(requirement.getMachine().getId()))
                 .filter(requirement -> requirement.getMachine() != null
                         && Boolean.TRUE.equals(requirement.getMachine().getActive())
                         && requirement.getMachine().getSite() != null
@@ -335,6 +359,20 @@ public class PlanningRequestBuilder {
         }
 
         List<Constraint> constraints = constraints(schedule, warnings);
+        List<Objective> productionObjectives = new ArrayList<>();
+        if (productionModel != null) {
+            List<MachineShiftRequirement> productionRequirements = machineRequirements.stream()
+                    .filter(requirement -> Boolean.TRUE.equals(requirement.getActive()))
+                    .filter(requirement -> requirement.getMachine() != null
+                            && chainMachineIds.contains(requirement.getMachine().getId()))
+                    .sorted(Comparator.comparing(MachineShiftRequirement::getId,
+                            Comparator.nullsLast(Comparator.naturalOrder())))
+                    .toList();
+            new ProductionRequestBuilder(this).build(new ProductionRequestBuilder.Input(schedule, productionModel,
+                    zone, horizon, horizonEnd, sortedEmployees, resourceIds, sortedTeams, contracts, availabilities,
+                    blocks, calendarEntries, preferences, productionRequirements, resources, tasks, taskIds,
+                    constraints, productionObjectives, warnings, forbiddenTeamEmployeePairs, addedTeamResourceIds));
+        }
         if (!forbiddenTeamEmployeePairs.isEmpty()) {
             constraints.add(new Constraint("workforce-team-membership", "forbidden_pair",
                     IEnumEnforcement.Types.STRICTLY_REQUIRED, ConstraintScope.all(),
@@ -349,7 +387,7 @@ public class PlanningRequestBuilder {
                     null, 0, null));
         }
         addContractHourLimits(constraints, sortedEmployees, contracts, resourceIds, schedule, warnings);
-        List<Objective> objectives = new ArrayList<>();
+        List<Objective> objectives = new ArrayList<>(productionObjectives);
         if (tasks.stream().anyMatch(task -> !task.preferences().isEmpty())) {
             objectives.add(new Objective("workforce-preference-penalty", "minimize_preference_penalty",
                     1, 1, null, ConstraintScope.all(), Map.of()));
@@ -426,7 +464,7 @@ public class PlanningRequestBuilder {
                 "workDate", day.toString()), breaks));
     }
 
-    private boolean teamHasEligibleMember(Team team, List<Employee> employees, LocalDate shiftStartDate,
+    boolean teamHasEligibleMember(Team team, List<Employee> employees, LocalDate shiftStartDate,
                                            LocalDate shiftEndDate, List<EmployeeContract> contracts,
                                            MachineShiftRequirement requirement, Instant start, Instant end,
                                            ZoneId zone, List<EmployeeAvailability> availabilities,
@@ -441,14 +479,14 @@ public class PlanningRequestBuilder {
         return count > 0;
     }
 
-    private boolean isTeamMemberForShift(Team team, Employee employee, LocalDate start, LocalDate end) {
+    boolean isTeamMemberForShift(Team team, Employee employee, LocalDate start, LocalDate end) {
         return team.getMembers() != null && team.getMembers().stream().anyMatch(membership ->
                 membership.getEmployee() != null && Objects.equals(membership.getEmployee().getId(), employee.getId())
                         && membership.getStartDate() != null && !membership.getStartDate().isAfter(start)
                         && (membership.getEndDate() == null || !membership.getEndDate().isBefore(end)));
     }
 
-    private boolean eligibleForShift(Employee employee, LocalDate firstDate, LocalDate lastDate,
+    boolean eligibleForShift(Employee employee, LocalDate firstDate, LocalDate lastDate,
                                      List<EmployeeContract> contracts) {
         return employee.isEligibleForPlanning(firstDate) && employee.isEligibleForPlanning(lastDate)
                 && contracts.stream().anyMatch(contract ->
@@ -458,7 +496,7 @@ public class PlanningRequestBuilder {
                         && (contract.getEndDate() == null || !contract.getEndDate().isBefore(lastDate)));
     }
 
-    private boolean qualifies(Employee employee, MachineShiftRequirement requirement,
+    boolean qualifies(Employee employee, MachineShiftRequirement requirement,
                               Instant shiftStart, Instant shiftEnd, ZoneId zone) {
         LocalDate firstShiftDate = shiftStart.atZone(zone).toLocalDate();
         LocalDate lastShiftDate = shiftEnd.minusNanos(1).atZone(zone).toLocalDate();
@@ -563,7 +601,7 @@ public class PlanningRequestBuilder {
         tasks.add(task);
     }
 
-    private void addSoftAvailabilityPreferences(List<Preference> preferences, List<String> eligibleResourceIds,
+    void addSoftAvailabilityPreferences(List<Preference> preferences, List<String> eligibleResourceIds,
                                                 Long scheduleId, LocalDate workDate, Instant taskStart,
                                                 Instant taskEnd, List<EmployeeAvailability> availabilities,
                                                 ZoneId zone) {
@@ -644,7 +682,7 @@ public class PlanningRequestBuilder {
     }
 
     /** Breaks of a shift in ticks (one tick = one minute on the Workforce horizon); none when breaks are ignored. */
-    private static List<TaskBreak> taskBreaks(Schedule schedule, ShiftTemplate shift) {
+    static List<TaskBreak> taskBreaks(Schedule schedule, ShiftTemplate shift) {
         if (!modelsBreaks(schedule) || shift == null) {
             return List.of();
         }
@@ -904,14 +942,14 @@ public class PlanningRequestBuilder {
         return Collections.unmodifiableSet(result);
     }
 
-    private boolean isClosed(LocalDate day, Schedule schedule, List<WorkforceCalendarEntry> entries) {
+    boolean isClosed(LocalDate day, Schedule schedule, List<WorkforceCalendarEntry> entries) {
         return entries.stream().anyMatch(entry -> (entry.getSite() == null
                 || Objects.equals(entry.getSite().getId(), schedule.getSite().getId()))
                 && Boolean.TRUE.equals(entry.getExcludeFromPlanning())
                 && !day.isBefore(entry.getStartDate()) && !day.isAfter(entry.getEndDate()));
     }
 
-    private boolean matchesDay(eu.isygoit.enums.CoverageDayType type, DayOfWeek day) {
+    boolean matchesDay(eu.isygoit.enums.CoverageDayType type, DayOfWeek day) {
         return type == null || type == eu.isygoit.enums.CoverageDayType.EVERY_DAY
                 || (type == eu.isygoit.enums.CoverageDayType.WEEKDAY
                 && day != DayOfWeek.SATURDAY && day != DayOfWeek.SUNDAY)

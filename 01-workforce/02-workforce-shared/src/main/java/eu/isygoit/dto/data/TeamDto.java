@@ -34,6 +34,11 @@ public class TeamDto extends AuditableIdAssignableDto<Long> {
     @Valid
     private List<TeamMembershipDto> members = new ArrayList<>();
 
+    /**
+     * Identifier of the production project (APS) the team normally works for, if any.
+     */
+    private Long homeProjectId;
+
     @NotNull
     private Boolean active;
 }

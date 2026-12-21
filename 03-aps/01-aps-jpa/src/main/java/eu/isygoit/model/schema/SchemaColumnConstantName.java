@@ -776,4 +776,6 @@ public interface SchemaColumnConstantName extends ComSchemaColumnConstantName {
     String C_QUANTITY_THRESHOLD = "QUANTITY_THRESHOLD";
     String C_CONDITION_LABEL = "CONDITION_LABEL";
     String C_CONDITION_SATISFIED = "CONDITION_SATISFIED";
+    String C_MIN_LOT_SIZE = "MIN_LOT_SIZE";
+    String C_SPLIT_ALLOWED = "SPLIT_ALLOWED";
 }

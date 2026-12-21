@@ -41,6 +41,10 @@ public final class TeamCard extends BaseCodeAssignableCard<TeamView, Void, TeamD
                 WorkforceCardContent.detail(item.getManager() == null ? null : item.getManager().getFullName()),
                 WorkforceCardContent.detail(I18n.t("team.card.member.count",
                         Integer.toString(item.getMembers() == null ? 0 : item.getMembers().size()))));
+        String project = parentView.projectName(item.getHomeProjectId());
+        if (project != null) {
+            add(WorkforceCardContent.detail(I18n.t("team.card.homeProject", project)));
+        }
     }
 
     @Override

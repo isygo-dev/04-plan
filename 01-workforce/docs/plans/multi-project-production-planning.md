@@ -49,24 +49,28 @@ La feuille de route (`04-plan/docs/Analyse-PLAN.md`, §16 « P8 — APS ») rés
 | | B4 instantané de lecture | ✅ | `production-model` + `summary` |
 | | B5 usage d'une machine | ✅ | `production-model/machine-usage` |
 | | B6 données de démonstration | ✅ | `production-demo/seed` (profil `demo`) |
-| **L1W** (Workforce backend) | B1 client APS (anti-corruption) | ⬜ | |
-| | B2 `Machine.capacity` | ⬜ | |
-| | B3 `Team.homeProjectId` | ⬜ | |
-| | B4 `Schedule.includeProduction` | ⬜ | |
-| | B5 données de démonstration Workforce | ⬜ | **requis par le seed APS** (noms attendus, voir L1A-B6) |
-| | B6 avertissement à la désactivation d'une machine | ⬜ | |
+| **L1W** (Workforce backend) | B1 client APS (anti-corruption) | ✅ | `ApsProductionFeignService`, 12 classes de contrat locales, `ProductionModelClient`, `ApsUnavailableException` ; délais d'attente dans `workforce-service.yml` |
+| | B2 `Machine.capacity` | ✅ | entité, DTO, validation (≥ 1, défaut 1) |
+| | B3 `Team.homeProjectId` | ✅ | entité et DTO ; sans clé étrangère |
+| | B4 `Schedule.includeProduction` | ✅ | entité, `ScheduleCreateRequest`, `ScheduleDto` (anciens constructeurs conservés) ; case à l'écran : L3-F1 |
+| | B5 données de démonstration Workforce | ✅ | `workforce-demo/seed?scenario=S1|S2` (profil `demo`) |
+| | B6 refus de désactiver une machine utilisée | ✅ | refus avec la liste des chaînes ; autorisé si APS injoignable |
 | **L1** (clients UI) | L1A-F0 clients Feign de l'UI APS | ✅ | `ProjectFeignService`, `ProductionLineFeignService`, 4 clients de lecture Workforce |
-| | L1W-F0 client APS dans l'UI Workforce | ⬜ | |
-| **L2A** (UI APS) | F0 menu APS | ✅ | menu réécrit ; **checklist de démarrage à faire** (🟡) |
-| | F1 écran Projets | ⬜ | écran provisoire en place |
-| | F2 écran Chaînes (4 onglets) | ⬜ | écran provisoire en place |
+| | L1W-F0 client APS dans l'UI Workforce | ✅ | `ApsProjectFeignService` + `ApsProjectRef` ; utilisé par la fiche équipe (L7-F1) |
+| **L2A** (UI APS) | F0 menu APS et page Démarrage | ✅ | menu réécrit ; page « Démarrage » avec la liste des 5 étapes (projets, chaînes, dépendances faits/à faire d'après les données ; commandes et matières « à venir ») |
+| | F1 écran Projets | ✅ | `ProjectView/Card/FormDialog` (`aps/projects`) : cartes + grille, filtres, site lu chez Workforce, priorité, échéance, couleur, aides « ? » |
+| | F2 écran Chaînes (4 onglets) | ✅ | `ProductionLineView/Card/FormDialog` + `LineNeedsEditor` + `LineDependenciesEditor` (`aps/production-lines`) ; 133 clés de traduction en 6 langues |
 | **L2W** (UI Workforce) | F1 menu revu | ✅ | section Équipements, renommages, 7 langues |
 | | F2 champ capacité sur la fiche machine | ⬜ | dépend de L1W-B2 |
-| **L3** génération multi-chaînes | B1 à B8, F1, F2 | ⬜ | dépend de L0 (mesures) et de L1W |
-| **L4** commandes | B/F | ⬜ | écran APS « Commandes » provisoire |
+| **L3** génération multi-chaînes | B1 à B6, B8 (partiel) | 🟡 | écrit, **non compilé** : `ProductionRequestBuilder`, `ProductionTaskIds`, `ProductionResultImporter`, `ScheduleLineRun`, branchement `PlanningRequestBuilder`/`ScheduleService` (préflight, génération, import, reset), filtre du vérificateur. Reste : B7 (finding `LINE_*` détaillés par chaîne), B8 contrôle `getCapabilities()`, vérificateur `RUN_UNDERSTAFFED` à la validation, F1, F2 |
+| **L4** commandes | B1 `ProductionOrder` + CRUD (APS) | ✅ | entité, DTO, API `/production-order`, service (projet et chaîne actifs, chaîne du projet, référence unique par site, quantité ≥ 1, échéance non passée à la création, lot minimum ≤ quantité, annulation = clôture logique) ; un projet ou une chaîne **ne peut pas être désactivé tant qu'il a des commandes ouvertes** |
+| | Instantané APS → Workforce | ✅ | `orders[]` (commandes ouvertes) dans `ProductionModelDto` et dans la copie Workforce (`ApsProductionOrder`), `openOrders` dans le résumé, `dataVersion` tient compte des commandes |
+| | F1 écran Commandes (APS) | ✅ | `ProductionOrderView/Card/FormDialog` (`aps/production-orders`) : lignes filtrées par projet, priorité initiale = celle du projet, fractionnement et lot minimum avec aides « ? », statut ; étape « commandes » de la page Démarrage lue sur les données ; 35 clés en 6 langues |
+| | B2 à B4, F2 (intégration au modèle, répartition d'affichage, métriques, onglet Production du planning) | ⬜ | côté Workforce ; dépendent de L3 |
 | **L5** matières et stocks | B/F | ⬜ | écran APS « Matières et stocks » provisoire ; `stock_balance` à écrire |
 | **L6** machines | B/F | ⬜ | écrans « Maintenance et pannes » (Workforce) et « Changements de série » (APS) provisoires |
-| **L7** personnel avancé | B/F | ⬜ | |
+| **L7** personnel avancé | F1 « Projet d'origine » (fiche et carte d'équipe) | ✅ | liste des projets APS, champ optionnel avec « ? », désactivé avec message si APS est injoignable (la valeur enregistrée est conservée) ; 4 clés en 7 langues |
+| | B1 à B4, F2, F3 (responsable, transferts, remplacements, machines interdites) | ⬜ | |
 | **L8** qualité et coûts | B/F | ⬜ | |
 | **L9** stratégies | B/F | ⬜ | écran Workforce provisoire |
 | **L10** événements, réalisations, replanification | B/F | ⬜ | écran Workforce « Événements et scénarios » provisoire |
@@ -74,12 +78,21 @@ La feuille de route (`04-plan/docs/Analyse-PLAN.md`, §16 « P8 — APS ») rés
 | **L12** fenêtres glissantes | B/F | ⬜ | conditionnel au banc L0-B4 |
 | **L13** import CSV | B/F | ⬜ | écran APS « Import » provisoire |
 | **Hors lots** | Configuration Docker de l'APS | ✅ | `00-root/01-docker/config-files/aps-service.yml` et `aps-ui.yml` : délais d'attente des clients Workforce (contexts `aps-workforce-*` et `aps-ui-workforce-*`), commentaire du profil `demo` |
-| | Configuration Docker de Workforce pour le client APS | ⬜ | à faire avec L1W-B1 (délais du client `production-model`) |
-| | Écrans provisoires (10 routes) | ✅ | `WorkforcePlaceholderView` (4 routes), `ApsPlaceholderView` (6 routes) |
+| | Configuration Docker de Workforce pour le client APS | ✅ | `workforce-service.yml` (`workforce-aps-production-model`) et `workforce-ui.yml` (`workforce-ui-aps-project`) |
+| | Écrans provisoires (8 routes) | ✅ | `WorkforcePlaceholderView` (4 routes), `ApsPlaceholderView` (4 routes : commandes, matières, changements de série, import) |
+| | Correction des styles de l'UI APS | ✅ | `_pilot-variables.scss` renommé `_aps-variables.scss`, 7 imports corrigés (l'UI APS ne se chargeait pas : import `workforce-variables` introuvable) ; reste de styles scolaires EDYRA inutilisés à nettoyer (⬜, optionnel) |
+
+**Vérifications bloquées (2026-12-21)** — compilation APS : une erreur trouvée et corrigée (champ `final` lu dans une fonction de clic, deux éditeurs) ; à relancer. `smoke-test.ps1` : `plan-service` répond **403** sur `/actuator/health` (instance lancée sans la configuration du dossier `config-files`, donc périmètre strict) ; le script a été corrigé pour envoyer le jeton et afficher l'erreur ; il faut lancer `./smoke-test.ps1 -Scenario g15 -Token $env:TOKEN` (jeton sans le mot « Bearer »). La clé interne `root@super-tenant` (sans expiration) a été collée dans une conversation : à faire tourner si la conversation est partagée.
 
 **Vérifications en attente (par l'humain)** — ① compiler Plan Core et exécuter `smoke-test.ps1 -Scenario g15` puis `g16` et `-Engine timefold` (L0) ; ② exécuter le banc de charge et consigner la décision go/no-go (L0-B4) ; ③ compiler APS (`mvn -q -DskipTests compile` dans `04-plan/03-aps`) : surveiller MapStruct (listes imbriquées) et les requêtes JPQL sur collections ; ④ compiler Workforce ; ⑤ ouvrir les deux UI : sections, libellés, 10 écrans provisoires.
 
-**Prochaine étape recommandée :** L1W (pont Workforce), en commençant par L1W-B5 (données de démonstration) car le seed APS en dépend, puis L1W-B1 (client APS).
+**Ordre de chargement de la démonstration** (profil `demo` sur les deux services) : ① `POST /api/v1/private/workforce-demo/seed?scenario=S1|S2` (Workforce) ; ② `POST /api/v1/private/production-demo/seed?scenario=S1|S2` (APS) ; ③ vérifier `GET /api/v1/private/production-model?siteId=<id>` (APS).
+
+**Décision du 2026-12-21 :** Plan Core (L0) est **validé par le PO** ; les mesures g15/g16 et le banc S2 n'ont pas été remises, la condition du palier 1 est considérée comme levée et L3 a démarré. Rappel : si le banc S2 est trop lent, L12 (fenêtres glissantes) redevient prérequis du palier 2.
+
+**L3 — état et limites connues :** (1) la quantité de chaque run est la quantité **garantie** (cadence × vitesse minimale × rendement) ; (2) l'import recontrôle dépendances (`IMPLIES`), opérateurs complets et capacité machine ; la validation ultérieure (`validate`) ne refait pas ces deux derniers contrôles, ni les compétences des opérateurs de chaîne (garanties par le constructeur) ; (3) `getCapabilities()` n'est pas encore consulté : un Plan Core ancien est rejeté par la validation `CORE_*` du préflight ; (4) la case « Inclure la production » n'est pas encore à l'écran (L3-F1) : `includeProduction` s'envoie par l'API ; (5) à compiler : `PlanningRequestBuilder` (helpers rendus visibles dans le paquet), `ScheduleService`, `ScheduleVerifier`.
+
+**Prochaine étape recommandée :** une fois Plan Core, APS et Workforce compilés, valider le pont de bout en bout (démonstration ci-dessus, puis saisie d'un projet et d'une chaîne par les écrans APS). **L3 (génération multi-chaînes) ne démarre qu'après** la compilation de Plan Core, les essais g15/g16 et le verdict go/no-go du banc de charge L0-B4 (condition du plan) ; L3 modifie l'import et le vérificateur de Workforce, qui rejettent aujourd'hui toute tâche inconnue.
 
 ---
 
@@ -341,17 +354,17 @@ APS  (nouvelle application, son propre registre de navigation `ApsNavRegistry`, 
 - *Livrable vérifiable :* squelette assaini ; CRUD Swagger des projets et chaînes ; instantané lisible.
 
 #### L1W — Workforce, backend
-- **L1W-B1 — Client APS.** Couche anti-corruption (D13, aucune dépendance Maven) : `remote/aps/ApsProductionFeignService` (routes `production-model` explicites), DTO d'instantané locaux et `ProductionModelClient` (délai d'attente, erreur typée `ApsUnavailableException`, instantané immuable pour une génération). *Critère :* appel de `summary` réussi depuis Workforce ; panne d'APS simulée → erreur typée.
-- **L1W-B2 — `Machine.capacity`.** Entité/DTO/mapper ; défaut 1 ; validation ≥ 1.
-- **L1W-B3 — `Team.homeProjectId`.** Entité/DTO/mapper (identifiant APS, nullable, sans clé étrangère).
-- **L1W-B4 — `Schedule.includeProduction`.** Booléen (défaut faux), DTO de création/lecture (`ScheduleCreateRequest`, `ScheduleDto`), conservé à la réoptimisation.
-- **L1W-B5 — Jeu de démonstration Workforce.** Seed idempotent (profil `demo`, appel authentifié) : **doit créer les noms attendus par le seed APS** — site « Usine Démo » ; shifts « Matin » 06-14, « Après-midi » 14-22, « Nuit » 22-06 ; machines « S1-A » à « S1-E » et « S2-01 » à « S2-45 » avec leurs `MachineShiftRequirement` (opérateurs et compétences) sur les trois shifts ; compétences, équipes et employés (S1 : une dizaine ; S2 : 120 employés, 10 équipes).
-- **L1W-B6 — Avertissement à la désactivation d'une machine.** `MachineService.delete` consulte l'usage APS (L1A-B5) : si des chaînes actives l'utilisent, refus avec la liste (ou avertissement selon la décision à prendre avec le métier) ; si APS est injoignable, désactivation autorisée avec journal d'avertissement.
+- **L1W-B1 — Client APS (fait, non compilé).** Couche anti-corruption (D13, aucune dépendance Maven) : `remote/aps/ApsProductionFeignService` (routes `production-model` explicites), DTO d'instantané locaux et `ProductionModelClient` (délai d'attente, erreur typée `ApsUnavailableException`, instantané immuable pour une génération). *Critère :* appel de `summary` réussi depuis Workforce ; panne d'APS simulée → erreur typée.
+- **L1W-B2 — `Machine.capacity` (fait, non compilé).** Entité/DTO/mapper ; défaut 1 ; validation ≥ 1.
+- **L1W-B3 — `Team.homeProjectId` (fait, non compilé).** Entité/DTO/mapper (identifiant APS, nullable, sans clé étrangère).
+- **L1W-B4 — `Schedule.includeProduction` (fait, non compilé).** Booléen (défaut faux), DTO de création/lecture (`ScheduleCreateRequest`, `ScheduleDto`), conservé à la réoptimisation.
+- **L1W-B5 — Jeu de démonstration Workforce (fait, non compilé).** Seed idempotent (profil `demo`, appel authentifié) : **doit créer les noms attendus par le seed APS** — site « Usine Démo » ; shifts « Matin » 06-14, « Après-midi » 14-22, « Nuit » 22-06 ; machines « S1-A » à « S1-E » et « S2-01 » à « S2-45 » avec leurs `MachineShiftRequirement` (opérateurs et compétences) sur les trois shifts ; compétences, équipes et employés (S1 : une dizaine ; S2 : 120 employés, 10 équipes).
+- **L1W-B6 — Refus de désactivation d'une machine utilisée (fait, non compilé).** `MachineService.delete` consulte l'usage APS (L1A-B5) : si des chaînes actives l'utilisent, refus avec la liste (ou avertissement selon la décision à prendre avec le métier) ; si APS est injoignable, désactivation autorisée avec journal d'avertissement.
 - *Livrable vérifiable :* Workforce lit le résumé d'APS ; capacité machine et projet d'origine enregistrables ; S1 Workforce chargé.
 
 #### L1 — Frontend (clients uniquement ; écrans en L2)
 - **L1A-F0 — Clients Feign de l'UI APS (fait, non compilé)** (`04-aps-starter-ui/.../plan/feign/aps/`) : `ProjectFeignService`, `ProductionLineFeignService` (patron `MachineFeignService`) et clients de **lecture Workforce** (`.../plan/feign/workforce/` : sites, machines, compétences, shifts) ; clients et DTO minimaux locaux (D13, aucune dépendance Maven vers `workforce-shared`).
-- **L1W-F0 — Client Feign de l'UI Workforce** vers APS (`.../plan/feign/aps/ProjectFeignService`) pour afficher le libellé du projet d'origine d'une équipe (L7).
+- **L1W-F0 — Client Feign de l'UI Workforce (fait, non compilé)** vers APS (`.../plan/feign/aps/ProjectFeignService`) pour afficher le libellé du projet d'origine d'une équipe (L7).
 
 ---
 
@@ -359,12 +372,12 @@ APS  (nouvelle application, son propre registre de navigation `ApsNavRegistry`, 
 Dépend de L1. Aides « ? » (`ApsFieldHelp` / `WorkforceFieldHelp`) sur tous les champs marqués ⓘ ; bundles i18n de chaque application (Workforce : 7 fichiers ; APS : fichiers présents `messages_*` + vérifier le fichier par défaut).
 
 #### L2A — Application APS
-- **L2A-F0 — Mise en place de la navigation APS (menu fait, non compilé ; checklist restante).** `ApsSection` : `PRODUCTION`, `CONFIGURATION` ; `ApsNavRegistry` (§5.3) ; retirer l'entrée « étudiants » ; page d'accueil « Démarrage » (checklist ① Projets ② Chaînes ③ Dépendances ④ Commandes ⑤ Matières, chaque pas avec coche, « Aller à » et « ? ») ; confirmer le mécanisme de liens entre applications. *Critère :* menu APS conforme ; aucune route orpheline.
-- **L2A-F1 — Écran « Projets »** (`aps/projects` ; `ProjectView/Card/FormDialog`).
+- **L2A-F0 — Mise en place de la navigation APS (fait, non compilé).** `ApsSection` : `PRODUCTION`, `CONFIGURATION` ; `ApsNavRegistry` (§5.3) ; retirer l'entrée « étudiants » ; page d'accueil « Démarrage » (checklist ① Projets ② Chaînes ③ Dépendances ④ Commandes ⑤ Matières, chaque pas avec coche, « Aller à » et « ? ») ; confirmer le mécanisme de liens entre applications. *Critère :* menu APS conforme ; aucune route orpheline.
+- **L2A-F1 — Écran « Projets » (fait, non compilé)** (`aps/projects` ; `ProjectView/Card/FormDialog`).
   - Carte : pastille de couleur + nom ; code ; priorité (`ApsEnumTag`) ; « Échéance 15/01/2026 » (rouge si dépassée) ; « 3 chaînes » ; actif/inactif ; action modifier (tooltip). Filtres : nom, priorité, actif.
   - Dialogue `WIDTH_M` : Site* · Code (ro) · Nom* · Priorité* ⓘ (« Détermine quel projet est servi en premier quand les ressources manquent ») · Échéance ⓘ (« Date limite globale ; chaque commande a la sienne ») · Couleur ⓘ (« Reconnaître le projet dans les plannings ») · Description · Actif. Le sélecteur de site lit Workforce (client L1A-F0).
   - Vide : « Aucun projet. Un projet regroupe des chaînes et porte leur priorité. » + « Créer un projet ».
-- **L2A-F2 — Écran « Chaînes »** (`aps/production-lines`).
+- **L2A-F2 — Écran « Chaînes » (fait, non compilé)** (`aps/production-lines`).
   - Carte : pastille projet + nom ; « 120 pièces / shift » ; « Cible : 2 000 / semaine » ; « 3 machines · 2 dépendances » ; « ← A2, A3 » ; état. Filtres : projet, nom, actif.
   - Dialogue `WIDTH_L`, **4 onglets** :
     1. *Général* : Site*, Projet*, Code (ro), Nom*, Produit/Unité ⓘ, Cadence par shift* ⓘ (« Quantité fabriquée quand la chaîne tourne un shift complet »), Cible + Période ⓘ, Rendement % ⓘ (« Part de bonnes pièces »), Actif.

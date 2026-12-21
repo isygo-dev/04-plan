@@ -9,6 +9,8 @@ import com.vaadin.flow.spring.annotation.SpringComponent;
 import eu.isygoit.dto.common.PaginatedResponseDto;
 import eu.isygoit.dto.data.TeamDto;
 import eu.isygoit.i18n.I18n;
+import eu.isygoit.plan.feign.aps.ApsProjectFeignService;
+import eu.isygoit.plan.feign.aps.ApsProjectRef;
 import eu.isygoit.plan.feign.workforce.EmployeeFeignService;
 import eu.isygoit.plan.feign.workforce.SiteFeignService;
 import eu.isygoit.plan.feign.workforce.TeamFeignService;
@@ -32,17 +34,47 @@ public class TeamView extends AbstractPaginatedView<TeamDto> {
     private final TeamFeignService service;
     private final SiteFeignService siteService;
     private final EmployeeFeignService employeeService;
+    private final ApsProjectFeignService projectService;
+    private Map<Long, String> projectNames;
 
     @Autowired
-    public TeamView(TeamFeignService service, SiteFeignService siteService, EmployeeFeignService employeeService) {
+    public TeamView(TeamFeignService service, SiteFeignService siteService, EmployeeFeignService employeeService,
+                    ApsProjectFeignService projectService) {
         this.service = service;
         this.siteService = siteService;
         this.employeeService = employeeService;
+        this.projectService = projectService;
         initPaginatedView();
+    }
+
+    /**
+     * Name of a production project (APS service), or null when unknown or when APS cannot be reached. The names are
+     * read once per page load; an unreachable APS never prevents the teams from being shown.
+     */
+    String projectName(Long projectId) {
+        if (projectId == null) {
+            return null;
+        }
+        if (projectNames == null) {
+            projectNames = new java.util.HashMap<>();
+            try {
+                var response = projectService.findAllList();
+                if (response != null && response.getBody() != null) {
+                    for (ApsProjectRef project : response.getBody()) {
+                        projectNames.put(project.getId(), project.getName());
+                    }
+                }
+            } catch (Exception exception) {
+                org.slf4j.LoggerFactory.getLogger(TeamView.class)
+                        .warn("The APS project names could not be read: {}", exception.toString());
+            }
+        }
+        return projectNames.get(projectId);
     }
 
     @Override
     protected PaginatedResponseDto<TeamDto> fetchPage(int page, int size) {
+        projectNames = null;
         var response = service.findAll(page, size);
         return response == null ? null : response.getBody();
     }
@@ -73,6 +105,10 @@ public class TeamView extends AbstractPaginatedView<TeamDto> {
                 .setHeader(I18n.t("team.field.site")).setAutoWidth(true);
         grid.addColumn(team -> team.getManager() == null ? "" : team.getManager().getFullName())
                 .setHeader(I18n.t("team.field.manager")).setAutoWidth(true);
+        grid.addColumn(team -> {
+                    String name = projectName(team.getHomeProjectId());
+                    return name == null ? "" : name;
+                }).setHeader(I18n.t("team.field.homeProject")).setAutoWidth(true);
         grid.addColumn(team -> team.getMembers() == null ? 0 : team.getMembers().size())
                 .setHeader(I18n.t("team.member.title")).setAutoWidth(true);
         WorkforceGridColumns.activeColumn(grid, I18n.t("team.field.active"), TeamDto::getActive);
@@ -100,11 +136,11 @@ public class TeamView extends AbstractPaginatedView<TeamDto> {
 
     @Override
     protected void openCreateDialog() {
-        new TeamFormDialog(this, service, siteService, employeeService, null, this::refresh).open();
+        new TeamFormDialog(this, service, siteService, employeeService, projectService, null, this::refresh).open();
     }
 
     public void openUpdateDialog(TeamDto team) {
-        new TeamFormDialog(this, service, siteService, employeeService, team, this::refresh).open();
+        new TeamFormDialog(this, service, siteService, employeeService, projectService, team, this::refresh).open();
     }
 
     @Override

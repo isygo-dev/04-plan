@@ -68,6 +68,19 @@ public class ScheduleService extends CodeAssignableTenantService<Long, Schedule,
     private final PlanningRequestBuilder requestBuilder;
     private final ScheduleVerifier verifier = new ScheduleVerifier();
     private final int maximumWeeks;
+    /** Optional so that the service still works (without production) where the APS client is not wired. */
+    private ProductionModelClient productionClient;
+    private ScheduleLineRunRepository lineRuns;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    void setLineRuns(ScheduleLineRunRepository lineRuns) {
+        this.lineRuns = lineRuns;
+    }
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    void setProductionClient(ProductionModelClient productionClient) {
+        this.productionClient = productionClient;
+    }
 
     public ScheduleService(ScheduleRepository schedules, ScheduleAssignmentRepository assignments,
                            ScheduleFindingRepository findings, SiteRepository sites, RuleSetRepository ruleSets,
@@ -142,6 +155,7 @@ public class ScheduleService extends CodeAssignableTenantService<Long, Schedule,
         Schedule schedule = Schedule.builder().site(site).ruleSet(ruleSet).startDate(start).endDate(end)
                 .status(ScheduleStatus.DRAFT).engine(SolverOptions.ENGINE_CP_SAT)
                 .maxTimeSeconds(SolverOptions.DEFAULT_MAX_TIME_SECONDS).seed(SolverOptions.DEFAULT_SEED)
+                .includeProduction(Boolean.TRUE.equals(request.includeProduction()))
                 .build();
         applyRuleSetBreakDefaults(schedule, ruleSet);
         return toDto(super.create(tenant, schedule), tenant);
@@ -320,6 +334,9 @@ public class ScheduleService extends CodeAssignableTenantService<Long, Schedule,
             throw new BadRequestException("Only a generated or validated schedule can be sent back to draft.");
         }
         assignments.deleteByTenantIgnoreCaseAndScheduleId(tenant, schedule.getId());
+        if (lineRuns != null) {
+            lineRuns.deleteByTenantIgnoreCaseAndScheduleId(tenant, schedule.getId());
+        }
         findings.deleteByTenantIgnoreCaseAndScheduleId(tenant, schedule.getId());
         schedule.setPlanJobId(null);
         schedule.setPlanJobStatus(null);
@@ -409,9 +426,14 @@ public class ScheduleService extends CodeAssignableTenantService<Long, Schedule,
                 .forEach(value -> fixedByTask.put(value.getSourceTaskId(), value));
         List<ScheduleAssignment> toImport = new ArrayList<>();
         Set<String> importedTaskIds = new HashSet<>();
+        List<eu.isygoit.dto.response.Assignment> productionAssignments = new ArrayList<>();
         for (var assignment : result.solution().assignments()) {
             if (!importedTaskIds.add(assignment.taskId())) {
                 throw importDivergence(schedule, jobId, "Plan Core returned a duplicate task assignment.");
+            }
+            if (ProductionTaskIds.isProduction(assignment.taskId())) {
+                productionAssignments.add(assignment);
+                continue;
             }
             Matcher parsedCoverage = TASK_ID.matcher(assignment.taskId());
             Matcher parsedMachine = MACHINE_TASK_ID.matcher(assignment.taskId());
@@ -510,6 +532,48 @@ public class ScheduleService extends CodeAssignableTenantService<Long, Schedule,
                     .workDate(workDate).startAt(assignment.start()).endAt(assignment.end())
                     .sourceJobId(jobId).sourceTaskId(assignment.taskId()).locked(false).build());
         }
+        List<ScheduleLineRun> importedRuns = new ArrayList<>();
+        if (!productionAssignments.isEmpty()) {
+            Map<Long, ShiftTemplate> shiftsById = new HashMap<>();
+            machineRequirements.stream().filter(value -> value.getShiftTemplate() != null
+                            && value.getShiftTemplate().getId() != null)
+                    .forEach(value -> shiftsById.putIfAbsent(value.getShiftTemplate().getId(),
+                            value.getShiftTemplate()));
+            ProductionResultImporter.Imported production;
+            try {
+                production = ProductionResultImporter.importAll(tenant, schedule, jobId, productionAssignments,
+                        submittedTasks, submittedResources, submittedMachines, tenantTeams, shiftsById,
+                        fixedByTask.keySet());
+            } catch (IllegalArgumentException exception) {
+                throw importDivergence(schedule, jobId, exception.getMessage());
+            }
+            importedRuns.addAll(production.runs());
+            List<EmployeeContract> tenantContracts = contracts.findByTenantIgnoreCase(tenant);
+            for (ProductionResultImporter.OperatorDraft draft : production.operators()) {
+                ScheduleAssignment fixed = fixedByTask.get(draft.taskId());
+                if (fixed != null) {
+                    if (!Objects.equals(fixed.getEmployee().getId(), draft.employee().getId())
+                            || !Objects.equals(fixed.getStartAt(), draft.start())
+                            || !Objects.equals(fixed.getEndAt(), draft.end())) {
+                        throw importDivergence(schedule, jobId,
+                                "Plan Core result diverged from a locked Workforce assignment.");
+                    }
+                    continue;
+                }
+                Employee operator = draft.employee();
+                if (!operator.isEligibleForPlanning(draft.workDate()) || operator.getSite() == null
+                        || !Objects.equals(operator.getSite().getId(), schedule.getSite().getId())
+                        || !hasActiveContract(operator, draft.workDate(), tenantContracts)
+                        || !teamHasEmployeeForShift(draft.team(), operator, draft.start(), draft.end(), schedule)) {
+                    throw importDivergence(schedule, jobId,
+                            "Plan Core assigned an ineligible production operator.");
+                }
+                toImport.add(ScheduleAssignment.builder().tenant(tenant).schedule(schedule).employee(operator)
+                        .machine(draft.machine()).team(draft.team()).shiftTemplate(draft.shift())
+                        .workDate(draft.workDate()).startAt(draft.start()).endAt(draft.end())
+                        .sourceJobId(jobId).sourceTaskId(draft.taskId()).locked(false).build());
+            }
+        }
         if (fixedByTask.keySet().stream().anyMatch(taskId -> !importedTaskIds.contains(taskId))) {
             throw importDivergence(schedule, jobId, "Plan Core omitted a locked or out-of-window assignment.");
         }
@@ -525,6 +589,11 @@ public class ScheduleService extends CodeAssignableTenantService<Long, Schedule,
                             + violations.get(0).code() + ".");
         }
         deleteReplaceableAssignments(tenant, schedule);
+        if (lineRuns != null && (Boolean.TRUE.equals(schedule.getIncludeProduction()) || !importedRuns.isEmpty())) {
+            lineRuns.deleteByTenantIgnoreCaseAndScheduleId(tenant, schedule.getId());
+            lineRuns.flush();
+            lineRuns.saveAll(importedRuns);
+        }
         if (schedule.getBreakCoveragePolicy() == BreakCoveragePolicy.STAGGER) {
             staggerBreaks(schedule, assignmentsToVerify);
         }
@@ -1515,10 +1584,25 @@ public class ScheduleService extends CodeAssignableTenantService<Long, Schedule,
                         "LeaveRequest", leave.getId()));
             }
         }
+        eu.isygoit.remote.aps.ApsProductionModel productionModel = null;
+        if (Boolean.TRUE.equals(schedule.getIncludeProduction())) {
+            try {
+                productionModel = requireProductionSnapshot(schedule);
+            } catch (BadRequestException exception) {
+                result.add(finding(tenant, schedule, "APS_UNAVAILABLE", ScheduleFindingSeverity.BLOCKING,
+                        exception.getMessage(), "Schedule", schedule.getId()));
+            }
+            if (SolverOptions.ENGINE_TIMEFOLD.equals(SolverOptions.normalizeEngine(schedule.getEngine()))) {
+                result.add(finding(tenant, schedule, "PRODUCTION_ENGINE_UNSUPPORTED",
+                        ScheduleFindingSeverity.BLOCKING,
+                        "Production planning requires CP-SAT because Timefold does not support the production constraints.",
+                        "Schedule", schedule.getId()));
+            }
+        }
         PlanningRequestBuilder.BuildResult built = requestBuilder.build(schedule, siteEmployees, activeRequirements,
                 activeMachineRequirements, teams.findByTenantIgnoreCase(tenant),
                 tenantAvailabilities, tenantBlocks, tenantLeaves, tenantContracts, tenantCalendar,
-                tenantPreferences, existingAssignments);
+                tenantPreferences, existingAssignments, productionModel);
         boolean hasMachineRequirements = !activeMachineRequirements.isEmpty();
         if (hasMachineRequirements && SolverOptions.ENGINE_TIMEFOLD.equals(
                 SolverOptions.normalizeEngine(schedule.getEngine()))) {
@@ -1627,15 +1711,42 @@ public class ScheduleService extends CodeAssignableTenantService<Long, Schedule,
         }
     }
 
+    /**
+     * Reads the production snapshot of the schedule site from APS.
+     *
+     * @throws BadRequestException when APS cannot answer: a schedule that includes production is never generated
+     *                             from partial data
+     */
+    private eu.isygoit.remote.aps.ApsProductionModel requireProductionSnapshot(Schedule schedule) {
+        if (productionClient == null) {
+            throw new BadRequestException("The production data service (APS) is not configured.");
+        }
+        try {
+            return productionClient.snapshot(schedule.getSite().getId());
+        } catch (eu.isygoit.remote.aps.ApsUnavailableException exception) {
+            log.warn("APS production snapshot unavailable for schedule {}", schedule.getId());
+            throw new BadRequestException("The production data service (APS) is unavailable: "
+                    + "production lines cannot be planned.");
+        }
+    }
+
     private PlanningRequestBuilder.BuildResult buildRequest(String tenant, Schedule schedule) {
         List<Employee> tenantEmployees = employees.findByTenantIgnoreCase(tenant);
         List<CoverageRequirement> requirements = coverageRequirements.findByTenantIgnoreCase(tenant);
+        eu.isygoit.remote.aps.ApsProductionModel productionModel = null;
+        if (Boolean.TRUE.equals(schedule.getIncludeProduction())) {
+            productionModel = requireProductionSnapshot(schedule);
+            schedule.setProductionMachineIds(new LinkedHashSet<>(
+                    ProductionRequestBuilder.chainMachineIds(productionModel, schedule.getSite().getId())));
+            schedule.setProductionDataVersion(productionModel.getDataVersion());
+            schedule.setProductionGeneratedAt(java.time.Instant.now());
+        }
         return requestBuilder.build(schedule, tenantEmployees, requirements,
                 machineShiftRequirements.findByTenantIgnoreCase(tenant), teams.findByTenantIgnoreCase(tenant),
                 availabilities.findByTenantIgnoreCase(tenant), availabilityBlocks.findByTenantIgnoreCase(tenant),
                 leaveRequests.findByTenantIgnoreCase(tenant), contracts.findByTenantIgnoreCase(tenant),
                 calendarEntries.findByTenantIgnoreCase(tenant), preferences.findByTenantIgnoreCase(tenant),
-                assignments.findByTenantIgnoreCaseAndScheduleId(tenant, schedule.getId()));
+                assignments.findByTenantIgnoreCaseAndScheduleId(tenant, schedule.getId()), productionModel);
     }
 
     private String safeCoreMessage(ValidationReportDto.Issue issue) {
@@ -1669,6 +1780,18 @@ public class ScheduleService extends CodeAssignableTenantService<Long, Schedule,
                     "Different maximum-hours values across active contracts cannot be represented safely in one request.";
             case "CONTRACT_LIMIT_PERIOD_UNSUPPORTED" ->
                     "Contract hour limits change inside the schedule period and cannot be enforced safely by Plan Core.";
+            case "LINE_ZERO_OUTPUT" ->
+                    "A production line produces nothing per shift (rate, machine speed and yield give zero).";
+            case "LINE_WITHOUT_MACHINE_NEED" -> "A production line has no machine need and cannot run.";
+            case "LINE_SHIFT_NOT_OPERABLE" ->
+                    "A production line cannot run in a shift: not enough machines have operators defined for it.";
+            case "LINE_NO_QUALIFIED_OPERATOR" ->
+                    "A production line cannot run in a shift: not enough qualified, available team members.";
+            case "ALTERNATIVE_MACHINES_PROFILE_MISMATCH" ->
+                    "Alternative machines of a production line need different operator profiles; align them.";
+            case "QUANTITY_DEPENDENCY_UNSUPPORTED" ->
+                    "Quantity dependencies need the stock model, which is not available yet; the line is not planned.";
+            case "DEPENDENCY_ON_INACTIVE_LINE" -> "A production line depends on an inactive or other-site line.";
             case "CONTRACT_MAX_NOT_REPRESENTABLE" ->
                     "A contract maximum cannot be represented exactly using Plan Core's minute-based load units.";
             default -> "Planning input " + code + " requires review.";
@@ -1711,6 +1834,8 @@ public class ScheduleService extends CodeAssignableTenantService<Long, Schedule,
                 || code.equals("LOCKED_MACHINE_ASSIGNMENT_REFERENCE_MISSING")
                 || code.equals("MACHINE_SHIFT_UNAVAILABLE") || code.equals("MACHINE_REQUIREMENT_REFERENCE_MISSING")
                 || code.equals("UNSUPPORTED_WORKFORCE_RULE")
+                || code.equals("ALTERNATIVE_MACHINES_PROFILE_MISMATCH")
+                || code.equals("QUANTITY_DEPENDENCY_UNSUPPORTED")
                 || code.startsWith("CONTRACT_MINIMUM")
                 || code.startsWith("CONTRACT_MAX_") || code.startsWith("CONTRACT_LIMIT_")) {
             return ScheduleFindingSeverity.BLOCKING;
@@ -1803,7 +1928,8 @@ public class ScheduleService extends CodeAssignableTenantService<Long, Schedule,
                         : schedule.getScenarioJobIds().stream().sorted().toList(),
                 Boolean.TRUE.equals(schedule.getAllowUncoveredNeeds()), schedule.getSite().getTimezone(),
                 schedule.getBreakLoadMode(), schedule.getBreakCoveragePolicy(),
-                schedule.getBreakStaggerWindowMinutes(), schedule.getBreakMinPresentPercent());
+                schedule.getBreakStaggerWindowMinutes(), schedule.getBreakMinPresentPercent(),
+                Boolean.TRUE.equals(schedule.getIncludeProduction()));
     }
 
     /** The shift's breaks resolved on the assignment's start (for display, e.g. hatching on the Gantt bars). */

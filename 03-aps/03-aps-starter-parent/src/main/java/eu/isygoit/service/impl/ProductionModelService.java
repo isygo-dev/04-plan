@@ -3,13 +3,17 @@ package eu.isygoit.service.impl;
 import eu.isygoit.dto.data.LineUsageDto;
 import eu.isygoit.dto.data.ProductionLineDto;
 import eu.isygoit.dto.data.ProductionModelDto;
+import eu.isygoit.dto.data.ProductionOrderDto;
 import eu.isygoit.dto.data.ProductionModelSummaryDto;
 import eu.isygoit.dto.data.ProjectDto;
 import eu.isygoit.mapper.ProductionLineMapper;
+import eu.isygoit.mapper.ProductionOrderMapper;
 import eu.isygoit.mapper.ProjectMapper;
 import eu.isygoit.model.ProductionLine;
+import eu.isygoit.model.ProductionOrder;
 import eu.isygoit.model.Project;
 import eu.isygoit.repository.ProductionLineRepository;
+import eu.isygoit.repository.ProductionOrderRepository;
 import eu.isygoit.repository.ProjectRepository;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -33,18 +37,24 @@ public class ProductionModelService {
     private final ProductionLineRepository lines;
     private final ProjectMapper projectMapper;
     private final ProductionLineMapper lineMapper;
+    private final ProductionOrderRepository orders;
+    private final ProductionOrderMapper orderMapper;
 
     public ProductionModelService(ProjectRepository projects, ProductionLineRepository lines,
-                                  ProjectMapper projectMapper, ProductionLineMapper lineMapper) {
+                                  ProjectMapper projectMapper, ProductionLineMapper lineMapper,
+                                  ProductionOrderRepository orders, ProductionOrderMapper orderMapper) {
         this.projects = projects;
         this.lines = lines;
         this.projectMapper = projectMapper;
         this.lineMapper = lineMapper;
+        this.orders = orders;
+        this.orderMapper = orderMapper;
     }
 
     public ProductionModelDto snapshot(String tenant, Long siteId) {
         List<Project> siteProjects = projects.findByTenantIgnoreCaseAndSiteId(tenant, siteId);
         List<ProductionLine> siteLines = lines.findByTenantIgnoreCaseAndSiteId(tenant, siteId);
+        List<ProductionOrder> siteOrders = orders.findByTenantIgnoreCaseAndSiteId(tenant, siteId);
         List<ProjectDto> activeProjects = siteProjects.stream()
                 .filter(project -> Boolean.TRUE.equals(project.getActive()))
                 .sorted(Comparator.comparing(Project::getId))
@@ -55,23 +65,33 @@ public class ProductionModelService {
                 .sorted(Comparator.comparing(ProductionLine::getId))
                 .map(lineMapper::entityToDto)
                 .toList();
+        List<ProductionOrderDto> openOrders = siteOrders.stream()
+                .filter(order -> Boolean.TRUE.equals(order.getActive()) && order.getStatus() != null
+                        && order.getStatus().isOpen())
+                .sorted(Comparator.comparing(ProductionOrder::getId))
+                .map(orderMapper::entityToDto)
+                .toList();
         return ProductionModelDto.builder()
                 .generatedAt(Instant.now())
-                .dataVersion(dataVersion(siteProjects, siteLines))
+                .dataVersion(dataVersion(siteProjects, siteLines, siteOrders))
                 .siteId(siteId)
                 .projects(activeProjects)
                 .lines(activeLines)
+                .orders(openOrders)
                 .build();
     }
 
     public ProductionModelSummaryDto summary(String tenant, Long siteId) {
         List<Project> siteProjects = projects.findByTenantIgnoreCaseAndSiteId(tenant, siteId);
         List<ProductionLine> siteLines = lines.findByTenantIgnoreCaseAndSiteId(tenant, siteId);
+        List<ProductionOrder> siteOrders = orders.findByTenantIgnoreCaseAndSiteId(tenant, siteId);
         return ProductionModelSummaryDto.builder()
                 .siteId(siteId)
                 .activeProjects((int) siteProjects.stream().filter(p -> Boolean.TRUE.equals(p.getActive())).count())
                 .activeLines((int) siteLines.stream().filter(l -> Boolean.TRUE.equals(l.getActive())).count())
-                .dataVersion(dataVersion(siteProjects, siteLines))
+                .openOrders((int) siteOrders.stream().filter(o -> Boolean.TRUE.equals(o.getActive())
+                        && o.getStatus() != null && o.getStatus().isOpen()).count())
+                .dataVersion(dataVersion(siteProjects, siteLines, siteOrders))
                 .build();
     }
 
@@ -84,10 +104,11 @@ public class ProductionModelService {
     }
 
     /**
-     * Version of the production data of a site: the latest modification instant of its projects and lines (including
-     * the inactive ones, so that a deactivation changes it) and the number of elements.
+     * Version of the production data of a site: the latest modification instant of its projects, lines and orders
+     * (including the inactive ones, so that a deactivation or a cancellation changes it) and the number of elements.
      */
-    private static String dataVersion(List<Project> siteProjects, List<ProductionLine> siteLines) {
+    private static String dataVersion(List<Project> siteProjects, List<ProductionLine> siteLines,
+                                      List<ProductionOrder> siteOrders) {
         long latest = 0;
         for (Project project : siteProjects) {
             latest = Math.max(latest, epoch(project.getUpdateDate(), project.getCreateDate()));
@@ -95,7 +116,10 @@ public class ProductionModelService {
         for (ProductionLine line : siteLines) {
             latest = Math.max(latest, epoch(line.getUpdateDate(), line.getCreateDate()));
         }
-        return latest + "-" + siteProjects.size() + "-" + siteLines.size();
+        for (ProductionOrder order : siteOrders) {
+            latest = Math.max(latest, epoch(order.getUpdateDate(), order.getCreateDate()));
+        }
+        return latest + "-" + siteProjects.size() + "-" + siteLines.size() + "-" + siteOrders.size();
     }
 
     private static long epoch(LocalDateTime updated, LocalDateTime created) {

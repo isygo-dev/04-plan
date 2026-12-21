@@ -75,6 +75,15 @@ public class Machine extends AuditableEntity<Long> implements ITenantAssignable,
             foreignKey = @ForeignKey(name = SchemaFkConstantName.FK_MACHINE_REF_SITE))
     private Site site;
 
+    /**
+     * Number of productions that can run on the machine at the same time (production lines): 1 for an ordinary
+     * machine, more for a shared auxiliary resource such as a test laboratory.
+     */
+    @Builder.Default
+    @ColumnDefault("1")
+    @Column(name = SchemaColumnConstantName.C_CAPACITY, nullable = false)
+    private Integer capacity = 1;
+
     @Builder.Default
     @ColumnDefault("true")
     @Column(name = SchemaColumnConstantName.C_ACTIVE, nullable = false)

@@ -1,0 +1,115 @@
+package eu.isygoit.ui.plan.aps.views.projects;
+
+import com.vaadin.flow.component.Component;
+import com.vaadin.flow.component.grid.Grid;
+import com.vaadin.flow.component.icon.VaadinIcon;
+import com.vaadin.flow.router.Route;
+import com.vaadin.flow.spring.annotation.RouteScope;
+import com.vaadin.flow.spring.annotation.SpringComponent;
+import eu.isygoit.dto.common.PaginatedResponseDto;
+import eu.isygoit.dto.data.ProjectDto;
+import eu.isygoit.i18n.I18n;
+import eu.isygoit.plan.feign.aps.ProjectFeignService;
+import eu.isygoit.plan.feign.workforce.WorkforceSiteFeignService;
+import eu.isygoit.ui.common.view.AbstractPaginatedView;
+import eu.isygoit.ui.plan.aps.layout.ApsMainLayout;
+import eu.isygoit.ui.plan.aps.views.common.ApsCriteriaSupport;
+import eu.isygoit.ui.plan.aps.views.common.ApsGridColumns;
+import jakarta.annotation.security.PermitAll;
+import org.springframework.beans.factory.annotation.Autowired;
+
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+
+/**
+ * Production projects: group production lines and carry their priority, due date and color.
+ */
+@SpringComponent
+@RouteScope
+@Route(value = "aps/projects", layout = ApsMainLayout.class)
+@PermitAll
+public class ProjectView extends AbstractPaginatedView<ProjectDto> {
+
+    private final ProjectFeignService service;
+    private final WorkforceSiteFeignService sites;
+
+    @Autowired
+    public ProjectView(ProjectFeignService service, WorkforceSiteFeignService sites) {
+        this.service = service;
+        this.sites = sites;
+        initPaginatedView();
+    }
+
+    @Override
+    protected PaginatedResponseDto<ProjectDto> fetchPage(int page, int size) {
+        var response = service.findAll(page, size);
+        return response == null ? null : response.getBody();
+    }
+
+    @Override
+    protected PaginatedResponseDto<? extends ProjectDto> fetchFilteredPage(String criteria, int page, int size) {
+        var response = service.findAllFilteredByCriteria(criteria, page, size);
+        return response == null ? null : response.getBody();
+    }
+
+    @Override
+    protected Map<String, String> fetchCriteriaMetadata() {
+        return ApsCriteriaSupport.fetchMetadata(service::getAnnotatedCriteria);
+    }
+
+    @Override
+    protected Component renderItem(ProjectDto project) {
+        return new ProjectCard(this, project);
+    }
+
+    @Override
+    protected boolean configureGrid(Grid<ProjectDto> grid) {
+        grid.addColumn(value -> value.getCode() == null ? "" : value.getCode())
+                .setHeader(I18n.t("aps.project.field.code")).setAutoWidth(true);
+        grid.addColumn(ProjectDto::getName).setHeader(I18n.t("aps.project.field.name")).setAutoWidth(true);
+        ApsGridColumns.tagColumn(grid, I18n.t("aps.project.field.priority"), ProjectDto::getPriority,
+                "aps.priority");
+        grid.addColumn(value -> ApsGridColumns.date(value.getDueDate()))
+                .setHeader(I18n.t("aps.project.field.dueDate")).setAutoWidth(true);
+        grid.addColumn(value -> value.getSiteName() == null ? "" : value.getSiteName())
+                .setHeader(I18n.t("aps.project.field.site")).setAutoWidth(true);
+        ApsGridColumns.activeColumn(grid, I18n.t("aps.project.field.active"), ProjectDto::getActive);
+        ApsGridColumns.actionsColumn(grid, List.of(ApsGridColumns.RowAction.of(
+                VaadinIcon.EDIT, I18n.t("aps.project.action.edit"), this::openUpdateDialog)));
+        return true;
+    }
+
+    @Override
+    protected boolean matchesSearch(ProjectDto value, String search) {
+        if (search == null || search.isBlank()) {
+            return true;
+        }
+        String query = search.toLowerCase(Locale.ROOT);
+        return contains(value.getCode(), query) || contains(value.getName(), query)
+                || contains(value.getSiteName(), query);
+    }
+
+    private boolean contains(String value, String query) {
+        return value != null && value.toLowerCase(Locale.ROOT).contains(query);
+    }
+
+    @Override
+    protected void openCreateDialog() {
+        new ProjectFormDialog(this, service, sites, null, this::refresh).open();
+    }
+
+    public void openUpdateDialog(ProjectDto value) {
+        new ProjectFormDialog(this, service, sites, value, this::refresh).open();
+    }
+
+    @Override protected String getTitleKey() { return "aps.project.view.title"; }
+    @Override protected String getSubtitleKey() { return "aps.project.view.subtitle"; }
+    @Override protected String getCreateButtonKey() { return "aps.project.view.create"; }
+    @Override protected String getSearchPlaceholderKey() { return "aps.project.view.search"; }
+    @Override protected String getEmptyTitleKey() { return "aps.project.view.empty.title"; }
+    @Override protected String getEmptyDescriptionKey() { return "aps.project.view.empty.description"; }
+    @Override protected VaadinIcon getEmptyIcon() { return VaadinIcon.ROCKET; }
+    @Override protected String getLoadErrorKey() { return "aps.project.view.load.error"; }
+    @Override public String getPageTitle() { return I18n.t("aps.project.view.title"); }
+}

@@ -16,5 +16,6 @@ public class ProductionModelSummaryDto {
     private Long siteId;
     private int activeProjects;
     private int activeLines;
+    private int openOrders;
     private String dataVersion;
 }

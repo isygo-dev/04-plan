@@ -4,20 +4,24 @@ import eu.isygoit.annotation.InjectCodeGen;
 import eu.isygoit.annotation.InjectRepository;
 import eu.isygoit.com.rest.service.tenancy.CodeAssignableTenantService;
 import eu.isygoit.constants.TenantConstants;
+import eu.isygoit.enums.ProductionOrderStatus;
 import eu.isygoit.exception.BadRequestException;
 import eu.isygoit.exception.ObjectNotFoundException;
 import eu.isygoit.model.AppNextCode;
 import eu.isygoit.model.Project;
 import eu.isygoit.model.schema.SchemaColumnConstantName;
 import eu.isygoit.remote.workforce.WorkforceSiteRef;
+import eu.isygoit.repository.ProductionOrderRepository;
 import eu.isygoit.repository.ProjectRepository;
 import eu.isygoit.service.IProjectService;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.util.EnumSet;
 import java.util.List;
 import java.util.Objects;
+import java.util.stream.Collectors;
 
 @Slf4j
 @Service
@@ -28,9 +32,11 @@ public class ProjectService extends CodeAssignableTenantService<Long, Project, P
         implements IProjectService {
 
     private final WorkforceReferenceService workforce;
+    private final ProductionOrderRepository orders;
 
-    public ProjectService(WorkforceReferenceService workforce) {
+    public ProjectService(WorkforceReferenceService workforce, ProductionOrderRepository orders) {
         this.workforce = workforce;
+        this.orders = orders;
     }
 
     @Override
@@ -47,6 +53,9 @@ public class ProjectService extends CodeAssignableTenantService<Long, Project, P
         repository().findByTenantIgnoreCaseAndId(tenant, project.getId())
                 .orElseThrow(() -> new ObjectNotFoundException("Project not found with id: " + project.getId()));
         prepare(tenant, project);
+        if (Boolean.FALSE.equals(project.getActive())) {
+            ensureNoOpenOrders(tenant, project);
+        }
         return super.update(tenant, project);
     }
 
@@ -79,6 +88,22 @@ public class ProjectService extends CodeAssignableTenantService<Long, Project, P
                 });
     }
 
+    /**
+     * A project with open orders (planned or in progress) cannot be deactivated: the orders would lose their project.
+     */
+    private void ensureNoOpenOrders(String tenant, Project project) {
+        if (project.getId() == null) {
+            return;
+        }
+        List<String> references = orders.findByTenantIgnoreCaseAndProjectIdAndStatusIn(tenant, project.getId(),
+                        EnumSet.of(ProductionOrderStatus.PLANNED, ProductionOrderStatus.IN_PROGRESS)).stream()
+                .map(order -> order.getReference()).sorted().collect(Collectors.toList());
+        if (!references.isEmpty()) {
+            throw new BadRequestException("The project '" + project.getName()
+                    + "' cannot be deactivated: it has open orders (" + String.join(", ", references) + ").");
+        }
+    }
+
     @Override
     public AppNextCode initCodeGenerator() {
         return AppNextCode.builder()
@@ -97,6 +122,7 @@ public class ProjectService extends CodeAssignableTenantService<Long, Project, P
         Project project = findById(tenant, id)
                 .orElseThrow(() -> new ObjectNotFoundException("Project not found with id: " + id));
         if (Boolean.TRUE.equals(project.getActive())) {
+            ensureNoOpenOrders(tenant, project);
             project.setActive(false);
             super.update(tenant, project);
             log.info("Deactivated project {} for tenant {}", id, tenant);

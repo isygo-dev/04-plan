@@ -243,6 +243,10 @@ public class ScheduleVerifier {
                                        List<WorkforceCalendarEntry> calendarEntries,
                                        List<Violation> violations) {
         for (MachineShiftRequirement requirement : requirements) {
+            if (requirement.getMachine() != null && schedule.getProductionMachineIds() != null
+                    && schedule.getProductionMachineIds().contains(requirement.getMachine().getId())) {
+                continue; // machines of production lines are covered by their runs, checked at import
+            }
             if (!Boolean.TRUE.equals(requirement.getActive()) || requirement.getId() == null
                     || requirement.getMachine() == null || requirement.getShiftTemplate() == null
                     || requirement.getOperatorCount() == null || requirement.getMachine().getSite() == null
@@ -352,6 +356,10 @@ public class ScheduleVerifier {
     }
 
     private boolean sameMachineOperation(ScheduleAssignment first, ScheduleAssignment second) {
+        if (ProductionTaskIds.isOperator(first.getSourceTaskId())
+                && ProductionTaskIds.isOperator(second.getSourceTaskId())) {
+            return true; // operators of runs share their machines; the import checks the machine capacity
+        }
         Matcher firstTask = MACHINE_TASK_ID.matcher(Objects.toString(first.getSourceTaskId(), ""));
         Matcher secondTask = MACHINE_TASK_ID.matcher(Objects.toString(second.getSourceTaskId(), ""));
         return firstTask.matches() && secondTask.matches()

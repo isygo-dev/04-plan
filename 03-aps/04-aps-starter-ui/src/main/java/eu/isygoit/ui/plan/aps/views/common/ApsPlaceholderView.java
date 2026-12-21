@@ -27,10 +27,7 @@ import java.util.Map;
  */
 @SpringComponent
 @RouteScope
-@Route(value = "aps/projects", layout = ApsMainLayout.class)
-@RouteAlias(value = "aps/production-lines", layout = ApsMainLayout.class)
-@RouteAlias(value = "aps/production-orders", layout = ApsMainLayout.class)
-@RouteAlias(value = "aps/materials", layout = ApsMainLayout.class)
+@Route(value = "aps/materials", layout = ApsMainLayout.class)
 @RouteAlias(value = "aps/setup-matrix", layout = ApsMainLayout.class)
 @RouteAlias(value = "aps/production-import", layout = ApsMainLayout.class)
 @PermitAll
@@ -43,13 +40,10 @@ public class ApsPlaceholderView extends ManagementVerticalView implements Before
     private record Planned(String slug, String step, VaadinIcon icon) {
     }
 
-    private static final Planned DEFAULT = new Planned("projects", "L2A", VaadinIcon.ROCKET);
+    private static final Planned DEFAULT = new Planned("materials", "L5", VaadinIcon.CUBES);
 
     private static final Map<String, Planned> PLANNED = Map.of(
-            "aps/projects", DEFAULT,
-            "aps/production-lines", new Planned("production-lines", "L2A", VaadinIcon.CLUSTER),
-            "aps/production-orders", new Planned("production-orders", "L4", VaadinIcon.CLIPBOARD_TEXT),
-            "aps/materials", new Planned("materials", "L5", VaadinIcon.CUBES),
+            "aps/materials", DEFAULT,
             "aps/setup-matrix", new Planned("setup-matrix", "L6", VaadinIcon.TABLE),
             "aps/production-import", new Planned("production-import", "L13", VaadinIcon.UPLOAD));
 

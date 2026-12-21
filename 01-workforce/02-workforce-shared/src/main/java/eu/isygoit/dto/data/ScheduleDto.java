@@ -12,7 +12,8 @@ public record ScheduleDto(Long id, String code, Long siteId, String siteName, Lo
                           List<ScheduleFindingDto> findings, List<ScheduleAssignmentDto> assignments,
                           List<Long> scenarioJobIds, Boolean allowUncoveredNeeds,
                           String siteTimezone, BreakLoadMode breakLoadMode, BreakCoveragePolicy breakCoveragePolicy,
-                          Integer breakStaggerWindowMinutes, Integer breakMinPresentPercent) {
+                          Integer breakStaggerWindowMinutes, Integer breakMinPresentPercent,
+                          Boolean includeProduction) {
     public ScheduleDto {
         findings = findings == null ? List.of() : List.copyOf(findings);
         assignments = assignments == null ? List.of() : List.copyOf(assignments);
@@ -21,6 +22,21 @@ public record ScheduleDto(Long id, String code, Long siteId, String siteName, Lo
         breakCoveragePolicy = breakCoveragePolicy == null ? BreakCoveragePolicy.MACHINE_STOPS : breakCoveragePolicy;
         breakStaggerWindowMinutes = breakStaggerWindowMinutes == null ? 30 : breakStaggerWindowMinutes;
         breakMinPresentPercent = breakMinPresentPercent == null ? 50 : breakMinPresentPercent;
+        includeProduction = Boolean.TRUE.equals(includeProduction);
+    }
+
+    /** Schedule without the production flag (false); kept for existing callers. */
+    public ScheduleDto(Long id, String code, Long siteId, String siteName, Long ruleSetId, String ruleSetName,
+                       LocalDate startDate, LocalDate endDate, ScheduleStatus status, String engine,
+                       Integer maxTimeSeconds, Long seed, Long planJobId, String planJobStatus,
+                       List<ScheduleFindingDto> findings, List<ScheduleAssignmentDto> assignments,
+                       List<Long> scenarioJobIds, Boolean allowUncoveredNeeds, String siteTimezone,
+                       BreakLoadMode breakLoadMode, BreakCoveragePolicy breakCoveragePolicy,
+                       Integer breakStaggerWindowMinutes, Integer breakMinPresentPercent) {
+        this(id, code, siteId, siteName, ruleSetId, ruleSetName, startDate, endDate, status, engine, maxTimeSeconds,
+                seed, planJobId, planJobStatus, findings, assignments, scenarioJobIds, allowUncoveredNeeds,
+                siteTimezone, breakLoadMode, breakCoveragePolicy, breakStaggerWindowMinutes,
+                breakMinPresentPercent, false);
     }
 
     /** Schedule without break settings (defaults apply); kept for existing callers. */

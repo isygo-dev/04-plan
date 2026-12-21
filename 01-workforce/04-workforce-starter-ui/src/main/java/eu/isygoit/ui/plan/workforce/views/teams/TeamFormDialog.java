@@ -16,12 +16,15 @@ import eu.isygoit.dto.data.SiteDto;
 import eu.isygoit.dto.data.TeamDto;
 import eu.isygoit.dto.data.TeamMembershipDto;
 import eu.isygoit.i18n.I18n;
+import eu.isygoit.plan.feign.aps.ApsProjectFeignService;
+import eu.isygoit.plan.feign.aps.ApsProjectRef;
 import eu.isygoit.plan.feign.workforce.EmployeeFeignService;
 import eu.isygoit.plan.feign.workforce.SiteFeignService;
 import eu.isygoit.plan.feign.workforce.TeamFeignService;
 import eu.isygoit.ui.common.dialog.AbstractEditionDialog;
 import eu.isygoit.ui.common.notification.AppNotifications;
 import eu.isygoit.ui.plan.workforce.views.common.WorkforceDialogLayout;
+import eu.isygoit.ui.plan.workforce.views.common.WorkforceFieldHelp;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.ResponseEntity;
 import org.springframework.util.StringUtils;
@@ -38,13 +41,16 @@ final class TeamFormDialog extends AbstractEditionDialog {
     private final TextField nameField = new TextField();
     private final ComboBox<SiteDto> siteField = new ComboBox<>();
     private final ComboBox<EmployeeMinDto> managerField = new ComboBox<>();
+    private final ComboBox<ApsProjectRef> homeProjectField = new ComboBox<>();
     private final Checkbox activeField = new Checkbox();
     private final VerticalLayout memberRows = new VerticalLayout();
     private List<EmployeeMinDto> employees = List.of();
     private boolean referencesLoaded;
+    private boolean projectsLoaded;
 
     TeamFormDialog(TeamView parentView, TeamFeignService service, SiteFeignService siteService,
-                   EmployeeFeignService employeeService, TeamDto original, Runnable onSuccess) {
+                   EmployeeFeignService employeeService, ApsProjectFeignService projectService, TeamDto original,
+                   Runnable onSuccess) {
         super(I18n.t(original == null ? "team.dialog.create.title" : "team.dialog.update.title"), onSuccess);
         this.parentView = parentView;
         this.service = service;
@@ -53,6 +59,7 @@ final class TeamFormDialog extends AbstractEditionDialog {
         WorkforceDialogLayout.size(this, WorkforceDialogLayout.WIDTH_L);
         addContent(buildForm());
         loadReferences(siteService, employeeService);
+        loadProjects(projectService);
         fillForm();
     }
 
@@ -67,6 +74,9 @@ final class TeamFormDialog extends AbstractEditionDialog {
         managerField.setLabel(I18n.t("team.field.manager"));
         managerField.setTooltipText(I18n.t("workforce.dialog.tooltip.manager"));
         managerField.setItemLabelGenerator(EmployeeMinDto::getFullName);
+        homeProjectField.setLabel(I18n.t("team.field.homeProject"));
+        homeProjectField.setItemLabelGenerator(ApsProjectRef::getName);
+        homeProjectField.setClearButtonVisible(true);
         activeField.setLabel(I18n.t("team.field.active"));
         activeField.setTooltipText(I18n.t("workforce.dialog.tooltip.active"));
 
@@ -78,7 +88,7 @@ final class TeamFormDialog extends AbstractEditionDialog {
 
         FormLayout form = WorkforceDialogLayout.responsiveForm();
         form.add(nameField, siteField);
-        form.add(managerField, activeField);
+        form.add(managerField, WorkforceFieldHelp.of(homeProjectField, I18n.t("team.help.homeProject")), activeField);
         VerticalLayout content = new VerticalLayout(form,
                 new com.vaadin.flow.component.html.H4(I18n.t("team.member.title")), addMember, memberRows);
         content.setPadding(false);
@@ -98,6 +108,28 @@ final class TeamFormDialog extends AbstractEditionDialog {
         }
     }
 
+    /**
+     * The home project is optional and owned by the APS service: when APS cannot be reached the field is disabled and
+     * the saved value is left unchanged.
+     */
+    private void loadProjects(ApsProjectFeignService projectService) {
+        try {
+            var response = projectService.findAllList();
+            if (response == null || response.getBody() == null) {
+                throw new IllegalStateException("No project response");
+            }
+            homeProjectField.setItems(response.getBody().stream()
+                    .filter(value -> Boolean.TRUE.equals(value.getActive())
+                            || original != null && value.getId().equals(original.getHomeProjectId()))
+                    .toList());
+            projectsLoaded = true;
+        } catch (Exception ex) {
+            log.warn("The APS projects could not be loaded for the team form: {}", ex.toString());
+            homeProjectField.setEnabled(false);
+            homeProjectField.setHelperText(I18n.t("team.homeProject.unavailable"));
+        }
+    }
+
     private void fillForm() {
         if (original == null) {
             activeField.setValue(true);
@@ -106,6 +138,11 @@ final class TeamFormDialog extends AbstractEditionDialog {
         nameField.setValue(nvl(original.getName()));
         siteField.setValue(original.getSite());
         managerField.setValue(original.getManager());
+        if (projectsLoaded && original.getHomeProjectId() != null) {
+            homeProjectField.getListDataView().getItems()
+                    .filter(value -> value.getId().equals(original.getHomeProjectId()))
+                    .findFirst().ifPresent(homeProjectField::setValue);
+        }
         activeField.setValue(Boolean.TRUE.equals(original.getActive()));
         if (original.getMembers() != null) {
             original.getMembers().forEach(this::addMemberRow);
@@ -178,6 +215,9 @@ final class TeamFormDialog extends AbstractEditionDialog {
         dto.setName(name);
         dto.setSite(siteField.getValue());
         dto.setManager(managerField.getValue());
+        if (projectsLoaded) {
+            dto.setHomeProjectId(homeProjectField.getValue() == null ? null : homeProjectField.getValue().getId());
+        }
         dto.setMembers(memberships);
         dto.setActive(activeField.getValue());
         parentView.showLoading(true);
