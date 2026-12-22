@@ -633,8 +633,8 @@ public class PlanningRequestBuilder {
         return true;
     }
 
-    private boolean hasSkill(Employee employee, Long skillId, int minimumLevel,
-                             LocalDate firstShiftDate, LocalDate lastShiftDate) {
+    boolean hasSkill(Employee employee, Long skillId, int minimumLevel,
+                     LocalDate firstShiftDate, LocalDate lastShiftDate) {
         return employee.getSkills() != null && employee.getSkills().stream().anyMatch(assignment ->
                 assignment.getSkill() != null && Objects.equals(assignment.getSkill().getId(), skillId)
                         && assignment.getLevel() != null && assignment.getLevel() >= minimumLevel
