@@ -24,8 +24,7 @@ public class JwtAuthFilter extends JwtKmsClientAuthFilter {
     public List<String> skipUriPatterns() {
         return List.of(
                 "/",
-                "/images/leaflet/**",
-                "/images/header-bgk.png",
+                "/images/**",
                 "/login/**",
                 "/VAADIN/**",
                 // PWA assets are fetched without credentials; redirecting them to login breaks installation/offline mode.

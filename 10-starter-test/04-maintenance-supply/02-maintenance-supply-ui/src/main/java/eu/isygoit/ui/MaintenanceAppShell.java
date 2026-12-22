@@ -11,7 +11,7 @@ import com.vaadin.flow.server.PWA;
         description = "PLAN Maintenance Supply application",
         themeColor = "#1676f3",
         backgroundColor = "#ffffff",
-        iconPath = "icons/icon-512.png",
+        iconPath = "VAADIN/static/maintenance/icons/icon-512.png",
         offlinePath = "offline.html"
 )
 @Viewport("width=device-width, initial-scale=1.0")

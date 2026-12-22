@@ -16,7 +16,7 @@ import java.util.List;
  * must never be shared between different UIs or component trees.</p>
  *
  * <p>Place custom images under:
- * {@code src/main/resources/META-INF/resources/icons/}</p>
+ * {@code src/main/resources/META-INF/resources/VAADIN/static/aps/icons/}</p>
  */
 @Route("landing")
 @PermitAll
@@ -34,7 +34,7 @@ public class LandingView extends BaseLandingView {
                 new ModuleInfo(
                         "PLAN APS",
                         "aps",
-                        createModuleImage("icons/plan-aps.svg", "PLAN APS")
+                        createModuleImage("VAADIN/static/aps/icons/icon.svg", "PLAN APS")
                 )
 
                 // Example with a Vaadin built-in icon:
