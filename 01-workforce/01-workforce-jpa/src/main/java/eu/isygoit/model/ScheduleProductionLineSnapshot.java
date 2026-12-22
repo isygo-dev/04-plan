@@ -3,6 +3,11 @@ package eu.isygoit.model;
 import eu.isygoit.constants.TenantConstants;
 import eu.isygoit.model.jakarta.AuditableEntity;
 import eu.isygoit.model.schema.SchemaColumnConstantName;
+import eu.isygoit.model.schema.SchemaIndexConstantName;
+import eu.isygoit.model.schema.SchemaSequenceConstantName;
+import eu.isygoit.model.schema.SchemaTableConstantName;
+import eu.isygoit.model.schema.SchemaUcConstantName;
+
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.FetchType;
@@ -15,10 +20,12 @@ import jakarta.persistence.ManyToOne;
 import jakarta.persistence.SequenceGenerator;
 import jakarta.persistence.Table;
 import jakarta.persistence.UniqueConstraint;
+
 import lombok.AllArgsConstructor;
 import lombok.Data;
 import lombok.NoArgsConstructor;
 import lombok.experimental.SuperBuilder;
+
 import org.hibernate.annotations.ColumnDefault;
 
 /**
@@ -29,16 +36,16 @@ import org.hibernate.annotations.ColumnDefault;
 @NoArgsConstructor
 @AllArgsConstructor
 @Entity
-@Table(name = "T_WORKFORCE_SCHEDULE_PRODUCTION_LINE",
-        indexes = @Index(name = "IDX_SCHEDULE_PRODUCTION_LINE_SCHEDULE", columnList = "tenant,schedule_id"),
-        uniqueConstraints = @UniqueConstraint(name = "UK_SCHEDULE_PRODUCTION_LINE",
-                columnNames = {"tenant", "schedule_id", "line_id"}))
+@Table(name = SchemaTableConstantName.T_WORKFORCE_SCHEDULE_PRODUCTION_LINE,
+        indexes = @Index(name = SchemaIndexConstantName.IDX_SCHEDULE_PRODUCTION_LINE_SCHEDULE, columnList = SchemaColumnConstantName.C_TENANT + "," + SchemaColumnConstantName.C_SCHEDULE_ID),
+        uniqueConstraints = @UniqueConstraint(name = SchemaUcConstantName.UC_SCHEDULE_PRODUCTION_LINE,
+                columnNames = {SchemaColumnConstantName.C_TENANT, SchemaColumnConstantName.C_SCHEDULE_ID, SchemaColumnConstantName.C_LINE_ID}))
 public class ScheduleProductionLineSnapshot extends AuditableEntity<Long> implements ITenantAssignable {
 
     @Id
-    @SequenceGenerator(name = "schedule_production_line_seq",
-            sequenceName = "schedule_production_line_sequence", allocationSize = 1)
-    @GeneratedValue(strategy = GenerationType.SEQUENCE, generator = "schedule_production_line_seq")
+    @SequenceGenerator(name = SchemaSequenceConstantName.GEN_SCHEDULE_PRODUCTION_LINE,
+            sequenceName = SchemaSequenceConstantName.SEQ_SCHEDULE_PRODUCTION_LINE, allocationSize = 1)
+    @GeneratedValue(strategy = GenerationType.SEQUENCE, generator = SchemaSequenceConstantName.GEN_SCHEDULE_PRODUCTION_LINE)
     @Column(name = SchemaColumnConstantName.C_ID, nullable = false, updatable = false)
     private Long id;
 
@@ -50,30 +57,31 @@ public class ScheduleProductionLineSnapshot extends AuditableEntity<Long> implem
     @JoinColumn(name = SchemaColumnConstantName.C_SCHEDULE_ID, nullable = false)
     private Schedule schedule;
 
-    @Column(name = "line_id", nullable = false)
+    @Column(name = SchemaColumnConstantName.C_LINE_ID, nullable = false)
     private Long lineId;
 
-    @Column(name = "line_code", length = 20)
+    @Column(name = SchemaColumnConstantName.C_LINE_CODE, length = 20)
     private String lineCode;
 
-    @Column(name = "line_name", length = 100)
+    @Column(name = SchemaColumnConstantName.C_LINE_NAME, length = 100)
     private String lineName;
 
-    @Column(name = "output_label", length = 100)
+    @Column(name = SchemaColumnConstantName.C_OUTPUT_LABEL, length = 100)
     private String outputLabel;
 
-    @Column(name = "unit", length = 40)
+    @Column(name = SchemaColumnConstantName.C_UNIT, length = 40)
     private String unit;
 
-    @Column(name = "project_id")
+    @Column(name = SchemaColumnConstantName.C_PROJECT_ID)
     private Long projectId;
 
-    @Column(name = "project_name", length = 150)
+    @Column(name = SchemaColumnConstantName.C_PROJECT_NAME, length = 150)
     private String projectName;
 
-    @Column(name = "target_quantity")
+    @Column(name = SchemaColumnConstantName.C_TARGET_QUANTITY)
     private Long targetQuantity;
 
-    @Column(name = "target_period", length = 10)
+    @Column(name = SchemaColumnConstantName.C_TARGET_PERIOD, length = 10)
     private String targetPeriod;
 }
+

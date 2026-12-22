@@ -2,8 +2,10 @@ package eu.isygoit.model;
 
 import eu.isygoit.model.schema.SchemaColumnConstantName;
 import eu.isygoit.model.schema.SchemaConstantSize;
+
 import jakarta.persistence.Column;
 import jakarta.persistence.Embeddable;
+
 import lombok.AllArgsConstructor;
 import lombok.Data;
 import lombok.NoArgsConstructor;
@@ -24,3 +26,4 @@ public class LineMachineNeed {
     @Column(name = SchemaColumnConstantName.C_MACHINE_COUNT, nullable = false)
     private Integer machineCount;
 }
+

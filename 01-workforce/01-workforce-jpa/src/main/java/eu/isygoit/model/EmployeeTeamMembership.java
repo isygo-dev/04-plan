@@ -1,12 +1,14 @@
 package eu.isygoit.model;
 
 import eu.isygoit.model.schema.SchemaColumnConstantName;
+
 import jakarta.persistence.Column;
 import jakarta.persistence.Embeddable;
 import jakarta.persistence.FetchType;
 import jakarta.persistence.JoinColumn;
 import jakarta.persistence.ManyToOne;
 import jakarta.persistence.Transient;
+
 import lombok.AllArgsConstructor;
 import lombok.Data;
 import lombok.NoArgsConstructor;
@@ -31,3 +33,4 @@ public class EmployeeTeamMembership {
     @Column(name = SchemaColumnConstantName.C_END_DATE)
     private LocalDate endDate;
 }
+

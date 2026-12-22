@@ -235,4 +235,7 @@ public interface SchemaTableConstantName extends ComSchemaTableConstantName {
     String T_MATERIAL = "T_MATERIAL";
     String T_MATERIAL_DELIVERY = "T_MATERIAL_DELIVERY";
     String T_PRODUCTION_LINE_MATERIAL_FLOW = "T_PRODUCTION_LINE_MATERIAL_FLOW";
+
+    /* Workforce / APS mappings */
+    String T_APS_SETUP_MATRIX_ENTRY = "T_APS_SETUP_MATRIX_ENTRY";
 }

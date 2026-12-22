@@ -34,7 +34,9 @@ import java.util.stream.Collectors;
 final class ProductionRequestBuilder {
     private static final int ORDER_RELAXATION_PRIORITY_OFFSET = 100;
 
-    /** Everything the builder reads, and the collections of the request it appends to. */
+    /**
+     * Everything the builder reads, and the collections of the request it appends to.
+     */
     record Input(Schedule schedule, ApsProductionModel model, ZoneId zone, Horizon horizon, Instant horizonEnd,
                  List<Employee> employees, Map<Long, String> employeeResourceIds, List<Team> teams,
                  List<EmployeeContract> contracts, List<EmployeeAvailability> availabilities,
@@ -43,7 +45,8 @@ final class ProductionRequestBuilder {
                  List<Resource> resources, List<Task> tasks, Set<String> taskIds, List<Constraint> constraints,
                  List<Objective> objectives, List<String> warnings,
                  List<Map<String, String>> forbiddenTeamEmployeePairs, Set<String> addedTeamResourceIds,
-                 List<ProductionEvent> productionEvents) {
+                 List<ProductionEvent> productionEvents, List<ScheduleMaterialReservation> materialReservations,
+                 List<MachineUnavailability> machineUnavailabilities, List<SetupMatrix> setupMatrices) {
     }
 
     private record Slot(int index, LocalDate day, ShiftTemplate shift, Instant start, Instant end, int ticks,
@@ -55,7 +58,8 @@ final class ProductionRequestBuilder {
                             List<String> employeeIds, List<Team> validTeams) {
     }
 
-    private record Plan(ApsProductionLine line, Slot slot, List<NeedPlan> needs, long quantity) {
+    private record Plan(ApsProductionLine line, Slot slot, List<NeedPlan> needs, long quantity,
+                        int durationTicks) {
     }
 
     private final PlanningRequestBuilder helpers;
@@ -246,7 +250,31 @@ final class ProductionRequestBuilder {
             needPlans.add(new NeedPlan(index, need, List.copyOf(candidateIds), machines, profile, operators,
                     eligible, validTeams));
         }
-        return new Plan(line, slot, needPlans, quantity);
+        int setupTicks = maximumIncomingSetupTicks(in, line.getSetupClass());
+        int durationTicks = slot.ticks() - setupTicks;
+        if (durationTicks <= 0) {
+            once(in, "SETUP_EXCEEDS_SHIFT:" + line.getId() + ":" + slot.day() + ":" + slot.shift().getId());
+            return null;
+        }
+        long adjustedQuantity = java.math.BigDecimal.valueOf(quantity)
+                .multiply(java.math.BigDecimal.valueOf(durationTicks))
+                .divide(java.math.BigDecimal.valueOf(slot.ticks()), 0, java.math.RoundingMode.DOWN)
+                .longValueExact();
+        if (adjustedQuantity <= 0) {
+            once(in, "SETUP_LEAVES_NO_OUTPUT:" + line.getId() + ":" + slot.day() + ":" + slot.shift().getId());
+            return null;
+        }
+        return new Plan(line, slot, needPlans, adjustedQuantity, durationTicks);
+    }
+
+    private static int maximumIncomingSetupTicks(Input in, String setupClass) {
+        String target = PlanningRequestBuilder.normalizeSetupClass(setupClass);
+        if (target == null) {
+            return 0;
+        }
+        return in.setupMatrices().stream().flatMap(matrix -> matrix.entries().stream())
+                .filter(entry -> target.equals(PlanningRequestBuilder.normalizeSetupClass(entry.to())))
+                .mapToInt(SetupEntry::ticks).max().orElse(0);
     }
 
     private boolean machineUnavailable(Input in, Long machineId, Slot slot) {
@@ -464,6 +492,8 @@ final class ProductionRequestBuilder {
             }
         }
         addQuantityDependencyRequirements(in, linesById, movementsByMaterial, runLineTags);
+        addMaterialReservationRequirements(in, movementsByMaterial, runLineTags);
+        warnSharedMaterialsWithoutReservations(in, materials, linesById);
 
         Instant horizonStart = in.schedule().getStartDate().atStartOfDay(in.zone()).toInstant();
         for (ApsMaterial material : materials) {
@@ -507,8 +537,8 @@ final class ProductionRequestBuilder {
     }
 
     private void addQuantityDependencyRequirements(Input in, Map<Long, ApsProductionLine> linesById,
-                                                    Map<Long, List<Map<String, Object>>> movements,
-                                                    Set<String> runLineTags) {
+                                                   Map<Long, List<Map<String, Object>>> movements,
+                                                   Set<String> runLineTags) {
         for (ApsProductionLine line : linesById.values()) {
             if (!runLineTags.contains(ProductionTaskIds.lineTag(line.getId()))) {
                 continue;
@@ -535,8 +565,65 @@ final class ProductionRequestBuilder {
         }
     }
 
+    private void addMaterialReservationRequirements(Input in, Map<Long, List<Map<String, Object>>> movements,
+                                                    Set<String> runLineTags) {
+        Map<Long, List<ScheduleMaterialReservation>> byMaterial = safe(in.materialReservations()).stream()
+                .filter(Objects::nonNull)
+                .filter(value -> value.getMaterialId() != null && value.getProjectId() != null
+                        && value.getReservationDate() != null && value.getQuantity() != null)
+                .collect(Collectors.groupingBy(ScheduleMaterialReservation::getMaterialId));
+        for (Map.Entry<Long, List<ScheduleMaterialReservation>> entry : byMaterial.entrySet()) {
+            Map<String, Long> reservedAtTask = new TreeMap<>();
+            for (ScheduleMaterialReservation reservation : entry.getValue()) {
+                String projectTag = ProductionTaskIds.projectTag(reservation.getProjectId());
+                Task firstRun = in.tasks().stream()
+                        .filter(task -> task.tags().contains(projectTag) && runLineTags.stream()
+                                .anyMatch(task.tags()::contains))
+                        .filter(task -> "RUN".equals(task.attributes().get("kind")))
+                        .filter(task -> reservation.getReservationDate().compareTo(LocalDate.parse(
+                                Objects.toString(task.attributes().get("workDate"), ""))) <= 0)
+                        .min(Comparator.comparing(Task::release).thenComparing(Task::id))
+                        .orElse(null);
+                if (firstRun == null) {
+                    continue;
+                }
+                long quantity = stockUnits(reservation.getQuantity());
+                reservedAtTask.merge(firstRun.id(), quantity, Math::addExact);
+            }
+            reservedAtTask.forEach((taskId, quantity) -> movements.computeIfAbsent(entry.getKey(),
+                            ignored -> new ArrayList<>())
+                    .add(stockMovement(new ConstraintScope("tag", taskId), quantity, "START", "REQUIRE_LEVEL")));
+        }
+    }
+
+    private void warnSharedMaterialsWithoutReservations(Input in, List<ApsMaterial> materials,
+                                                        Map<Long, ApsProductionLine> linesById) {
+        Map<Long, Set<Long>> reservedProjects = safe(in.materialReservations()).stream()
+                .filter(Objects::nonNull)
+                .filter(value -> value.getMaterialId() != null && value.getProjectId() != null)
+                .collect(Collectors.groupingBy(ScheduleMaterialReservation::getMaterialId,
+                        Collectors.mapping(ScheduleMaterialReservation::getProjectId, Collectors.toSet())));
+        for (ApsMaterial material : materials) {
+            Set<Long> consumingProjects = linesById.values().stream()
+                    .filter(line -> line.getProject() != null && line.getProject().getId() != null)
+                    .filter(line -> line.getMaterialFlows() != null && line.getMaterialFlows().stream()
+                            .filter(Objects::nonNull)
+                            .anyMatch(flow -> flow.getDirection() == ApsLineMaterialDirection.INPUT
+                                    && Objects.equals(flow.getMaterialId(), material.getId())))
+                    .map(line -> line.getProject().getId()).collect(Collectors.toSet());
+            if (consumingProjects.size() > 1
+                    && !reservedProjects.getOrDefault(material.getId(), Set.of()).containsAll(consumingProjects)) {
+                once(in, "SHARED_MATERIAL_WITHOUT_RESERVATION:" + material.getId());
+            }
+        }
+    }
+
+    private static <T> List<T> safe(List<T> values) {
+        return values == null ? List.of() : values;
+    }
+
     private static Map<String, Object> stockMovement(ConstraintScope taskScope, long quantity,
-                                                      String timing, String kind) {
+                                                     String timing, String kind) {
         Map<String, Object> movement = new LinkedHashMap<>();
         movement.put("taskScope", taskScope);
         movement.put("quantity", quantity);
@@ -627,10 +714,11 @@ final class ProductionRequestBuilder {
         attributes.put("guaranteedQuantity", plan.quantity());
         attributes.put("operatorsPerRun", plan.needs().stream().mapToInt(NeedPlan::operators).sum());
         long prize = plan.quantity() * prizeWeight(priorityOf(line));
-        in.tasks().add(new Task(runId, "line-run", line.getName(), slot.ticks(), null, 1,
+        in.tasks().add(new Task(runId, "line-run", line.getName(), plan.durationTicks(), null, 1,
                 prizeWeight(priorityOf(line)), false, prize, runRequirements, slot.start(), slot.end(),
                 productionDueDate(in, line), null,
-                null, predecessors, null, runTags, List.of(), attributes, List.of()));
+                null, predecessors, PlanningRequestBuilder.normalizeSetupClass(line.getSetupClass()), runTags,
+                preferredMachinePreferences(in, plan), attributes, List.of()));
 
         List<TaskBreak> breaks = PlanningRequestBuilder.taskBreaks(schedule, slot.shift());
         for (NeedPlan need : plan.needs()) {
@@ -665,6 +753,29 @@ final class ProductionRequestBuilder {
         }
     }
 
+    private List<Preference> preferredMachinePreferences(Input in, Plan plan) {
+        List<Preference> preferences = new ArrayList<>();
+        List<ApsLineNeedMachine> candidates = plan.line().getNeedMachines() == null
+                ? List.of() : plan.line().getNeedMachines();
+        for (NeedPlan need : plan.needs()) {
+            ApsLineNeedMachine preferred = candidates.stream()
+                    .filter(candidate -> candidate != null
+                            && Objects.equals(candidate.getNeedLabel(), need.need().getLabel())
+                            && candidate.getMachineId() != null
+                            && need.machineIds().contains(candidate.getMachineId()))
+                    .max(Comparator.comparingInt((ApsLineNeedMachine candidate) ->
+                                    Objects.requireNonNullElse(candidate.getSpeedPercent(), 0))
+                            .thenComparing(candidate -> -candidate.getMachineId()))
+                    .orElse(null);
+            if (preferred != null) {
+                preferences.add(new Preference(Preference.Kind.RESOURCE,
+                        PlanningRequestBuilder.machineResourceId(in.schedule().getId(), preferred.getMachineId()),
+                        null, 1));
+            }
+        }
+        return List.copyOf(preferences);
+    }
+
     private List<Preference> preferences(Input in, List<String> eligibleEmployeeIds, Slot slot) {
         List<Preference> result = new ArrayList<>();
         Long scheduleId = in.schedule().getId();
@@ -693,8 +804,11 @@ final class ProductionRequestBuilder {
         String id = PlanningRequestBuilder.machineResourceId(in.schedule().getId(), machineId);
         if (machineResourcesAdded.add(machineId)) {
             int capacity = machine == null || machine.getCapacity() == null ? 1 : Math.max(1, machine.getCapacity());
-            in.resources().add(new Resource(id, "machine", null, capacity, Set.of(), Set.of(), null, List.of(), 0.0,
-                    0.0, null, null, Map.of()));
+            Instant horizonStart = in.schedule().getStartDate().atStartOfDay(in.zone()).toInstant();
+            in.resources().add(new Resource(id, "machine", null, capacity, Set.of(), Set.of(), null,
+                    PlanningRequestBuilder.machineUnavailableWindows(in.productionEvents(), machineId, in.zone(),
+                            horizonStart, in.horizonEnd(), in.machineUnavailabilities()), 0.0, 0.0, null,
+                    in.setupMatrices().isEmpty() ? null : in.setupMatrices().get(0).id(), Map.of()));
         }
         return id;
     }
@@ -934,7 +1048,9 @@ final class ProductionRequestBuilder {
                 ? ApsProductionPriority.NORMAL : line.getProject().getPriority();
     }
 
-    /** Value weight of a run: the quantity is multiplied by it so that critical projects are served first. */
+    /**
+     * Value weight of a run: the quantity is multiplied by it so that critical projects are served first.
+     */
     static int prizeWeight(ApsProductionPriority priority) {
         if (priority == null) {
             return 2;
@@ -947,7 +1063,9 @@ final class ProductionRequestBuilder {
         };
     }
 
-    /** Relaxation priority: the higher it is, the later the constraint is relaxed. */
+    /**
+     * Relaxation priority: the higher it is, the later the constraint is relaxed.
+     */
     static int relaxationPriority(ApsProductionPriority priority) {
         if (priority == null) {
             return 1;

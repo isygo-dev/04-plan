@@ -12,6 +12,7 @@ import eu.isygoit.dto.data.SiteDto;
 import eu.isygoit.i18n.I18n;
 import eu.isygoit.ui.plan.workforce.views.common.dialog.WorkforceEntityDetailsDialog;
 import eu.isygoit.plan.feign.workforce.MachineFeignService;
+import eu.isygoit.plan.feign.workforce.MachineUnavailabilityFeignService;
 import eu.isygoit.plan.feign.workforce.SiteFeignService;
 import eu.isygoit.ui.common.view.AbstractPaginatedView;
 import eu.isygoit.ui.plan.workforce.layout.WorkforceMainLayout;
@@ -32,11 +33,14 @@ import java.util.Map;
 public class MachineView extends AbstractPaginatedView<MachineDto> {
     private final MachineFeignService service;
     private final SiteFeignService sites;
+    private final MachineUnavailabilityFeignService unavailabilities;
 
     @Autowired
-    public MachineView(MachineFeignService service, SiteFeignService sites) {
+    public MachineView(MachineFeignService service, SiteFeignService sites,
+                       MachineUnavailabilityFeignService unavailabilities) {
         this.service = service;
         this.sites = sites;
+        this.unavailabilities = unavailabilities;
         initPaginatedView();
     }
 
@@ -110,6 +114,13 @@ public class MachineView extends AbstractPaginatedView<MachineDto> {
                         value.getSite() == null ? null : value.getSite().getName()),
                 WorkforceEntityDetailsDialog.field("machine.field.capacity", VaadinIcon.COG, value.getCapacity()),
                 WorkforceEntityDetailsDialog.active("machine.field.active", VaadinIcon.CHECK, value.getActive()));
+    }
+
+    public void openQuickBreakdown(MachineDto machine) {
+        if (machine == null || machine.getId() == null) {
+            return;
+        }
+        new MachineUnavailabilityDialog(unavailabilities, service, null, this::refresh, machine).open();
     }
 
     @Override protected String getTitleKey() { return "machine.view.title"; }

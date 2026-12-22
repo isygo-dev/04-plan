@@ -5,13 +5,17 @@ import eu.isygoit.constants.TenantConstants;
 import eu.isygoit.enums.LeaveRequestStatus;
 import eu.isygoit.model.jakarta.AuditableEntity;
 import eu.isygoit.model.schema.SchemaColumnConstantName;
-import eu.isygoit.model.schema.SchemaTableConstantName;
 import eu.isygoit.model.schema.SchemaFkConstantName;
 import eu.isygoit.model.schema.SchemaIndexConstantName;
+import eu.isygoit.model.schema.SchemaSequenceConstantName;
+import eu.isygoit.model.schema.SchemaTableConstantName;
 import eu.isygoit.model.schema.SchemaUcConstantName;
+
 import jakarta.persistence.*;
+
 import lombok.*;
 import lombok.experimental.SuperBuilder;
+
 import org.hibernate.annotations.ColumnDefault;
 
 import java.time.Instant;
@@ -27,40 +31,40 @@ import java.util.List;
 @Table(name = SchemaTableConstantName.T_LEAVE_REQUEST,
         uniqueConstraints = @UniqueConstraint(name = SchemaUcConstantName.UC_LEAVE_REQUEST_TENANT_CODE,
                 columnNames = {SchemaColumnConstantName.C_TENANT, SchemaColumnConstantName.C_CODE}),
-        indexes = @Index(name = SchemaIndexConstantName.IDX_LEAVE_REQ_TENANT_EMPLOYEE, columnList = "tenant,employee_id,status"))
+        indexes = @Index(name = SchemaIndexConstantName.IDX_LEAVE_REQ_TENANT_EMPLOYEE, columnList = SchemaColumnConstantName.C_TENANT + "," + SchemaColumnConstantName.C_EMPLOYEE_ID + "," + SchemaColumnConstantName.C_STATUS))
 public class LeaveRequest extends AuditableEntity<Long> implements ITenantAssignable, ICodeAssignable {
     @Id
-    @SequenceGenerator(name = "leave_request_seq", sequenceName = "leave_request_sequence", allocationSize = 1)
-    @GeneratedValue(strategy = GenerationType.SEQUENCE, generator = "leave_request_seq")
+    @SequenceGenerator(name = SchemaSequenceConstantName.GEN_LEAVE_REQUEST, sequenceName = SchemaSequenceConstantName.SEQ_LEAVE_REQUEST, allocationSize = 1)
+    @GeneratedValue(strategy = GenerationType.SEQUENCE, generator = SchemaSequenceConstantName.GEN_LEAVE_REQUEST)
     private Long id;
-    @Column(name = "tenant", length = 100, updatable = false, nullable = false)
+    @Column(name = SchemaColumnConstantName.C_TENANT, length = 100, updatable = false, nullable = false)
     @ColumnDefault("'" + TenantConstants.DEFAULT_TENANT_NAME + "'")
     private String tenant;
     @Criteria
-    @Column(name = "code", length = 50, updatable = false, nullable = false)
+    @Column(name = SchemaColumnConstantName.C_ANNEX_CODE, length = 50, updatable = false, nullable = false)
     private String code;
     @ManyToOne(fetch = FetchType.LAZY, optional = false)
-    @JoinColumn(name = "employee_id", nullable = false, foreignKey = @ForeignKey(name = SchemaFkConstantName.FK_LEAVE_REQUEST_EMPLOYEE))
+    @JoinColumn(name = SchemaColumnConstantName.C_EMPLOYEE_ID, nullable = false, foreignKey = @ForeignKey(name = SchemaFkConstantName.FK_LEAVE_REQUEST_EMPLOYEE))
     private Employee employee;
     @ManyToOne(fetch = FetchType.LAZY, optional = false)
-    @JoinColumn(name = "leave_type_id", nullable = false, foreignKey = @ForeignKey(name = SchemaFkConstantName.FK_LEAVE_REQUEST_TYPE))
+    @JoinColumn(name = SchemaColumnConstantName.C_LEAVE_TYPE_ID, nullable = false, foreignKey = @ForeignKey(name = SchemaFkConstantName.FK_LEAVE_REQUEST_TYPE))
     private LeaveType leaveType;
-    @Column(name = "start_date", nullable = false)
+    @Column(name = SchemaColumnConstantName.C_START_DATE, nullable = false)
     private LocalDate startDate;
-    @Column(name = "end_date", nullable = false)
+    @Column(name = SchemaColumnConstantName.C_END_DATE, nullable = false)
     private LocalDate endDate;
-    @Column(name = "reason", length = 1000)
+    @Column(name = SchemaColumnConstantName.C_REASON, length = 1000)
     private String reason;
     @Enumerated(EnumType.STRING)
-    @Column(name = "status", length = 20, nullable = false)
+    @Column(name = SchemaColumnConstantName.C_STATUS, length = 20, nullable = false)
     @ColumnDefault("'REQUESTED'")
     @Builder.Default
     private LeaveRequestStatus status = LeaveRequestStatus.REQUESTED;
-    @Column(name = "submitted_at", nullable = false)
+    @Column(name = SchemaColumnConstantName.C_GRADING_POLICY_SUBMITTED_AT, nullable = false)
     private Instant submittedAt;
     @ElementCollection
-    @CollectionTable(name = SchemaTableConstantName.T_LEAVE_REQUEST_HISTORY, joinColumns = @JoinColumn(name = "leave_request_id"))
-    @OrderColumn(name = "transition_order")
+    @CollectionTable(name = SchemaTableConstantName.T_LEAVE_REQUEST_HISTORY, joinColumns = @JoinColumn(name = SchemaColumnConstantName.C_LEAVE_REQUEST_ID))
+    @OrderColumn(name = SchemaColumnConstantName.C_TRANSITION_ORDER)
     @Builder.Default
     private List<LeaveTransition> history = new ArrayList<>();
 
@@ -69,3 +73,4 @@ public class LeaveRequest extends AuditableEntity<Long> implements ITenantAssign
                 && !date.isBefore(startDate) && !date.isAfter(endDate);
     }
 }
+

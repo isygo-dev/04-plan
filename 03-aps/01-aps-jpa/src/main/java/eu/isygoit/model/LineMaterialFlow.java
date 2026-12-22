@@ -3,10 +3,12 @@ package eu.isygoit.model;
 import eu.isygoit.enums.LineMaterialDirection;
 import eu.isygoit.model.schema.SchemaColumnConstantName;
 import eu.isygoit.model.schema.SchemaConstantSize;
+
 import jakarta.persistence.Column;
 import jakarta.persistence.Embeddable;
 import jakarta.persistence.EnumType;
 import jakarta.persistence.Enumerated;
+
 import lombok.AllArgsConstructor;
 import lombok.Data;
 import lombok.NoArgsConstructor;
@@ -38,3 +40,4 @@ public class LineMaterialFlow {
     @Column(name = SchemaColumnConstantName.C_QUANTITY_PER_RUN, precision = 19, scale = 4, nullable = false)
     private BigDecimal quantityPerRun;
 }
+

@@ -5,26 +5,19 @@ import com.vaadin.flow.component.checkbox.Checkbox;
 import com.vaadin.flow.component.combobox.ComboBox;
 import com.vaadin.flow.component.combobox.MultiSelectComboBox;
 import com.vaadin.flow.component.formlayout.FormLayout;
-import com.vaadin.flow.component.html.Span;
 import com.vaadin.flow.component.orderedlayout.VerticalLayout;
 import com.vaadin.flow.component.tabs.TabSheet;
 import com.vaadin.flow.component.textfield.IntegerField;
 import com.vaadin.flow.component.textfield.TextField;
-import eu.isygoit.dto.data.LineShiftDto;
-import eu.isygoit.dto.data.MaterialDto;
-import eu.isygoit.dto.data.ProductionLineDto;
-import eu.isygoit.dto.data.ProjectDto;
+import eu.isygoit.dto.data.*;
 import eu.isygoit.enums.TargetPeriod;
 import eu.isygoit.i18n.I18n;
 import eu.isygoit.plan.feign.aps.ProductionLineFeignService;
 import eu.isygoit.plan.feign.aps.MaterialFeignService;
 import eu.isygoit.plan.feign.aps.ProjectFeignService;
-import eu.isygoit.plan.feign.workforce.WorkforceMachineFeignService;
-import eu.isygoit.plan.feign.workforce.WorkforceMachineRef;
-import eu.isygoit.plan.feign.workforce.WorkforceShiftTemplateFeignService;
-import eu.isygoit.plan.feign.workforce.WorkforceShiftTemplateRef;
-import eu.isygoit.plan.feign.workforce.WorkforceSkillFeignService;
-import eu.isygoit.plan.feign.workforce.WorkforceSkillRef;
+import eu.isygoit.plan.feign.workforce.MachineFeignService;
+import eu.isygoit.plan.feign.workforce.ShiftTemplateFeignService;
+import eu.isygoit.plan.feign.workforce.SkillFeignService;
 import eu.isygoit.ui.common.dialog.AbstractEditionDialog;
 import eu.isygoit.ui.plan.aps.views.common.ApsDialogLayout;
 import eu.isygoit.ui.plan.aps.views.lines.LineDependenciesEditor;
@@ -74,24 +67,24 @@ public final class ProductionLineFormDialog extends AbstractEditionDialog {
     private final LineNeedsEditor needs = new LineNeedsEditor();
     private final LineDependenciesEditor dependencies = new LineDependenciesEditor();
     private final LineMaterialFlowsEditor materialFlows = new LineMaterialFlowsEditor();
-    private final MultiSelectComboBox<WorkforceShiftTemplateRef> shifts = new MultiSelectComboBox<>();
+    private final MultiSelectComboBox<ShiftTemplateDto> shifts = new MultiSelectComboBox<>();
     private final TextField setupClass = new TextField();
-    private final ComboBox<WorkforceSkillRef> supervisorSkill = new ComboBox<>();
+    private final ComboBox<SkillDto> supervisorSkill = new ComboBox<>();
     private final IntegerField supervisorLevel = new IntegerField();
     private final TabSheet tabs = ApsDialogTabs.create();
 
     private List<ProjectDto> allProjects = List.of();
-    private List<WorkforceMachineRef> allMachines = List.of();
-    private List<WorkforceShiftTemplateRef> allShifts = List.of();
+    private List<MachineDto> allMachines = List.of();
+    private List<ShiftTemplateDto> allShifts = List.of();
     private List<ProductionLineDto> allLines = List.of();
     private List<MaterialDto> allMaterials = List.of();
     private boolean referencesLoaded;
 
     public ProductionLineFormDialog(ProductionLineView parent, ProductionLineFeignService service,
-                             MaterialFeignService materialService,
-                             ProjectFeignService projectService, WorkforceMachineFeignService machineService,
-                             WorkforceSkillFeignService skillService, WorkforceShiftTemplateFeignService shiftService,
-                             ProductionLineDto original, Runnable onSuccess) {
+                                    MaterialFeignService materialService,
+                                    ProjectFeignService projectService, MachineFeignService machineService,
+                                    SkillFeignService skillService, ShiftTemplateFeignService shiftService,
+                                    ProductionLineDto original, Runnable onSuccess) {
         super(I18n.t(original == null ? "aps.line.dialog.create" : "aps.line.dialog.update"), onSuccess);
         this.parent = parent;
         this.service = service;
@@ -180,9 +173,9 @@ public final class ProductionLineFormDialog extends AbstractEditionDialog {
         return form;
     }
 
-    private void loadReferences(ProjectFeignService projectService, WorkforceMachineFeignService machineService,
-                                WorkforceSkillFeignService skillService,
-                                WorkforceShiftTemplateFeignService shiftService) {
+    private void loadReferences(ProjectFeignService projectService, MachineFeignService machineService,
+                                SkillFeignService skillService,
+                                ShiftTemplateFeignService shiftService) {
         try {
             allProjects = content(projectService.findAllList(), "projects").stream()
                     .filter(value -> Boolean.TRUE.equals(value.getActive())).toList();
@@ -190,7 +183,7 @@ public final class ProductionLineFormDialog extends AbstractEditionDialog {
                     .filter(value -> Boolean.TRUE.equals(value.getActive())).toList();
             allShifts = content(shiftService.findAllList(), "shifts").stream()
                     .filter(value -> Boolean.TRUE.equals(value.getActive())).toList();
-            List<WorkforceSkillRef> skills = content(skillService.findAllList(), "skills").stream()
+            List<SkillDto> skills = content(skillService.findAllList(), "skills").stream()
                     .filter(value -> Boolean.TRUE.equals(value.getActive())).toList();
             allLines = content(service.findAllList(), "lines").stream()
                     .filter(value -> Boolean.TRUE.equals(value.getActive())).toList();
@@ -225,9 +218,9 @@ public final class ProductionLineFormDialog extends AbstractEditionDialog {
         Long siteId = selected == null ? null : selected.getSiteId();
         needs.setCandidates(allMachines.stream()
                 .filter(value -> value.getSite() != null && Objects.equals(value.getSite().getId(), siteId)).toList());
-        List<WorkforceShiftTemplateRef> siteShifts = allShifts.stream()
+        List<ShiftTemplateDto> siteShifts = allShifts.stream()
                 .filter(value -> value.getSite() != null && Objects.equals(value.getSite().getId(), siteId)).toList();
-        Set<WorkforceShiftTemplateRef> keep = shifts.getValue().stream()
+        Set<ShiftTemplateDto> keep = shifts.getValue().stream()
                 .filter(value -> siteShifts.stream().anyMatch(other -> Objects.equals(other.getId(), value.getId())))
                 .collect(Collectors.toSet());
         shifts.setItems(siteShifts);
@@ -292,7 +285,7 @@ public final class ProductionLineFormDialog extends AbstractEditionDialog {
         dto.setTargetPeriod(targetPeriod.getValue());
         dto.setYieldPercent(yieldPercent.getValue() == null ? 100 : yieldPercent.getValue());
         dto.setSetupClass(blankToNull(setupClass.getValue()));
-        WorkforceSkillRef skill = supervisorSkill.getValue();
+        SkillDto skill = supervisorSkill.getValue();
         dto.setSupervisorSkillId(skill == null ? null : skill.getId());
         dto.setSupervisorSkillName(skill == null ? null : skill.getName());
         dto.setSupervisorMinLevel(skill == null ? null : supervisorLevel.getValue());

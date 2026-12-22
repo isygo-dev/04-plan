@@ -5,10 +5,14 @@ import eu.isygoit.enums.ScheduleFindingSeverity;
 import eu.isygoit.model.jakarta.AuditableEntity;
 import eu.isygoit.model.schema.SchemaColumnConstantName;
 import eu.isygoit.model.schema.SchemaIndexConstantName;
+import eu.isygoit.model.schema.SchemaSequenceConstantName;
 import eu.isygoit.model.schema.SchemaTableConstantName;
+
 import jakarta.persistence.*;
+
 import lombok.*;
 import lombok.experimental.SuperBuilder;
+
 import org.hibernate.annotations.ColumnDefault;
 
 @Data
@@ -18,12 +22,12 @@ import org.hibernate.annotations.ColumnDefault;
 @Entity
 @Table(name = SchemaTableConstantName.T_SCHEDULE_FINDING,
         indexes = @Index(name = SchemaIndexConstantName.IDX_SCHEDULE_FINDING_TENANT,
-                columnList = "tenant,schedule_id,severity"))
+                columnList = SchemaColumnConstantName.C_TENANT + "," + SchemaColumnConstantName.C_SCHEDULE_ID + "," + SchemaColumnConstantName.C_SEVERITY))
 public class ScheduleFinding extends AuditableEntity<Long> implements ITenantAssignable {
     @Id
-    @SequenceGenerator(name = "schedule_finding_seq", sequenceName = "schedule_finding_sequence",
+    @SequenceGenerator(name = SchemaSequenceConstantName.GEN_SCHEDULE_FINDING, sequenceName = SchemaSequenceConstantName.SEQ_SCHEDULE_FINDING,
             allocationSize = 1)
-    @GeneratedValue(strategy = GenerationType.SEQUENCE, generator = "schedule_finding_seq")
+    @GeneratedValue(strategy = GenerationType.SEQUENCE, generator = SchemaSequenceConstantName.GEN_SCHEDULE_FINDING)
     @Column(name = SchemaColumnConstantName.C_ID, nullable = false, updatable = false)
     private Long id;
 
@@ -51,3 +55,4 @@ public class ScheduleFinding extends AuditableEntity<Long> implements ITenantAss
     @Column(name = SchemaColumnConstantName.C_OBJECT_ID, length = 80)
     private String objectId;
 }
+

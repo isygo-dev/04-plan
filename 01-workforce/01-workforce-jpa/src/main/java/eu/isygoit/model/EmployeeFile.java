@@ -2,12 +2,16 @@ package eu.isygoit.model;
 
 import eu.isygoit.model.extendable.FileModel;
 import eu.isygoit.model.schema.SchemaColumnConstantName;
+import eu.isygoit.model.schema.SchemaSequenceConstantName;
 import eu.isygoit.model.schema.SchemaTableConstantName;
+
 import jakarta.persistence.*;
+
 import lombok.AllArgsConstructor;
 import lombok.Data;
 import lombok.NoArgsConstructor;
 import lombok.experimental.SuperBuilder;
+
 import org.hibernate.annotations.DynamicUpdate;
 
 /**
@@ -33,13 +37,13 @@ public class EmployeeFile extends FileModel<Long> implements ISingleFileEntity {
 
     @Id
     @SequenceGenerator(
-            name = "employee_file_sequence_generator",
-            sequenceName = "employee_file_sequence",
+            name = SchemaSequenceConstantName.GEN_EMPLOYEE_FILE,
+            sequenceName = SchemaSequenceConstantName.SEQ_EMPLOYEE_FILE,
             allocationSize = 1
     )
     @GeneratedValue(
             strategy = GenerationType.SEQUENCE,
-            generator = "employee_file_sequence_generator"
+            generator = SchemaSequenceConstantName.GEN_EMPLOYEE_FILE
     )
     @Column(name = SchemaColumnConstantName.C_ID, updatable = false, nullable = false)
     private Long id;

@@ -10,7 +10,7 @@ import eu.isygoit.dto.common.PaginatedResponseDto;
 import eu.isygoit.dto.data.ProjectDto;
 import eu.isygoit.i18n.I18n;
 import eu.isygoit.plan.feign.aps.ProjectFeignService;
-import eu.isygoit.plan.feign.workforce.WorkforceSiteFeignService;
+import eu.isygoit.plan.feign.workforce.SiteFeignService;
 import eu.isygoit.ui.common.view.AbstractPaginatedView;
 import eu.isygoit.ui.plan.aps.layout.ApsMainLayout;
 import eu.isygoit.ui.plan.aps.views.common.ApsCriteriaSupport;
@@ -34,10 +34,10 @@ import java.util.Map;
 public class ProjectView extends AbstractPaginatedView<ProjectDto> {
 
     private final ProjectFeignService service;
-    private final WorkforceSiteFeignService sites;
+    private final SiteFeignService sites;
 
     @Autowired
-    public ProjectView(ProjectFeignService service, WorkforceSiteFeignService sites) {
+    public ProjectView(ProjectFeignService service, SiteFeignService sites) {
         this.service = service;
         this.sites = sites;
         initPaginatedView();

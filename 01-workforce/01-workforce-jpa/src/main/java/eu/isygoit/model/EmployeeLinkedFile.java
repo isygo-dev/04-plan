@@ -2,8 +2,11 @@ package eu.isygoit.model;
 
 import eu.isygoit.model.extendable.LinkedFileModel;
 import eu.isygoit.model.schema.SchemaColumnConstantName;
+import eu.isygoit.model.schema.SchemaSequenceConstantName;
 import eu.isygoit.model.schema.SchemaTableConstantName;
+
 import jakarta.persistence.*;
+
 import lombok.AllArgsConstructor;
 import lombok.Data;
 import lombok.NoArgsConstructor;
@@ -34,13 +37,13 @@ public class EmployeeLinkedFile extends LinkedFileModel<Long> implements ITenant
      */
     @Id
     @SequenceGenerator(
-            name = "employee_multi_file_sequence_generator",
-            sequenceName = "employee_multi_file_sequence",
+            name = SchemaSequenceConstantName.GEN_EMPLOYEE_MULTI_FILE,
+            sequenceName = SchemaSequenceConstantName.SEQ_EMPLOYEE_MULTI_FILE,
             allocationSize = 1
     )
     @GeneratedValue(
             strategy = GenerationType.SEQUENCE,
-            generator = "employee_multi_file_sequence_generator"
+            generator = SchemaSequenceConstantName.GEN_EMPLOYEE_MULTI_FILE
     )
     private Long id;
 

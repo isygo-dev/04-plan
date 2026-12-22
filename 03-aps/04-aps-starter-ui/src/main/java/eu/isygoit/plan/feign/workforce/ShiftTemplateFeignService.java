@@ -1,5 +1,6 @@
 package eu.isygoit.plan.feign.workforce;
 
+import eu.isygoit.api.ShiftTemplateServiceApi;
 import eu.isygoit.config.FeignConfig;
 import org.springframework.cloud.openfeign.FeignClient;
 import org.springframework.http.ResponseEntity;
@@ -12,8 +13,6 @@ import java.util.List;
  */
 @FeignClient(configuration = FeignConfig.class, name = "workforce-service",
         contextId = "aps-ui-workforce-shift-template", path = "/api/v1/private/shift-template")
-public interface WorkforceShiftTemplateFeignService {
+public interface ShiftTemplateFeignService extends ShiftTemplateServiceApi {
 
-    @GetMapping("/list")
-    ResponseEntity<List<WorkforceShiftTemplateRef>> findAllList();
 }

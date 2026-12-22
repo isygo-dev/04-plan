@@ -3,12 +3,17 @@ package eu.isygoit.model;
 import eu.isygoit.constants.TenantConstants;
 import eu.isygoit.enums.CalendarEntryType;
 import eu.isygoit.model.jakarta.AuditableEntity;
-import eu.isygoit.model.schema.SchemaTableConstantName;
+import eu.isygoit.model.schema.SchemaColumnConstantName;
 import eu.isygoit.model.schema.SchemaFkConstantName;
 import eu.isygoit.model.schema.SchemaIndexConstantName;
+import eu.isygoit.model.schema.SchemaSequenceConstantName;
+import eu.isygoit.model.schema.SchemaTableConstantName;
+
 import jakarta.persistence.*;
+
 import lombok.*;
 import lombok.experimental.SuperBuilder;
+
 import org.hibernate.annotations.ColumnDefault;
 
 import java.math.BigDecimal;
@@ -20,31 +25,32 @@ import java.time.LocalDate;
 @AllArgsConstructor
 @Entity
 @Table(name = SchemaTableConstantName.T_WORKFORCE_CALENDAR_ENTRY,
-        indexes = @Index(name = SchemaIndexConstantName.IDX_CALENDAR_TENANT_SITE_DATE, columnList = "tenant,site_id,start_date"))
+        indexes = @Index(name = SchemaIndexConstantName.IDX_CALENDAR_TENANT_SITE_DATE, columnList = SchemaColumnConstantName.C_TENANT + "," + SchemaColumnConstantName.C_SITE_ID + "," + SchemaColumnConstantName.C_START_DATE))
 public class WorkforceCalendarEntry extends AuditableEntity<Long> implements ITenantAssignable {
     @Id
-    @SequenceGenerator(name = "workforce_calendar_seq", sequenceName = "workforce_calendar_sequence", allocationSize = 1)
-    @GeneratedValue(strategy = GenerationType.SEQUENCE, generator = "workforce_calendar_seq")
+    @SequenceGenerator(name = SchemaSequenceConstantName.GEN_WORKFORCE_CALENDAR, sequenceName = SchemaSequenceConstantName.SEQ_WORKFORCE_CALENDAR, allocationSize = 1)
+    @GeneratedValue(strategy = GenerationType.SEQUENCE, generator = SchemaSequenceConstantName.GEN_WORKFORCE_CALENDAR)
     private Long id;
-    @Column(name = "tenant", length = 100, updatable = false, nullable = false)
+    @Column(name = SchemaColumnConstantName.C_TENANT, length = 100, updatable = false, nullable = false)
     @ColumnDefault("'" + TenantConstants.DEFAULT_TENANT_NAME + "'")
     private String tenant;
     @ManyToOne(fetch = FetchType.LAZY)
-    @JoinColumn(name = "site_id", foreignKey = @ForeignKey(name = SchemaFkConstantName.FK_WORKFORCE_CALENDAR_SITE))
+    @JoinColumn(name = SchemaColumnConstantName.C_SITE_ID, foreignKey = @ForeignKey(name = SchemaFkConstantName.FK_WORKFORCE_CALENDAR_SITE))
     private Site site;
-    @Column(name = "name", length = 150, nullable = false)
+    @Column(name = SchemaColumnConstantName.C_NAME, length = 150, nullable = false)
     private String name;
     @Enumerated(EnumType.STRING)
-    @Column(name = "entry_type", length = 20, nullable = false)
+    @Column(name = SchemaColumnConstantName.C_ENTRY_TYPE, length = 20, nullable = false)
     private CalendarEntryType type;
-    @Column(name = "start_date", nullable = false)
+    @Column(name = SchemaColumnConstantName.C_START_DATE, nullable = false)
     private LocalDate startDate;
-    @Column(name = "end_date", nullable = false)
+    @Column(name = SchemaColumnConstantName.C_END_DATE, nullable = false)
     private LocalDate endDate;
-    @Column(name = "exclude_from_planning", nullable = false)
+    @Column(name = SchemaColumnConstantName.C_EXCLUDE_FROM_PLANNING, nullable = false)
     @ColumnDefault("true")
     @Builder.Default
     private Boolean excludeFromPlanning = true;
-    @Column(name = "demand_multiplier", precision = 5, scale = 2)
+    @Column(name = SchemaColumnConstantName.C_DEMAND_MULTIPLIER, precision = 5, scale = 2)
     private BigDecimal demandMultiplier;
 }
+

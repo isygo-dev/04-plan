@@ -35,4 +35,5 @@ public class ApsProductionModel {
     private List<ApsMaterial> materials = new ArrayList<>();
     private List<ApsMaterialDelivery> deliveries = new ArrayList<>();
     private List<ApsProductionActual> actuals = new ArrayList<>();
+    private List<ApsSetupMatrixEntry> setupMatrixEntries = new ArrayList<>();
 }

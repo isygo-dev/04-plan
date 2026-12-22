@@ -23,6 +23,8 @@ import eu.isygoit.dto.data.ScheduleProductionDashboardDto;
 import eu.isygoit.dto.data.ScheduleProductionEmployeeDto;
 import eu.isygoit.dto.data.ScheduleProductionGlobalDto;
 import eu.isygoit.dto.data.ScheduleProductionMachineSlotDto;
+import eu.isygoit.dto.data.ScheduleProductionStockSeriesDto;
+import eu.isygoit.dto.data.ScheduleMaterialReservationDto;
 import eu.isygoit.dto.data.ScheduleDependencyGraphDto;
 import eu.isygoit.dto.response.ScenarioComparison;
 import eu.isygoit.dto.data.MyScheduleDto;
@@ -32,6 +34,7 @@ import eu.isygoit.service.impl.ScheduleService;
 import eu.isygoit.service.impl.ScheduleArchiveService;
 import eu.isygoit.service.impl.SchedulePublicationService;
 import eu.isygoit.service.impl.ScheduleProductionAnalyticsService;
+import eu.isygoit.service.impl.ScheduleMaterialReservationService;
 import eu.isygoit.service.impl.UserPreferenceService;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -56,6 +59,7 @@ public class ScheduleController extends ControllerUtils implements ScheduleServi
     private final UserPreferenceService userPreferences;
     private final ScheduleArchiveService archives;
     private ScheduleProductionAnalyticsService productionAnalytics;
+    private ScheduleMaterialReservationService materialReservations;
 
     public ScheduleController(ScheduleService schedules, SchedulePublicationService publications,
                               UserPreferenceService userPreferences, ScheduleArchiveService archives) {
@@ -68,6 +72,11 @@ public class ScheduleController extends ControllerUtils implements ScheduleServi
     @Autowired
     void setProductionAnalytics(ScheduleProductionAnalyticsService productionAnalytics) {
         this.productionAnalytics = productionAnalytics;
+    }
+
+    @Autowired
+    void setMaterialReservations(ScheduleMaterialReservationService materialReservations) {
+        this.materialReservations = materialReservations;
     }
 
     @Override
@@ -179,6 +188,37 @@ public class ScheduleController extends ControllerUtils implements ScheduleServi
     }
 
     @Override
+    public ResponseEntity<List<ScheduleMaterialReservationDto>> materialReservations(Long id) {
+        return ResponseEntity.ok(materialReservations.list(
+                requestContextService().getCurrentContext().getSenderTenant(), id));
+    }
+
+    @Override
+    public ResponseEntity<ScheduleMaterialReservationDto> createMaterialReservation(
+            Long id, ScheduleMaterialReservationDto reservation) {
+        String tenant = requestContextService().getCurrentContext().getSenderTenant();
+        return executeMutation("create material reservation", "schedule", id, tenant,
+                () -> ResponseFactory.responseOk(materialReservations.create(tenant, id, reservation)));
+    }
+
+    @Override
+    public ResponseEntity<ScheduleMaterialReservationDto> updateMaterialReservation(
+            Long id, Long reservationId, ScheduleMaterialReservationDto reservation) {
+        String tenant = requestContextService().getCurrentContext().getSenderTenant();
+        return executeMutation("update material reservation", "schedule", id, tenant,
+                () -> ResponseFactory.responseOk(materialReservations.update(tenant, id, reservationId, reservation)));
+    }
+
+    @Override
+    public ResponseEntity<Void> deleteMaterialReservation(Long id, Long reservationId) {
+        String tenant = requestContextService().getCurrentContext().getSenderTenant();
+        return executeMutation("delete material reservation", "schedule", id, tenant, () -> {
+            materialReservations.delete(tenant, id, reservationId);
+            return ResponseFactory.responseNoContent();
+        });
+    }
+
+    @Override
     public ResponseEntity<ScheduleProductionGlobalDto> productionGlobal(Long id) {
         return ResponseEntity.ok(productionAnalytics.global(
                 requestContextService().getCurrentContext().getSenderTenant(), id));
@@ -187,6 +227,12 @@ public class ScheduleController extends ControllerUtils implements ScheduleServi
     @Override
     public ResponseEntity<List<ScheduleProductionMachineSlotDto>> productionMachines(Long id) {
         return ResponseEntity.ok(productionAnalytics.machines(
+                requestContextService().getCurrentContext().getSenderTenant(), id));
+    }
+
+    @Override
+    public ResponseEntity<List<ScheduleProductionStockSeriesDto>> productionStocks(Long id) {
+        return ResponseEntity.ok(productionAnalytics.stocks(
                 requestContextService().getCurrentContext().getSenderTenant(), id));
     }
 

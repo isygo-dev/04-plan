@@ -13,6 +13,8 @@ import java.util.List;
 @AllArgsConstructor
 @JsonIgnoreProperties(ignoreUnknown = true)
 public class ApsProductionModelView {
+    private List<ApsProjectRef> projects = new ArrayList<>();
     private List<ApsProductionLineOption> lines = new ArrayList<>();
+    private List<ApsMaterialRef> materials = new ArrayList<>();
     private List<ApsProductionActualView> actuals = new ArrayList<>();
 }

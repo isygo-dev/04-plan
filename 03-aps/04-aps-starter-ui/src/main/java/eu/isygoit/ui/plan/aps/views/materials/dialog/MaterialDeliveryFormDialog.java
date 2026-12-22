@@ -8,11 +8,11 @@ import com.vaadin.flow.component.textfield.IntegerField;
 import com.vaadin.flow.component.textfield.TextField;
 import eu.isygoit.dto.data.MaterialDeliveryDto;
 import eu.isygoit.dto.data.MaterialDto;
+import eu.isygoit.dto.data.ShiftTemplateDto;
 import eu.isygoit.enums.MaterialDeliveryStatus;
 import eu.isygoit.i18n.I18n;
 import eu.isygoit.plan.feign.aps.MaterialDeliveryFeignService;
-import eu.isygoit.plan.feign.workforce.WorkforceShiftTemplateRef;
-import eu.isygoit.plan.feign.workforce.WorkforceShiftTemplateFeignService;
+import eu.isygoit.plan.feign.workforce.ShiftTemplateFeignService;
 import eu.isygoit.ui.common.dialog.AbstractEditionDialog;
 import eu.isygoit.ui.plan.aps.views.common.ApsDialogLayout;
 import eu.isygoit.ui.plan.aps.views.common.ServiceErrors;
@@ -30,14 +30,14 @@ final class MaterialDeliveryFormDialog extends AbstractEditionDialog {
     private final MaterialDeliveryDto original;
     private final TextField reference = new TextField();
     private final DatePicker deliveryDate = new DatePicker();
-    private final ComboBox<WorkforceShiftTemplateRef> shift = new ComboBox<>();
+    private final ComboBox<ShiftTemplateDto> shift = new ComboBox<>();
     private final BigDecimalField quantity = new BigDecimalField();
     private final ComboBox<MaterialDeliveryStatus> status = new ComboBox<>();
     private final IntegerField delayHours = new IntegerField();
     private boolean shiftsLoaded;
 
     MaterialDeliveryFormDialog(MaterialDeliveryFeignService service,
-                               WorkforceShiftTemplateFeignService shiftService, MaterialDto material,
+                               ShiftTemplateFeignService shiftService, MaterialDto material,
                                MaterialDeliveryDto original, Runnable onSuccess) {
         super(I18n.t(original == null ? "aps.material.delivery.dialog.create"
                 : "aps.material.delivery.dialog.update"), onSuccess);
@@ -58,7 +58,7 @@ final class MaterialDeliveryFormDialog extends AbstractEditionDialog {
         deliveryDate.setLabel(I18n.t("aps.material.delivery.date"));
         deliveryDate.setRequiredIndicatorVisible(true);
         shift.setLabel(I18n.t("aps.material.delivery.shift"));
-        shift.setItemLabelGenerator(WorkforceShiftTemplateRef::getName);
+        shift.setItemLabelGenerator(ShiftTemplateDto::getName);
         quantity.setLabel(I18n.t("aps.material.delivery.quantity"));
         quantity.setRequiredIndicatorVisible(true);
         status.setLabel(I18n.t("aps.material.delivery.status"));
@@ -73,21 +73,25 @@ final class MaterialDeliveryFormDialog extends AbstractEditionDialog {
         return form;
     }
 
-    private void loadShifts(WorkforceShiftTemplateFeignService shiftService) {
+    private void loadShifts(ShiftTemplateFeignService shiftService) {
         try {
-            ResponseEntity<List<WorkforceShiftTemplateRef>> response = shiftService.findAllList();
+            ResponseEntity<List<ShiftTemplateDto>> response = shiftService.findAllList();
             if (response == null || !response.getStatusCode().is2xxSuccessful() || response.getBody() == null) {
                 throw new IllegalStateException("No shift-template response");
             }
-            List<WorkforceShiftTemplateRef> available = response.getBody().stream()
+            List<ShiftTemplateDto> available = response.getBody().stream()
                     .filter(value -> Boolean.TRUE.equals(value.getActive()))
                     .filter(value -> value.getSite() != null
                             && Objects.equals(value.getSite().getId(), material.getSiteId())).toList();
             if (original != null && original.getShiftTemplateId() != null && available.stream()
                     .noneMatch(value -> Objects.equals(value.getId(), original.getShiftTemplateId()))) {
                 available = new java.util.ArrayList<>(available);
-                available.add(new WorkforceShiftTemplateRef(original.getShiftTemplateId(), original.getShiftName(),
-                        false, null));
+                available.add(ShiftTemplateDto.builder()
+                        .id(original.getShiftTemplateId())
+                        .name(original.getShiftName())
+                        .active(false)
+                        .site(null)
+                        .build());
             }
             shift.setItems(available);
             shiftsLoaded = true;

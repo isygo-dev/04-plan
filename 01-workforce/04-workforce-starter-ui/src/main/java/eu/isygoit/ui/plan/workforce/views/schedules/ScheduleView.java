@@ -687,15 +687,24 @@ public class ScheduleView extends Div {
         subTabs.add(new Tab(I18n.t("schedule.production.tab.lines")),
                 productionLinesPanel(schedule, metrics));
         subTabs.add(new Tab(I18n.t("schedule.production.tab.orders")), productionOrdersPanel(schedule));
-        subTabs.add(new Tab(I18n.t("schedule.production.tab.stocks")), productionStocksPanel());
+        subTabs.add(new Tab(I18n.t("schedule.production.tab.stocks")), productionStocksPanel(schedule));
         production.add(subTabs);
         return production;
     }
 
-    private Component productionStocksPanel() {
-        return ScheduleWidgets.panel(I18n.t("schedule.production.tab.stocks"), null,
-                ScheduleWidgets.callout(VaadinIcon.INFO_CIRCLE_O, "info",
-                        I18n.t("schedule.production.stocks.notAvailable")));
+    private Component productionStocksPanel(ScheduleDto schedule) {
+        Div content = ScheduleWidgets.box("schedule-stock-panel");
+        try {
+            List<ScheduleProductionStockSeriesDto> stocks = requireBody(service.productionStocks(schedule.id()),
+                    "Production stock metrics are unavailable.");
+            content.add(new ScheduleProductionStockChart(stocks));
+        } catch (RuntimeException exception) {
+            log.warn("Failed to load production stock metrics for schedule {}", schedule.id(), exception);
+            content.add(ScheduleWidgets.callout(VaadinIcon.WARNING, "warning",
+                    I18n.t("schedule.production.stocks.loadError")));
+        }
+        content.add(new ScheduleMaterialReservationEditor(schedule, service, productionModels));
+        return ScheduleWidgets.panel(I18n.t("schedule.production.tab.stocks"), null, content);
     }
 
     private Component productionLinesPanel(ScheduleDto schedule, ScheduleMetricsDto metrics) {

@@ -12,8 +12,8 @@ import com.vaadin.flow.component.textfield.IntegerField;
 import com.vaadin.flow.component.textfield.TextField;
 import eu.isygoit.dto.data.LineMachineNeedDto;
 import eu.isygoit.dto.data.LineNeedMachineDto;
+import eu.isygoit.dto.data.MachineDto;
 import eu.isygoit.i18n.I18n;
-import eu.isygoit.plan.feign.workforce.WorkforceMachineRef;
 import eu.isygoit.ui.plan.aps.views.common.ApsFieldHelp;
 
 import java.util.ArrayList;
@@ -32,7 +32,7 @@ public class LineNeedsEditor extends VerticalLayout {
 
     private final List<NeedRow> rows = new ArrayList<>();
     private final VerticalLayout rowsBox = new VerticalLayout();
-    private List<WorkforceMachineRef> candidates = List.of();
+    private List<MachineDto> candidates = List.of();
 
     public LineNeedsEditor() {
         setPadding(false);
@@ -49,11 +49,11 @@ public class LineNeedsEditor extends VerticalLayout {
     /**
      * Sets the machines that can be chosen (the active machines of the site of the project).
      */
-    public void setCandidates(List<WorkforceMachineRef> machines) {
+    public void setCandidates(List<MachineDto> machines) {
         this.candidates = machines == null ? List.of() : machines;
         for (NeedRow row : rows) {
             for (MachineRow machineRow : row.machineRows) {
-                WorkforceMachineRef current = machineRow.machine.getValue();
+                MachineDto current = machineRow.machine.getValue();
                 machineRow.machine.setItems(candidates);
                 if (current != null) {
                     candidates.stream().filter(value -> current.getId().equals(value.getId())).findFirst()
@@ -93,7 +93,7 @@ public class LineNeedsEditor extends VerticalLayout {
         List<LineNeedMachineDto> result = new ArrayList<>();
         for (NeedRow row : rows) {
             for (MachineRow machineRow : row.machineRows) {
-                WorkforceMachineRef machine = machineRow.machine.getValue();
+                MachineDto machine = machineRow.machine.getValue();
                 if (machine != null) {
                     result.add(new LineNeedMachineDto(row.label.getValue().trim(), machine.getId(),
                             machine.getCode(), machine.getName(),
@@ -123,7 +123,7 @@ public class LineNeedsEditor extends VerticalLayout {
             }
             Set<Long> chosen = new HashSet<>();
             for (MachineRow machineRow : row.machineRows) {
-                WorkforceMachineRef machine = machineRow.machine.getValue();
+                MachineDto machine = machineRow.machine.getValue();
                 if (machine != null && !chosen.add(machine.getId())) {
                     return Optional.of(I18n.t("aps.line.error.need.machine.duplicate", label));
                 }
@@ -189,7 +189,7 @@ public class LineNeedsEditor extends VerticalLayout {
     }
 
     private final class MachineRow {
-        private final ComboBox<WorkforceMachineRef> machine = new ComboBox<>();
+        private final ComboBox<MachineDto> machine = new ComboBox<>();
         private final IntegerField speed = new IntegerField();
         private HorizontalLayout layout;
 

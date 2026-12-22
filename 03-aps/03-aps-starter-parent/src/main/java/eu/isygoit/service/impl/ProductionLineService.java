@@ -4,6 +4,9 @@ import eu.isygoit.annotation.InjectCodeGen;
 import eu.isygoit.annotation.InjectRepository;
 import eu.isygoit.com.rest.service.tenancy.CodeAssignableTenantService;
 import eu.isygoit.constants.TenantConstants;
+import eu.isygoit.dto.data.MachineDto;
+import eu.isygoit.dto.data.ShiftTemplateDto;
+import eu.isygoit.dto.data.SkillDto;
 import eu.isygoit.exception.BadRequestException;
 import eu.isygoit.exception.ObjectNotFoundException;
 import eu.isygoit.enums.LineDependencyType;
@@ -19,9 +22,6 @@ import eu.isygoit.model.ProductionLine;
 import eu.isygoit.model.Material;
 import eu.isygoit.model.Project;
 import eu.isygoit.model.schema.SchemaColumnConstantName;
-import eu.isygoit.remote.workforce.WorkforceMachineRef;
-import eu.isygoit.remote.workforce.WorkforceShiftTemplateRef;
-import eu.isygoit.remote.workforce.WorkforceSkillRef;
 import eu.isygoit.repository.ProductionLineRepository;
 import eu.isygoit.repository.ProductionOrderRepository;
 import eu.isygoit.repository.MaterialRepository;
@@ -170,7 +170,7 @@ public class ProductionLineService extends CodeAssignableTenantService<Long, Pro
                 || line.getSupervisorMinLevel() > 5) {
             throw new BadRequestException("The supervisor skill level must be between 1 and 5.");
         }
-        WorkforceSkillRef skill = workforce.requireActiveSkill(line.getSupervisorSkillId());
+        SkillDto skill = workforce.requireActiveSkill(line.getSupervisorSkillId());
         line.setSupervisorSkillName(skill.getName());
     }
 
@@ -182,7 +182,7 @@ public class ProductionLineService extends CodeAssignableTenantService<Long, Pro
                 if (shift == null || shift.getShiftTemplateId() == null || !seen.add(shift.getShiftTemplateId())) {
                     throw new BadRequestException("Each allowed shift must be unique and have an id.");
                 }
-                WorkforceShiftTemplateRef ref = workforce.requireActiveShift(shift.getShiftTemplateId(),
+                ShiftTemplateDto ref = workforce.requireActiveShift(shift.getShiftTemplateId(),
                         line.getSiteId());
                 normalized.add(new LineShift(ref.getId(), ref.getName()));
             }
@@ -208,7 +208,7 @@ public class ProductionLineService extends CodeAssignableTenantService<Long, Pro
             }
         }
 
-        Map<Long, WorkforceMachineRef> resolved = new HashMap<>();
+        Map<Long, MachineDto> resolved = new HashMap<>();
         Map<String, Set<Long>> machinesByNeed = new HashMap<>();
         List<LineNeedMachine> normalizedMachines = new ArrayList<>();
         if (line.getNeedMachines() != null) {
@@ -229,7 +229,7 @@ public class ProductionLineService extends CodeAssignableTenantService<Long, Pro
                 if (speed < 1 || speed > 200) {
                     throw new BadRequestException("The machine speed must be between 1 and 200 percent.");
                 }
-                WorkforceMachineRef machine = resolved.computeIfAbsent(row.getMachineId(),
+                MachineDto machine = resolved.computeIfAbsent(row.getMachineId(),
                         id -> workforce.requireActiveMachine(id, line.getSiteId()));
                 normalizedMachines.add(new LineNeedMachine(need.getLabel(), machine.getId(), machine.getCode(),
                         machine.getName(), speed));

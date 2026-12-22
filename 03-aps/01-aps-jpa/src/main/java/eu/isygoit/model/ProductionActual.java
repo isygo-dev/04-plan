@@ -6,8 +6,10 @@ import eu.isygoit.model.schema.SchemaColumnConstantName;
 import eu.isygoit.model.schema.SchemaConstantSize;
 import eu.isygoit.model.schema.SchemaFkConstantName;
 import eu.isygoit.model.schema.SchemaIndexConstantName;
+import eu.isygoit.model.schema.SchemaSequenceConstantName;
 import eu.isygoit.model.schema.SchemaTableConstantName;
 import eu.isygoit.model.schema.SchemaUcConstantName;
+
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.FetchType;
@@ -21,6 +23,7 @@ import jakarta.persistence.ManyToOne;
 import jakarta.persistence.SequenceGenerator;
 import jakarta.persistence.Table;
 import jakarta.persistence.UniqueConstraint;
+
 import lombok.AccessLevel;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
@@ -28,8 +31,9 @@ import lombok.Data;
 import lombok.NoArgsConstructor;
 import lombok.Setter;
 import lombok.experimental.SuperBuilder;
-import org.hibernate.annotations.DynamicUpdate;
+
 import org.hibernate.annotations.ColumnDefault;
+import org.hibernate.annotations.DynamicUpdate;
 
 import java.time.LocalDate;
 
@@ -52,9 +56,9 @@ import java.time.LocalDate;
 public class ProductionActual extends AuditableEntity<Long> implements ITenantAssignable {
 
     @Id
-    @SequenceGenerator(name = "production_actual_seq_generator", sequenceName = "production_actual_sequence",
+    @SequenceGenerator(name = SchemaSequenceConstantName.GEN_PRODUCTION_ACTUAL, sequenceName = SchemaSequenceConstantName.SEQ_PRODUCTION_ACTUAL,
             allocationSize = 1)
-    @GeneratedValue(strategy = GenerationType.SEQUENCE, generator = "production_actual_seq_generator")
+    @GeneratedValue(strategy = GenerationType.SEQUENCE, generator = SchemaSequenceConstantName.GEN_PRODUCTION_ACTUAL)
     @Column(name = SchemaColumnConstantName.C_ID, updatable = false, nullable = false)
     @Setter(AccessLevel.NONE)
     private Long id;
@@ -93,3 +97,4 @@ public class ProductionActual extends AuditableEntity<Long> implements ITenantAs
     @Column(name = SchemaColumnConstantName.C_COMMENT, length = 1000)
     private String comment;
 }
+

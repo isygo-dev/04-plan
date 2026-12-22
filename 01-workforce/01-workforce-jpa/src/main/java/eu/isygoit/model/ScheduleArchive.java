@@ -2,6 +2,11 @@ package eu.isygoit.model;
 
 import eu.isygoit.constants.TenantConstants;
 import eu.isygoit.model.jakarta.AuditableEntity;
+import eu.isygoit.model.schema.SchemaColumnConstantName;
+import eu.isygoit.model.schema.SchemaIndexConstantName;
+import eu.isygoit.model.schema.SchemaSequenceConstantName;
+import eu.isygoit.model.schema.SchemaTableConstantName;
+
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.GeneratedValue;
@@ -10,10 +15,12 @@ import jakarta.persistence.Id;
 import jakarta.persistence.Index;
 import jakarta.persistence.SequenceGenerator;
 import jakarta.persistence.Table;
+
 import lombok.AllArgsConstructor;
 import lombok.Data;
 import lombok.NoArgsConstructor;
 import lombok.experimental.SuperBuilder;
+
 import org.hibernate.annotations.ColumnDefault;
 
 import java.time.Instant;
@@ -29,53 +36,54 @@ import java.time.LocalDate;
 @NoArgsConstructor
 @AllArgsConstructor
 @Entity
-@Table(name = "T_WORKFORCE_SCHEDULE_ARCHIVE",
-        indexes = @Index(name = "IDX_WORKFORCE_SCHEDULE_ARCHIVE_TENANT", columnList = "tenant,archived_at"))
+@Table(name = SchemaTableConstantName.T_WORKFORCE_SCHEDULE_ARCHIVE,
+        indexes = @Index(name = SchemaIndexConstantName.IDX_WORKFORCE_SCHEDULE_ARCHIVE_TENANT, columnList = SchemaColumnConstantName.C_TENANT + "," + SchemaColumnConstantName.C_ARCHIVED_AT))
 public class ScheduleArchive extends AuditableEntity<Long> implements ITenantAssignable {
 
     @Id
-    @SequenceGenerator(name = "workforce_schedule_archive_seq",
-            sequenceName = "workforce_schedule_archive_sequence", allocationSize = 1)
-    @GeneratedValue(strategy = GenerationType.SEQUENCE, generator = "workforce_schedule_archive_seq")
-    @Column(name = "id", nullable = false, updatable = false)
+    @SequenceGenerator(name = SchemaSequenceConstantName.GEN_WORKFORCE_SCHEDULE_ARCHIVE,
+            sequenceName = SchemaSequenceConstantName.SEQ_WORKFORCE_SCHEDULE_ARCHIVE, allocationSize = 1)
+    @GeneratedValue(strategy = GenerationType.SEQUENCE, generator = SchemaSequenceConstantName.GEN_WORKFORCE_SCHEDULE_ARCHIVE)
+    @Column(name = SchemaColumnConstantName.C_ID, nullable = false, updatable = false)
     private Long id;
 
-    @Column(name = "tenant", nullable = false, updatable = false, length = 100)
+    @Column(name = SchemaColumnConstantName.C_TENANT, nullable = false, updatable = false, length = 100)
     @ColumnDefault("'" + TenantConstants.DEFAULT_TENANT_NAME + "'")
     private String tenant;
 
-    @Column(name = "schedule_code", nullable = false, updatable = false, length = 50)
+    @Column(name = SchemaColumnConstantName.C_SCHEDULE_CODE, nullable = false, updatable = false, length = 50)
     private String scheduleCode;
 
-    @Column(name = "site_name", length = 100)
+    @Column(name = SchemaColumnConstantName.C_SITE_NAME, length = 100)
     private String siteName;
 
-    @Column(name = "rule_set_name", length = 100)
+    @Column(name = SchemaColumnConstantName.C_RULE_SET_NAME, length = 100)
     private String ruleSetName;
 
-    @Column(name = "start_date", nullable = false)
+    @Column(name = SchemaColumnConstantName.C_START_DATE, nullable = false)
     private LocalDate startDate;
 
-    @Column(name = "end_date", nullable = false)
+    @Column(name = SchemaColumnConstantName.C_END_DATE, nullable = false)
     private LocalDate endDate;
 
     /** Version of the last publication at archive time. */
-    @Column(name = "publication_version")
+    @Column(name = SchemaColumnConstantName.C_PUBLICATION_VERSION)
     private Integer publicationVersion;
 
-    @Column(name = "published_at")
+    @Column(name = SchemaColumnConstantName.C_PUBLISHED_AT)
     private Instant publishedAt;
 
-    @Column(name = "assignment_count", nullable = false)
+    @Column(name = SchemaColumnConstantName.C_ASSIGNMENT_COUNT, nullable = false)
     private Integer assignmentCount;
 
-    @Column(name = "archived_at", nullable = false)
+    @Column(name = SchemaColumnConstantName.C_ARCHIVED_AT, nullable = false)
     private Instant archivedAt;
 
-    @Column(name = "archived_by", length = 150)
+    @Column(name = SchemaColumnConstantName.C_ARCHIVED_BY, length = 150)
     private String archivedBy;
 
     /** JSON of the schedule (with assignments and findings) and of its publication history. */
-    @Column(name = "snapshot_json", nullable = false, length = 10_000_000)
+    @Column(name = SchemaColumnConstantName.C_SNAPSHOT_JSON, nullable = false, length = 10_000_000)
     private String snapshotJson;
 }
+

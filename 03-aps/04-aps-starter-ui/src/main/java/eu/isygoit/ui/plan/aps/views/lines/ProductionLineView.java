@@ -13,9 +13,9 @@ import eu.isygoit.plan.feign.aps.ProductionActualFeignService;
 import eu.isygoit.plan.feign.aps.MaterialFeignService;
 import eu.isygoit.plan.feign.aps.ProductionLineFeignService;
 import eu.isygoit.plan.feign.aps.ProjectFeignService;
-import eu.isygoit.plan.feign.workforce.WorkforceMachineFeignService;
-import eu.isygoit.plan.feign.workforce.WorkforceShiftTemplateFeignService;
-import eu.isygoit.plan.feign.workforce.WorkforceSkillFeignService;
+import eu.isygoit.plan.feign.workforce.MachineFeignService;
+import eu.isygoit.plan.feign.workforce.ShiftTemplateFeignService;
+import eu.isygoit.plan.feign.workforce.SkillFeignService;
 import eu.isygoit.ui.common.view.AbstractPaginatedView;
 import eu.isygoit.ui.plan.aps.layout.ApsMainLayout;
 import eu.isygoit.ui.plan.aps.views.common.ApsCriteriaSupport;
@@ -43,16 +43,16 @@ public class ProductionLineView extends AbstractPaginatedView<ProductionLineDto>
     private final ProductionActualFeignService actuals;
     private final MaterialFeignService materials;
     private final ProjectFeignService projects;
-    private final WorkforceMachineFeignService machines;
-    private final WorkforceSkillFeignService skills;
-    private final WorkforceShiftTemplateFeignService shifts;
+    private final MachineFeignService machines;
+    private final SkillFeignService skills;
+    private final ShiftTemplateFeignService shifts;
 
     @Autowired
     public ProductionLineView(ProductionLineFeignService service, ProductionActualFeignService actuals,
                               MaterialFeignService materials,
                               ProjectFeignService projects,
-                              WorkforceMachineFeignService machines, WorkforceSkillFeignService skills,
-                              WorkforceShiftTemplateFeignService shifts) {
+                              MachineFeignService machines, SkillFeignService skills,
+                              ShiftTemplateFeignService shifts) {
         this.service = service;
         this.actuals = actuals;
         this.materials = materials;

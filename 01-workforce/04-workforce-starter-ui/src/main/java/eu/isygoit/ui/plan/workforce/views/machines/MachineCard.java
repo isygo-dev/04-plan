@@ -34,6 +34,8 @@ public final class MachineCard extends BaseCard<MachineView, Void> {
     protected List<Button> buildActionButtons() {
         return List.of(WorkforceCardActions.icon(VaadinIcon.EYE,
                         "common.action.view", () -> parentView.openDetailsDialog(item)),
+                WorkforceCardActions.icon(VaadinIcon.WARNING,
+                        "machine.unavailability.quick.action", () -> parentView.openQuickBreakdown(item)),
                 WorkforceCardActions.icon(VaadinIcon.EDIT,
                         "workforce.card.action.edit.tooltip", () -> parentView.openUpdateDialog(item)));
     }

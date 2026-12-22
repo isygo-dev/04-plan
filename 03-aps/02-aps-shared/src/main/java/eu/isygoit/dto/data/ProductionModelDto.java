@@ -49,4 +49,7 @@ public class ProductionModelDto {
 
     @Builder.Default
     private List<ProductionActualDto> actuals = new ArrayList<>();
+
+    @Builder.Default
+    private List<SetupMatrixEntryDto> setupMatrixEntries = new ArrayList<>();
 }

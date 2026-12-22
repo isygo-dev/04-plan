@@ -8,8 +8,10 @@ import eu.isygoit.model.jakarta.AuditableEntity;
 import eu.isygoit.model.schema.SchemaColumnConstantName;
 import eu.isygoit.model.schema.SchemaConstantSize;
 import eu.isygoit.model.schema.SchemaIndexConstantName;
+import eu.isygoit.model.schema.SchemaSequenceConstantName;
 import eu.isygoit.model.schema.SchemaTableConstantName;
 import eu.isygoit.model.schema.SchemaUcConstantName;
+
 import jakarta.persistence.CollectionTable;
 import jakarta.persistence.Column;
 import jakarta.persistence.ElementCollection;
@@ -26,11 +28,13 @@ import jakarta.persistence.OrderColumn;
 import jakarta.persistence.SequenceGenerator;
 import jakarta.persistence.Table;
 import jakarta.persistence.UniqueConstraint;
+
 import lombok.AllArgsConstructor;
 import lombok.Builder;
 import lombok.Data;
 import lombok.NoArgsConstructor;
 import lombok.experimental.SuperBuilder;
+
 import org.hibernate.annotations.ColumnDefault;
 import org.hibernate.annotations.DynamicUpdate;
 
@@ -51,9 +55,9 @@ import java.util.List;
 public class RuleSet extends AuditableEntity<Long> implements ITenantAssignable, ICodeAssignable {
 
     @Id
-    @SequenceGenerator(name = "workforce_rule_set_seq_generator",
-            sequenceName = "workforce_rule_set_sequence", allocationSize = 1)
-    @GeneratedValue(strategy = GenerationType.SEQUENCE, generator = "workforce_rule_set_seq_generator")
+    @SequenceGenerator(name = SchemaSequenceConstantName.GEN_WORKFORCE_RULE_SET,
+            sequenceName = SchemaSequenceConstantName.SEQ_WORKFORCE_RULE_SET, allocationSize = 1)
+    @GeneratedValue(strategy = GenerationType.SEQUENCE, generator = SchemaSequenceConstantName.GEN_WORKFORCE_RULE_SET)
     @Column(name = SchemaColumnConstantName.C_ID, updatable = false, nullable = false)
     private Long id;
 
@@ -91,26 +95,26 @@ public class RuleSet extends AuditableEntity<Long> implements ITenantAssignable,
 
     /** Default break handling in the hour limits (levels 1 and 2) of the schedules built with this rule set. */
     @Enumerated(EnumType.STRING)
-    @Column(name = "break_load_mode", length = 30)
+    @Column(name = SchemaColumnConstantName.C_BREAK_LOAD_MODE, length = 30)
     @ColumnDefault("'IGNORE'")
     @Builder.Default
     private BreakLoadMode breakLoadMode = BreakLoadMode.IGNORE;
 
     /** Default machine coverage policy during breaks (level 3) of the schedules built with this rule set. */
     @Enumerated(EnumType.STRING)
-    @Column(name = "break_coverage_policy", length = 30)
+    @Column(name = SchemaColumnConstantName.C_BREAK_COVERAGE_POLICY, length = 30)
     @ColumnDefault("'MACHINE_STOPS'")
     @Builder.Default
     private BreakCoveragePolicy breakCoveragePolicy = BreakCoveragePolicy.MACHINE_STOPS;
 
     /** Default half-width in minutes of the window in which breaks can be moved (STAGGER). */
-    @Column(name = "break_stagger_window_minutes")
+    @Column(name = SchemaColumnConstantName.C_BREAK_STAGGER_WINDOW_MINUTES)
     @ColumnDefault("30")
     @Builder.Default
     private Integer breakStaggerWindowMinutes = 30;
 
     /** Default share (percent) of a machine's operators that must stay present during breaks. */
-    @Column(name = "break_min_present_percent")
+    @Column(name = SchemaColumnConstantName.C_BREAK_MIN_PRESENT_PERCENT)
     @ColumnDefault("50")
     @Builder.Default
     private Integer breakMinPresentPercent = 50;
@@ -122,3 +126,4 @@ public class RuleSet extends AuditableEntity<Long> implements ITenantAssignable,
     @OrderColumn(name = SchemaColumnConstantName.C_ORDER_INDEX)
     private List<WorkforceRule> rules = new ArrayList<>();
 }
+

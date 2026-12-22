@@ -8,11 +8,11 @@ import com.vaadin.flow.component.html.Span;
 import com.vaadin.flow.component.textfield.TextArea;
 import com.vaadin.flow.component.textfield.TextField;
 import eu.isygoit.dto.data.ProjectDto;
+import eu.isygoit.dto.data.SiteDto;
 import eu.isygoit.enums.ProductionPriority;
 import eu.isygoit.i18n.I18n;
 import eu.isygoit.plan.feign.aps.ProjectFeignService;
-import eu.isygoit.plan.feign.workforce.WorkforceSiteFeignService;
-import eu.isygoit.plan.feign.workforce.WorkforceSiteRef;
+import eu.isygoit.plan.feign.workforce.SiteFeignService;
 import eu.isygoit.ui.common.dialog.AbstractEditionDialog;
 import eu.isygoit.ui.common.notification.AppNotifications;
 import eu.isygoit.ui.plan.aps.views.common.ApsDialogLayout;
@@ -35,7 +35,7 @@ public final class ProjectFormDialog extends AbstractEditionDialog {
     private final ProjectView parent;
     private final ProjectFeignService service;
     private final ProjectDto original;
-    private final ComboBox<WorkforceSiteRef> site = new ComboBox<>();
+    private final ComboBox<SiteDto> site = new ComboBox<>();
     private final TextField code = new TextField();
     private final TextField name = new TextField();
     private final ComboBox<ProductionPriority> priority = new ComboBox<>();
@@ -46,7 +46,7 @@ public final class ProjectFormDialog extends AbstractEditionDialog {
     private final Checkbox active = new Checkbox();
     private boolean referencesLoaded;
 
-    public ProjectFormDialog(ProjectView parent, ProjectFeignService service, WorkforceSiteFeignService siteService,
+    public ProjectFormDialog(ProjectView parent, ProjectFeignService service, SiteFeignService siteService,
                       ProjectDto original, Runnable onSuccess) {
         super(I18n.t(original == null ? "aps.project.dialog.create" : "aps.project.dialog.update"), onSuccess);
         this.parent = parent;
@@ -101,18 +101,22 @@ public final class ProjectFormDialog extends AbstractEditionDialog {
         colorPreview.getStyle().set("background", valid ? value : "transparent");
     }
 
-    private void loadSites(WorkforceSiteFeignService siteService) {
+    private void loadSites(SiteFeignService siteService) {
         try {
-            ResponseEntity<List<WorkforceSiteRef>> response = siteService.findAllList();
+            ResponseEntity<List<SiteDto>> response = siteService.findAllList();
             if (response == null || !response.getStatusCode().is2xxSuccessful() || response.getBody() == null) {
                 throw new IllegalStateException("No site response");
             }
-            List<WorkforceSiteRef> available = new ArrayList<>(response.getBody().stream()
+            List<SiteDto> available = new ArrayList<>(response.getBody().stream()
                     .filter(value -> Boolean.TRUE.equals(value.getActive())).toList());
             if (original != null && original.getSiteId() != null && available.stream()
                     .noneMatch(value -> Objects.equals(value.getId(), original.getSiteId()))) {
-                available.add(new WorkforceSiteRef(original.getSiteId(), original.getSiteCode(),
-                        original.getSiteName(), Boolean.FALSE));
+                SiteDto inactiveSite = new SiteDto();
+                inactiveSite.setId(original.getSiteId());
+                inactiveSite.setCode(original.getSiteCode());
+                inactiveSite.setName(original.getSiteName());
+                inactiveSite.setActive(Boolean.FALSE);
+                available.add(inactiveSite);
             }
             site.setItems(available);
             referencesLoaded = true;

@@ -1,14 +1,14 @@
 package eu.isygoit.service.impl;
 
+import eu.isygoit.dto.data.MachineDto;
+import eu.isygoit.dto.data.ShiftTemplateDto;
+import eu.isygoit.dto.data.SiteDto;
+import eu.isygoit.dto.data.SkillDto;
 import eu.isygoit.exception.BadRequestException;
-import eu.isygoit.remote.workforce.WorkforceMachineFeignService;
-import eu.isygoit.remote.workforce.WorkforceMachineRef;
-import eu.isygoit.remote.workforce.WorkforceShiftTemplateFeignService;
-import eu.isygoit.remote.workforce.WorkforceShiftTemplateRef;
-import eu.isygoit.remote.workforce.WorkforceSiteFeignService;
-import eu.isygoit.remote.workforce.WorkforceSiteRef;
-import eu.isygoit.remote.workforce.WorkforceSkillFeignService;
-import eu.isygoit.remote.workforce.WorkforceSkillRef;
+import eu.isygoit.remote.workforce.MachineFeignService;
+import eu.isygoit.remote.workforce.ShiftTemplateFeignService;
+import eu.isygoit.remote.workforce.SiteFeignService;
+import eu.isygoit.remote.workforce.SkillFeignService;
 import feign.FeignException;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.ResponseEntity;
@@ -27,13 +27,13 @@ import java.util.function.Supplier;
 @Service
 public class WorkforceReferenceService {
 
-    private final WorkforceSiteFeignService sites;
-    private final WorkforceMachineFeignService machines;
-    private final WorkforceSkillFeignService skills;
-    private final WorkforceShiftTemplateFeignService shifts;
+    private final SiteFeignService sites;
+    private final MachineFeignService machines;
+    private final SkillFeignService skills;
+    private final ShiftTemplateFeignService shifts;
 
-    public WorkforceReferenceService(WorkforceSiteFeignService sites, WorkforceMachineFeignService machines,
-                                     WorkforceSkillFeignService skills, WorkforceShiftTemplateFeignService shifts) {
+    public WorkforceReferenceService(SiteFeignService sites, MachineFeignService machines,
+                                     SkillFeignService skills, ShiftTemplateFeignService shifts) {
         this.sites = sites;
         this.machines = machines;
         this.skills = skills;
@@ -45,11 +45,11 @@ public class WorkforceReferenceService {
      * @return the active site
      * @throws BadRequestException when the site does not exist, is inactive, or Workforce cannot be reached
      */
-    public WorkforceSiteRef requireActiveSite(Long siteId) {
+    public SiteDto requireActiveSite(Long siteId) {
         if (siteId == null) {
             throw new BadRequestException("A site is required.");
         }
-        WorkforceSiteRef site = fetch("site", siteId, () -> sites.findById(siteId));
+        SiteDto site = fetch("site", siteId, () -> sites.findById(siteId));
         if (site == null || site.getId() == null) {
             throw new BadRequestException("The selected site does not exist in Workforce.");
         }
@@ -65,11 +65,11 @@ public class WorkforceReferenceService {
      * @return the active machine
      * @throws BadRequestException when the machine is unknown, inactive, of another site, or Workforce is unreachable
      */
-    public WorkforceMachineRef requireActiveMachine(Long machineId, Long siteId) {
+    public MachineDto requireActiveMachine(Long machineId, Long siteId) {
         if (machineId == null) {
             throw new BadRequestException("A machine is required.");
         }
-        WorkforceMachineRef machine = fetch("machine", machineId, () -> machines.findById(machineId));
+        MachineDto machine = fetch("machine", machineId, () -> machines.findById(machineId));
         if (machine == null || machine.getId() == null) {
             throw new BadRequestException("The machine " + machineId + " does not exist in Workforce.");
         }
@@ -88,11 +88,11 @@ public class WorkforceReferenceService {
      * @return the active skill
      * @throws BadRequestException when the skill is unknown, inactive, or Workforce is unreachable
      */
-    public WorkforceSkillRef requireActiveSkill(Long skillId) {
+    public SkillDto requireActiveSkill(Long skillId) {
         if (skillId == null) {
             throw new BadRequestException("A skill is required.");
         }
-        WorkforceSkillRef skill = fetch("skill", skillId, () -> skills.findById(skillId));
+        SkillDto skill = fetch("skill", skillId, () -> skills.findById(skillId));
         if (skill == null || skill.getId() == null) {
             throw new BadRequestException("The skill " + skillId + " does not exist in Workforce.");
         }
@@ -108,11 +108,11 @@ public class WorkforceReferenceService {
      * @return the active shift template
      * @throws BadRequestException when the shift is unknown, inactive, of another site, or Workforce is unreachable
      */
-    public WorkforceShiftTemplateRef requireActiveShift(Long shiftTemplateId, Long siteId) {
+    public ShiftTemplateDto requireActiveShift(Long shiftTemplateId, Long siteId) {
         if (shiftTemplateId == null) {
             throw new BadRequestException("A shift is required.");
         }
-        WorkforceShiftTemplateRef shift = fetch("shift", shiftTemplateId, () -> shifts.findById(shiftTemplateId));
+        ShiftTemplateDto shift = fetch("shift", shiftTemplateId, () -> shifts.findById(shiftTemplateId));
         if (shift == null || shift.getId() == null) {
             throw new BadRequestException("The shift " + shiftTemplateId + " does not exist in Workforce.");
         }
@@ -125,19 +125,19 @@ public class WorkforceReferenceService {
         return shift;
     }
 
-    public WorkforceSiteRef requireActiveSiteCode(String code) {
+    public SiteDto requireActiveSiteCode(String code) {
         return newCodeLookup().requireActiveSiteCode(code);
     }
 
-    public WorkforceMachineRef requireActiveMachineCode(String code, Long siteId) {
+    public MachineDto requireActiveMachineCode(String code, Long siteId) {
         return newCodeLookup().requireActiveMachineCode(code, siteId);
     }
 
-    public WorkforceSkillRef requireActiveSkillCode(String code) {
+    public SkillDto requireActiveSkillCode(String code) {
         return newCodeLookup().requireActiveSkillCode(code);
     }
 
-    public WorkforceShiftTemplateRef requireActiveShiftCode(String code, Long siteId) {
+    public ShiftTemplateDto requireActiveShiftCode(String code, Long siteId) {
         return newCodeLookup().requireActiveShiftCode(code, siteId);
     }
 
@@ -146,16 +146,16 @@ public class WorkforceReferenceService {
     }
 
     public final class CodeLookup {
-        private final CachedList<WorkforceSiteRef> siteValues = new CachedList<>();
-        private final CachedList<WorkforceMachineRef> machineValues = new CachedList<>();
-        private final CachedList<WorkforceSkillRef> skillValues = new CachedList<>();
-        private final CachedList<WorkforceShiftTemplateRef> shiftValues = new CachedList<>();
+        private final CachedList<SiteDto> siteValues = new CachedList<>();
+        private final CachedList<MachineDto> machineValues = new CachedList<>();
+        private final CachedList<SkillDto> skillValues = new CachedList<>();
+        private final CachedList<ShiftTemplateDto> shiftValues = new CachedList<>();
 
         private CodeLookup() {
         }
 
-        public WorkforceSiteRef requireActiveSiteCode(String code) {
-            WorkforceSiteRef site = byCode("site", code, values("site", siteValues, sites::findAllList))
+        public SiteDto requireActiveSiteCode(String code) {
+            SiteDto site = byCode("site", code, values("site", siteValues, sites::findAllList))
                     .orElseThrow(() -> new BadRequestException(
                             "The site code '" + code + "' does not exist in Workforce."));
             if (site.getId() == null) {
@@ -167,8 +167,8 @@ public class WorkforceReferenceService {
             return site;
         }
 
-        public WorkforceMachineRef requireActiveMachineCode(String code, Long siteId) {
-            WorkforceMachineRef machine = byCode("machine", code,
+        public MachineDto requireActiveMachineCode(String code, Long siteId) {
+            MachineDto machine = byCode("machine", code,
                     values("machine", machineValues, machines::findAllList))
                     .orElseThrow(() -> new BadRequestException("The machine code '" + code
                             + "' does not exist in Workforce."));
@@ -184,8 +184,8 @@ public class WorkforceReferenceService {
             return machine;
         }
 
-        public WorkforceSkillRef requireActiveSkillCode(String code) {
-            WorkforceSkillRef skill = byCode("skill", code, values("skill", skillValues, skills::findAllList))
+        public SkillDto requireActiveSkillCode(String code) {
+            SkillDto skill = byCode("skill", code, values("skill", skillValues, skills::findAllList))
                     .orElseThrow(() -> new BadRequestException("The skill code '" + code
                             + "' does not exist in Workforce."));
             if (skill.getId() == null) {
@@ -197,8 +197,8 @@ public class WorkforceReferenceService {
             return skill;
         }
 
-        public WorkforceShiftTemplateRef requireActiveShiftCode(String code, Long siteId) {
-            WorkforceShiftTemplateRef shift = byCode("shift", code,
+        public ShiftTemplateDto requireActiveShiftCode(String code, Long siteId) {
+            ShiftTemplateDto shift = byCode("shift", code,
                     values("shift", shiftValues, shifts::findAllList))
                     .orElseThrow(() -> new BadRequestException("The shift code '" + code
                             + "' does not exist in Workforce."));
@@ -256,17 +256,17 @@ public class WorkforceReferenceService {
     }
 
     private String codeOf(Object value) {
-        if (value instanceof WorkforceSiteRef site) {
+        if (value instanceof SiteDto site) {
             return site.getCode() == null ? null : site.getCode().trim().toLowerCase(Locale.ROOT);
         }
-        if (value instanceof WorkforceMachineRef machine) {
+        if (value instanceof MachineDto machine) {
             return machine.getCode() == null ? null : machine.getCode().trim().toLowerCase(Locale.ROOT);
         }
-        if (value instanceof WorkforceSkillRef skill) {
+        if (value instanceof SkillDto skill) {
             return skill.getCode() == null ? null : skill.getCode().trim().toLowerCase(Locale.ROOT);
         }
-        if (value instanceof WorkforceShiftTemplateRef shift) {
-            return shift.getCode() == null ? null : shift.getCode().trim().toLowerCase(Locale.ROOT);
+        if (value instanceof ShiftTemplateDto shift) {
+            return shift.getId() == null ? null : shift.getId().toString().trim().toLowerCase(Locale.ROOT);
         }
         return null;
     }

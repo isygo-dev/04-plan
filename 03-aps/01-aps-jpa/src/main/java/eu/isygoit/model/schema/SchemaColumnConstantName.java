@@ -795,4 +795,9 @@ public interface SchemaColumnConstantName extends ComSchemaColumnConstantName {
     String C_MATERIAL_NAME = "MATERIAL_NAME";
     String C_MATERIAL_DIRECTION = "MATERIAL_DIRECTION";
     String C_QUANTITY_PER_RUN = "QUANTITY_PER_RUN";
+
+    /* Workforce / APS mappings */
+    String C_FROM_CLASS = "from_class";
+    String C_TO_CLASS = "to_class";
+    String C_SETUP_MINUTES = "setup_minutes";
 }

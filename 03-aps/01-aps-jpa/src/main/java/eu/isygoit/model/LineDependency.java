@@ -3,10 +3,12 @@ package eu.isygoit.model;
 import eu.isygoit.enums.LineDependencyType;
 import eu.isygoit.model.schema.SchemaColumnConstantName;
 import eu.isygoit.model.schema.SchemaConstantSize;
+
 import jakarta.persistence.Column;
 import jakarta.persistence.Embeddable;
 import jakarta.persistence.EnumType;
 import jakarta.persistence.Enumerated;
+
 import lombok.AllArgsConstructor;
 import lombok.Data;
 import lombok.NoArgsConstructor;
@@ -46,3 +48,4 @@ public class LineDependency {
     @Column(name = SchemaColumnConstantName.C_CONDITION_SATISFIED)
     private Boolean conditionSatisfied;
 }
+

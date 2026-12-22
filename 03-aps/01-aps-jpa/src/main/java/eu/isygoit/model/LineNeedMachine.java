@@ -2,8 +2,10 @@ package eu.isygoit.model;
 
 import eu.isygoit.model.schema.SchemaColumnConstantName;
 import eu.isygoit.model.schema.SchemaConstantSize;
+
 import jakarta.persistence.Column;
 import jakarta.persistence.Embeddable;
+
 import lombok.AllArgsConstructor;
 import lombok.Data;
 import lombok.NoArgsConstructor;
@@ -33,3 +35,4 @@ public class LineNeedMachine {
     @Column(name = SchemaColumnConstantName.C_SPEED_PERCENT, nullable = false)
     private Integer speedPercent;
 }
+

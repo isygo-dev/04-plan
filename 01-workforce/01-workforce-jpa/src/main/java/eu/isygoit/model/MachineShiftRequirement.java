@@ -6,7 +6,9 @@ import eu.isygoit.model.jakarta.AuditableEntity;
 import eu.isygoit.model.schema.SchemaColumnConstantName;
 import eu.isygoit.model.schema.SchemaFkConstantName;
 import eu.isygoit.model.schema.SchemaIndexConstantName;
+import eu.isygoit.model.schema.SchemaSequenceConstantName;
 import eu.isygoit.model.schema.SchemaTableConstantName;
+
 import jakarta.persistence.CollectionTable;
 import jakarta.persistence.Column;
 import jakarta.persistence.ElementCollection;
@@ -23,13 +25,15 @@ import jakarta.persistence.JoinColumn;
 import jakarta.persistence.ManyToOne;
 import jakarta.persistence.SequenceGenerator;
 import jakarta.persistence.Table;
+
 import lombok.AllArgsConstructor;
 import lombok.Builder;
 import lombok.Data;
 import lombok.NoArgsConstructor;
 import lombok.experimental.SuperBuilder;
-import org.hibernate.annotations.DynamicUpdate;
+
 import org.hibernate.annotations.ColumnDefault;
+import org.hibernate.annotations.DynamicUpdate;
 
 import java.time.LocalDate;
 import java.util.ArrayList;
@@ -47,9 +51,9 @@ import java.util.List;
 public class MachineShiftRequirement extends AuditableEntity<Long> implements ITenantAssignable {
 
     @Id
-    @SequenceGenerator(name = "machine_shift_requirement_seq", sequenceName = "machine_shift_requirement_sequence",
+    @SequenceGenerator(name = SchemaSequenceConstantName.GEN_MACHINE_SHIFT_REQUIREMENT, sequenceName = SchemaSequenceConstantName.SEQ_MACHINE_SHIFT_REQUIREMENT,
             allocationSize = 1)
-    @GeneratedValue(strategy = GenerationType.SEQUENCE, generator = "machine_shift_requirement_seq")
+    @GeneratedValue(strategy = GenerationType.SEQUENCE, generator = SchemaSequenceConstantName.GEN_MACHINE_SHIFT_REQUIREMENT)
     @Column(name = SchemaColumnConstantName.C_ID, nullable = false, updatable = false)
     private Long id;
 
@@ -68,13 +72,13 @@ public class MachineShiftRequirement extends AuditableEntity<Long> implements IT
     private ShiftTemplate shiftTemplate;
 
     @Enumerated(EnumType.STRING)
-    @Column(name = "day_type", length = 20)
+    @Column(name = SchemaColumnConstantName.C_DAY_TYPE, length = 20)
     private CoverageDayType dayType;
 
-    @Column(name = "start_date")
+    @Column(name = SchemaColumnConstantName.C_START_DATE)
     private LocalDate startDate;
 
-    @Column(name = "end_date")
+    @Column(name = SchemaColumnConstantName.C_END_DATE)
     private LocalDate endDate;
 
     @Column(name = SchemaColumnConstantName.C_OPERATOR_COUNT, nullable = false)
@@ -98,3 +102,4 @@ public class MachineShiftRequirement extends AuditableEntity<Long> implements IT
     @Column(name = SchemaColumnConstantName.C_ACTIVE, nullable = false)
     private Boolean active = true;
 }
+

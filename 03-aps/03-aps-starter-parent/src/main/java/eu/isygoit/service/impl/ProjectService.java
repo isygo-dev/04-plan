@@ -4,13 +4,13 @@ import eu.isygoit.annotation.InjectCodeGen;
 import eu.isygoit.annotation.InjectRepository;
 import eu.isygoit.com.rest.service.tenancy.CodeAssignableTenantService;
 import eu.isygoit.constants.TenantConstants;
+import eu.isygoit.dto.data.SiteDto;
 import eu.isygoit.enums.ProductionOrderStatus;
 import eu.isygoit.exception.BadRequestException;
 import eu.isygoit.exception.ObjectNotFoundException;
 import eu.isygoit.model.AppNextCode;
 import eu.isygoit.model.Project;
 import eu.isygoit.model.schema.SchemaColumnConstantName;
-import eu.isygoit.remote.workforce.WorkforceSiteRef;
 import eu.isygoit.repository.ProductionOrderRepository;
 import eu.isygoit.repository.ProjectRepository;
 import eu.isygoit.service.IProjectService;
@@ -77,7 +77,7 @@ public class ProjectService extends CodeAssignableTenantService<Long, Project, P
                 && !project.getColor().matches("^#[0-9A-Fa-f]{6}$")) {
             throw new BadRequestException("The color must use the format #RRGGBB.");
         }
-        WorkforceSiteRef site = workforce.requireActiveSite(project.getSiteId());
+        SiteDto site = workforce.requireActiveSite(project.getSiteId());
         project.setSiteCode(site.getCode());
         project.setSiteName(site.getName());
         repository().findByTenantIgnoreCaseAndSiteIdAndNameIgnoreCase(tenant, project.getSiteId(), project.getName())

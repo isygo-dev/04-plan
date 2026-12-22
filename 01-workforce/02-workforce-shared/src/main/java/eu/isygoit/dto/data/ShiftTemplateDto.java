@@ -13,6 +13,7 @@ import java.time.LocalTime;
 
 @Data @SuperBuilder @NoArgsConstructor @AllArgsConstructor
 public class ShiftTemplateDto extends AuditableIdAssignableDto<Long> {
+
     private Long id;
     @NotNull @Valid private SiteDto site;
     @NotBlank private String name;

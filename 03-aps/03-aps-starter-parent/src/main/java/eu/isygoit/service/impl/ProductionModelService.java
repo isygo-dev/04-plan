@@ -9,6 +9,7 @@ import eu.isygoit.dto.data.ProjectDto;
 import eu.isygoit.dto.data.ProductionActualDto;
 import eu.isygoit.dto.data.MaterialDto;
 import eu.isygoit.dto.data.MaterialDeliveryDto;
+import eu.isygoit.dto.data.SetupMatrixEntryDto;
 import eu.isygoit.mapper.ProductionActualMapper;
 import eu.isygoit.mapper.MaterialDeliveryMapper;
 import eu.isygoit.mapper.MaterialMapper;
@@ -21,11 +22,13 @@ import eu.isygoit.model.ProductionOrder;
 import eu.isygoit.model.Project;
 import eu.isygoit.model.Material;
 import eu.isygoit.model.MaterialDelivery;
+import eu.isygoit.model.SetupMatrixEntry;
 import eu.isygoit.repository.MaterialDeliveryRepository;
 import eu.isygoit.repository.MaterialRepository;
 import eu.isygoit.repository.ProductionLineRepository;
 import eu.isygoit.repository.ProductionOrderRepository;
 import eu.isygoit.repository.ProductionActualRepository;
+import eu.isygoit.repository.SetupMatrixEntryRepository;
 import eu.isygoit.repository.ProjectRepository;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -57,13 +60,15 @@ public class ProductionModelService {
     private final MaterialMapper materialMapper;
     private final MaterialDeliveryRepository deliveries;
     private final MaterialDeliveryMapper deliveryMapper;
+    private final SetupMatrixEntryRepository setupMatrixEntries;
 
     public ProductionModelService(ProjectRepository projects, ProductionLineRepository lines,
                                   ProjectMapper projectMapper, ProductionLineMapper lineMapper,
                                   ProductionOrderRepository orders, ProductionOrderMapper orderMapper,
                                   ProductionActualRepository actuals, ProductionActualMapper actualMapper,
                                   MaterialRepository materials, MaterialMapper materialMapper,
-                                  MaterialDeliveryRepository deliveries, MaterialDeliveryMapper deliveryMapper) {
+                                  MaterialDeliveryRepository deliveries, MaterialDeliveryMapper deliveryMapper,
+                                  SetupMatrixEntryRepository setupMatrixEntries) {
         this.projects = projects;
         this.lines = lines;
         this.projectMapper = projectMapper;
@@ -76,6 +81,7 @@ public class ProductionModelService {
         this.materialMapper = materialMapper;
         this.deliveries = deliveries;
         this.deliveryMapper = deliveryMapper;
+        this.setupMatrixEntries = setupMatrixEntries;
     }
 
     public ProductionModelDto snapshot(String tenant, Long siteId) {
@@ -87,6 +93,8 @@ public class ProductionModelService {
         List<Material> siteMaterials = materials.findByTenantIgnoreCaseAndSiteId(tenant, siteId);
         List<MaterialDelivery> siteDeliveries = deliveries
                 .findByTenantIgnoreCaseAndMaterial_SiteIdOrderByDeliveryDateAsc(tenant, siteId);
+        List<SetupMatrixEntry> siteSetupEntries =
+                setupMatrixEntries.findByTenantIgnoreCaseAndSiteIdOrderByFromClassAscToClassAsc(tenant, siteId);
         List<ProjectDto> activeProjects = siteProjects.stream()
                 .filter(project -> Boolean.TRUE.equals(project.getActive()))
                 .sorted(Comparator.comparing(Project::getId))
@@ -126,7 +134,8 @@ public class ProductionModelService {
                 .toList();
         return ProductionModelDto.builder()
                 .generatedAt(Instant.now())
-                .dataVersion(dataVersion(siteProjects, siteLines, siteOrders, siteActuals, siteMaterials, siteDeliveries))
+                .dataVersion(dataVersion(siteProjects, siteLines, siteOrders, siteActuals, siteMaterials,
+                        siteDeliveries, siteSetupEntries))
                 .siteId(siteId)
                 .projects(activeProjects)
                 .lines(activeLines)
@@ -134,6 +143,8 @@ public class ProductionModelService {
                 .materials(activeMaterials)
                 .deliveries(materialDeliveries)
                 .actuals(actualDtos)
+                .setupMatrixEntries(siteSetupEntries.stream()
+                        .map(ProductionModelService::setupMatrixDto).toList())
                 .build();
     }
 
@@ -146,13 +157,16 @@ public class ProductionModelService {
         List<Material> siteMaterials = materials.findByTenantIgnoreCaseAndSiteId(tenant, siteId);
         List<MaterialDelivery> siteDeliveries = deliveries
                 .findByTenantIgnoreCaseAndMaterial_SiteIdOrderByDeliveryDateAsc(tenant, siteId);
+        List<SetupMatrixEntry> siteSetupEntries =
+                setupMatrixEntries.findByTenantIgnoreCaseAndSiteIdOrderByFromClassAscToClassAsc(tenant, siteId);
         return ProductionModelSummaryDto.builder()
                 .siteId(siteId)
                 .activeProjects((int) siteProjects.stream().filter(p -> Boolean.TRUE.equals(p.getActive())).count())
                 .activeLines((int) siteLines.stream().filter(l -> Boolean.TRUE.equals(l.getActive())).count())
                 .openOrders((int) siteOrders.stream().filter(o -> Boolean.TRUE.equals(o.getActive())
                         && o.getStatus() != null && o.getStatus().isOpen()).count())
-                .dataVersion(dataVersion(siteProjects, siteLines, siteOrders, siteActuals, siteMaterials, siteDeliveries))
+                .dataVersion(dataVersion(siteProjects, siteLines, siteOrders, siteActuals, siteMaterials,
+                        siteDeliveries, siteSetupEntries))
                 .build();
     }
 
@@ -170,7 +184,8 @@ public class ProductionModelService {
      */
     private static String dataVersion(List<Project> siteProjects, List<ProductionLine> siteLines,
                                       List<ProductionOrder> siteOrders, List<ProductionActual> siteActuals,
-                                      List<Material> siteMaterials, List<MaterialDelivery> siteDeliveries) {
+                                      List<Material> siteMaterials, List<MaterialDelivery> siteDeliveries,
+                                      List<SetupMatrixEntry> siteSetupEntries) {
         long latest = 0;
         for (Project project : siteProjects) {
             latest = Math.max(latest, epoch(project.getUpdateDate(), project.getCreateDate()));
@@ -190,8 +205,17 @@ public class ProductionModelService {
         for (MaterialDelivery delivery : siteDeliveries) {
             latest = Math.max(latest, epoch(delivery.getUpdateDate(), delivery.getCreateDate()));
         }
+        for (SetupMatrixEntry entry : siteSetupEntries) {
+            latest = Math.max(latest, epoch(entry.getUpdateDate(), entry.getCreateDate()));
+        }
         return latest + "-" + siteProjects.size() + "-" + siteLines.size() + "-" + siteOrders.size()
-                + "-" + siteActuals.size() + "-" + siteMaterials.size() + "-" + siteDeliveries.size();
+                + "-" + siteActuals.size() + "-" + siteMaterials.size() + "-" + siteDeliveries.size()
+                + "-" + siteSetupEntries.size();
+    }
+
+    private static SetupMatrixEntryDto setupMatrixDto(SetupMatrixEntry entry) {
+        return new SetupMatrixEntryDto(entry.getId(), entry.getSiteId(), entry.getFromClass(),
+                entry.getToClass(), entry.getSetupMinutes());
     }
 
     private static long epoch(LocalDateTime updated, LocalDateTime created) {

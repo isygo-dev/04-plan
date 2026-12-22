@@ -70,8 +70,8 @@ La feuille de route (`04-plan/docs/Analyse-PLAN.md`, §16 « P8 — APS ») rés
 | | Instantané APS → Workforce | ✅ | `orders[]` (commandes ouvertes) dans `ProductionModelDto` et dans la copie Workforce (`ApsProductionOrder`), `openOrders` dans le résumé, `dataVersion` tient compte des commandes |
 | | F1 écran Commandes (APS) | ✅ | `ProductionOrderView/Card/FormDialog` (`aps/production-orders`) : lignes filtrées par projet, priorité initiale = celle du projet, fractionnement et lot minimum avec aides « ? », statut ; étape « commandes » de la page Démarrage lue sur les données ; 35 clés en 6 langues |
 | | B3-B4 (allocations, métriques et findings), F2 (onglet enrichi) | B3-B4, F2 (X) | côté Workforce ; B2 est intégré au modèle de requête |
-| **L5** matières et stocks | B0 ✅, B1 🟡, B2 🟡, B3 ⬜, F1-F3 ✅, F4 ⬜ | 🟡 | `stock_balance` et son exemple écrits ; socle APS matières/livraisons/flux ; clients Feign, écran matières et onglet Matières du dialogue de chaîne écrits. Workforce stock model incomplet : réservations datées par planning/projet/matière retenues, mais non implémentées ; findings/métriques Stocks et sous-vue Stocks à faire. Aucun build ni test lancé. |
-| **L6** machines | B/F | ⬜ | écrans « Maintenance et pannes » (Workforce) et « Changements de série » (APS) provisoires |
+| **L5** matières et stocks | B0 ✅, B1 🟡, B2 🟡, B3 🟡, F1-F4 🟡 | 🟡 | APS matières/livraisons/flux et Workforce réservations, courbe de stock par shift, alertes `STOCK_AT_MIN` et `RUN_WAITING_MATERIAL` ajoutés. Les alertes dérivées sont enregistrées lors de l’ouverture du dashboard ; leur calcul dépend du snapshot APS courant, contrôlé par `productionDataVersion`. Revue statique effectuée, compilation et validation manuelle à faire. |
+| **L6** machines | B0 🟡, B1-B4 🟡, F1-F4 🟡 | 🟡 | Indisponibilités persistées (CRUD + UI) et événements appliqués transmis au solveur ; matrice de réglage APS consommée par le circuit CP-SAT, capacité machine, préférence pour la meilleure vitesse déclarée et alertes persistées sur lecture du dashboard. L6-B0/performance, compilation et validation manuelle S2 restent à faire. |
 | **L7** personnel avancé | F1 « Projet d'origine » (fiche et carte d'équipe) | ✅ | liste des projets APS, champ optionnel avec « ? », désactivé avec message si APS est injoignable (la valeur enregistrée est conservée) ; 4 clés en 7 langues |
 | | B1 à B4, F2, F3 (responsable, transferts, remplacements, machines interdites) | ⬜ | |
 | **L8** qualité et coûts | B/F | ⬜ | |
@@ -518,16 +518,16 @@ Dépend de L3 ; ajoute la contrainte Plan Core `stock_balance`.
 
 **Backend**
 - **L5-B0 (X) — Plan Core : `stock_balance`.** Params `{ stockId, initial, min?, max?, movements:[{taskScope, quantity, timing: START|END, kind: PRODUCE|CONSUME|REQUIRE_LEVEL}], supplies:[{at, quantity}] }`. À chaque instant d'événement : `initial + Σ supplies + Σ mouvements des tâches sélectionnées survenus` ∈ [min, max] ; `REQUIRE_LEVEL` lit sans consommer. Contributeur CP-SAT, vérificateur indépendant et exemple `g17-stock-balance.json` écrits ; compilation et exécution de l'exemple à faire.
-- **L5-B1 (🟡) — Matières, livraisons, flux.** Entités, CRUD et validations APS écrits ; UI APS écrite, revue statique et validations humaines restantes.
-- **L5-B2 (🟡) — Modèle.** DTOs distants et génération de `stock_balance` par matière commencés : livraisons = `supplies` ; OUTPUT net du rendement et de la perte ; INPUT = `CONSUME` ; dépendance `QUANTITY` = `REQUIRE_LEVEL`. Réservations datées par planning, projet et matière retenues ; leur modèle, leur saisie et leur intégration aux contraintes restent à faire.
-- **L5-B3 (O) — Findings.** `RUN_WAITING_MATERIAL` (raison d'absence d'un run), `STOCK_AT_MIN`, courbe de stock par shift en métrique.
+- **L5-B1 (🟡) — Matières, livraisons, flux.** Entités, CRUD et validations APS écrits ; UI APS écrite ; compilation et validations humaines restantes.
+- **L5-B2 (🟡) — Modèle.** DTOs distants et génération de `stock_balance` par matière : livraisons = `supplies` ; OUTPUT net du rendement et de la perte ; INPUT = `CONSUME` ; dépendance `QUANTITY` = `REQUIRE_LEVEL`. Réservations datées par planning, projet et matière persistées, saisissables dans la sous-vue Stocks et intégrées aux contraintes ; compilation et vérification métier restantes.
+- **L5-B3 (🟡) — Findings.** `STOCK_AT_MIN`, `RUN_WAITING_MATERIAL` (aucun run sur le shift, machine compatible disponible et stock au début du shift inférieur au besoin d'un run) et courbe de stock par shift. Findings dérivés persistés à l'ouverture du dashboard ; la vérification d'attribution de cause et la validation métier restent à faire.
 - *Livrable vérifiable :* retard de livraison de 24 h → runs consommateurs décalés ; stock dans [min, max].
 
 **Frontend**
 - **L5-F1 (X) — Clients Feign (UI APS)** `MaterialFeignService`, `MaterialDeliveryFeignService` écrits, non compilés.
 - **L5-F2 (X) — Écran « Matières & stocks »** (`aps/materials`) écrit, non compilé : cartes/grille, stock initial avec mini-jauge, prochaine livraison, dialogue WIDTH_L (général, livraisons, utilisation en lecture seule) et CRUD des livraisons par actions à tooltip.
 - **L5-F3 (X) — Dialogue de chaîne** : onglet **Matières** ajouté (Matière · Consomme/Produit · Quantité par run avec aide), code non compilé.
-- **L5-F4 (O) — Planning : sous-vue « Stocks »** : courbe par matière (SVG) avec bandes min/max et marqueurs de livraison.
+- **L5-F4 (🟡) — Planning : sous-vue « Stocks »** : courbe par matière (SVG) avec bandes min/max, marqueurs de livraison et édition des réservations ; compilation/UI à valider.
 - *Livrable vérifiable :* saisie acier et composants électroniques, retard fournisseur simulé, courbe lue.
 
 ---
@@ -536,18 +536,18 @@ Dépend de L3 ; ajoute la contrainte Plan Core `stock_balance`.
 Dépend de L3 (la partie minimale « indisponibilités » est livrée avec L10).
 
 **Backend**
-- **L6-B0 (O) — Spike changements de série.** Valider sur un mini-exemple CP-SAT : runs à fenêtre de shift avec `duration = shift − setup max`, début libre dans la fenêtre, `setupClass` + `SetupMatrix` sur la machine unaire. **Si infaisable ou trop coûteux → repli** : pas de modèle de série dans le solveur ; la perte `setupMinutes ÷ durée du shift` est appliquée **après** résolution à la quantité planifiée quand la classe change d'un run au suivant sur la même machine, et signalée par un finding. Décision consignée avant L6-B2.
-- **L6-B1 (O) — Indisponibilités.** `MachineUnavailability` + CRUD ; transmises dans `Resource.unavailable` ; règle §3.3 (fenêtre qui touche le shift ⇒ machine inutilisable ce shift).
-- **L6-B2 (O) — Changements de série.** `SetupMatrixEntry` + CRUD ; application selon la décision de L6-B0.
-- **L6-B3 (O) — Préférence de machine principale** (coût léger sur les alternatives) et ressources auxiliaires (capacité > 1).
-- **L6-B4 (O) — Findings.** `MACHINE_BOTTLENECK` (> 90 % d'utilisation), `RUN_REASSIGNED_AFTER_UNAVAILABILITY` (info).
+- **L6-B0 (🟡) — Spike changements de série.** Décision utilisateur : conserver le modèle intégré CP-SAT, cohérent avec le `SetupCircuitModule` déjà disponible dans Plan Core. Workforce transmet `setupClass`/`SetupMatrix` et construit les runs avec `duration = shift − setup max`, début libre dans la fenêtre ; la quantité est proratisée au temps de production restant. Validation du mini-exemple, performance et coût réel à exécuter. **Si infaisable ou trop coûteux → repli** : pas de modèle de série dans le solveur ; la perte est appliquée après résolution et signalée par un finding.
+- **L6-B1 (🟡) — Indisponibilités.** `MachineUnavailability` avec CRUD REST tenant-scoped, client Feign et écran listant les périodes avec filtres machine/type/période. Événements appliqués et indisponibilités persistées alimentent `Resource.unavailable` ; compilation et test de replanification à faire.
+- **L6-B2 (🟡) — Changements de série.** `SetupMatrixEntry` + CRUD APS, matrice De × Vers et classes issues des chaînes ; le snapshot expose les transitions, consommées par le circuit CP-SAT. Compilation et vérification du solveur à faire.
+- **L6-B3 (🟡) — Préférence de machine principale** et ressources auxiliaires (capacité > 1). Les ressources de chaînes utilisent `Machine.capacity`; une préférence légère favorise la machine à la meilleure vitesse déclarée parmi les candidates disponibles (décision confirmée par l'utilisateur). Les tâches Workforce classiques gardent leurs créneaux opérateur.
+- **L6-B4 (🟡) — Findings.** `MACHINE_BOTTLENECK` (> 90 % d'utilisation) et `RUN_REASSIGNED_AFTER_UNAVAILABILITY` (info) sont dérivés des créneaux, événements et périodes persistées, puis enregistrés à l'ouverture du dashboard. Validation de la persistance et des alertes à faire.
 - *Livrable vérifiable :* panne de 12 h → production réaffectée à la machine compatible ; laboratoire (capacité 2) jamais surchargé.
 
 **Frontend**
-- **L6-F1 (O) — Clients Feign** `MachineUnavailabilityFeignService` (UI Workforce), `SetupMatrixEntryFeignService` (UI APS).
-- **L6-F2 (O) — Machine** : `MachineFormDialog` en `WIDTH_L` à onglets *Général* (existant + Capacité, livrée en L2W-F2) · *Indisponibilités* (Du · Au · Type · Commentaire ; action rapide « Déclarer une panne » = maintenant → +12 h modifiable). Carte : étiquette « Capacité N » si > 1.
-- **L6-F3 (O) — « Maintenance & pannes »** (`workforce/machine-unavailability`) : liste/calendrier par machine ; filtres machine, type, période ; maintenance bleue, panne rouge.
-- **L6-F4 (O) — « Changements de série »** (`aps/setup-matrix`) : grille **De × Vers** en minutes, classes issues des chaînes, case vide = 0 ; « ? » d'en-tête.
+- **L6-F1 (🟡) — Clients Feign** `MachineUnavailabilityFeignService` (UI Workforce), `SetupMatrixEntryFeignService` (UI APS), ajoutés ; compilation à faire.
+- **L6-F2 (🟡) — Machine** : `MachineFormDialog` en `WIDTH_L` à onglets *Général* et *Indisponibilités* ; action rapide « Déclarer une panne » = maintenant → +12 h modifiable. Carte : étiquette « Capacité N » si > 1. Vérification UI à faire.
+- **L6-F3 (🟡) — « Maintenance & pannes »** (`workforce/machine-unavailability`) : liste filtrable par machine, type et période ; maintenance bleue, panne rouge. Validation UI à faire.
+- **L6-F4 (🟡) — « Changements de série »** (`aps/setup-matrix`) : matrice **De × Vers** en minutes, classes issues des chaînes, case vide = 0 et aide « ? » ; CRUD par la grille de transitions. Validation UI à faire.
 - *Livrable vérifiable :* panne déclarée depuis l'écran machine et visible au calcul suivant.
 
 ---

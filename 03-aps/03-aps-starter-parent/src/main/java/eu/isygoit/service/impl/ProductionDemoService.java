@@ -1,5 +1,8 @@
 package eu.isygoit.service.impl;
 
+import eu.isygoit.dto.data.MachineDto;
+import eu.isygoit.dto.data.ShiftTemplateDto;
+import eu.isygoit.dto.data.SiteDto;
 import eu.isygoit.enums.LineDependencyType;
 import eu.isygoit.enums.ProductionPriority;
 import eu.isygoit.enums.TargetPeriod;
@@ -10,12 +13,9 @@ import eu.isygoit.model.LineNeedMachine;
 import eu.isygoit.model.LineShift;
 import eu.isygoit.model.ProductionLine;
 import eu.isygoit.model.Project;
-import eu.isygoit.remote.workforce.WorkforceMachineFeignService;
-import eu.isygoit.remote.workforce.WorkforceMachineRef;
-import eu.isygoit.remote.workforce.WorkforceShiftTemplateFeignService;
-import eu.isygoit.remote.workforce.WorkforceShiftTemplateRef;
-import eu.isygoit.remote.workforce.WorkforceSiteFeignService;
-import eu.isygoit.remote.workforce.WorkforceSiteRef;
+import eu.isygoit.remote.workforce.MachineFeignService;
+import eu.isygoit.remote.workforce.ShiftTemplateFeignService;
+import eu.isygoit.remote.workforce.SiteFeignService;
 import eu.isygoit.repository.ProductionLineRepository;
 import eu.isygoit.repository.ProjectRepository;
 import lombok.extern.slf4j.Slf4j;
@@ -71,14 +71,14 @@ public class ProductionDemoService {
     private final ProductionLineService lineService;
     private final ProjectRepository projects;
     private final ProductionLineRepository lines;
-    private final WorkforceSiteFeignService sites;
-    private final WorkforceMachineFeignService machines;
-    private final WorkforceShiftTemplateFeignService shifts;
+    private final SiteFeignService sites;
+    private final MachineFeignService machines;
+    private final ShiftTemplateFeignService shifts;
 
     public ProductionDemoService(ProjectService projectService, ProductionLineService lineService,
                                  ProjectRepository projects, ProductionLineRepository lines,
-                                 WorkforceSiteFeignService sites, WorkforceMachineFeignService machines,
-                                 WorkforceShiftTemplateFeignService shifts) {
+                                 SiteFeignService sites, MachineFeignService machines,
+                                 ShiftTemplateFeignService shifts) {
         this.projectService = projectService;
         this.lineService = lineService;
         this.projects = projects;
@@ -96,19 +96,19 @@ public class ProductionDemoService {
             default -> throw new BadRequestException("The scenario must be S1 or S2.");
         };
 
-        WorkforceSiteRef site = find(sites.findAllList().getBody(), WorkforceSiteRef::getName, SITE_NAME);
+        SiteDto site = find(sites.findAllList().getBody(), SiteDto::getName, SITE_NAME);
         if (site == null) {
             throw new BadRequestException("The Workforce site '" + SITE_NAME + "' does not exist.");
         }
-        Map<String, WorkforceShiftTemplateRef> shiftsByName = new HashMap<>();
-        for (WorkforceShiftTemplateRef shift : nullToEmpty(shifts.findAllList().getBody())) {
+        Map<String, ShiftTemplateDto> shiftsByName = new HashMap<>();
+        for (ShiftTemplateDto shift : nullToEmpty(shifts.findAllList().getBody())) {
             if (shift.getSite() != null && Objects.equals(shift.getSite().getId(), site.getId())
                     && shift.getName() != null) {
                 shiftsByName.put(shift.getName().toLowerCase(Locale.ROOT), shift);
             }
         }
-        Map<String, WorkforceMachineRef> machinesByName = new HashMap<>();
-        for (WorkforceMachineRef machine : nullToEmpty(machines.findAllList().getBody())) {
+        Map<String, MachineDto> machinesByName = new HashMap<>();
+        for (MachineDto machine : nullToEmpty(machines.findAllList().getBody())) {
             if (machine.getSite() != null && Objects.equals(machine.getSite().getId(), site.getId())
                     && machine.getName() != null) {
                 machinesByName.put(machine.getName().toLowerCase(Locale.ROOT), machine);
@@ -164,17 +164,17 @@ public class ProductionDemoService {
 
     private ProductionLine buildLine(String tenant, LineSpec spec, Map<String, Project> projectsByName,
                                      Map<String, ProductionLine> linesByName,
-                                     Map<String, WorkforceMachineRef> machinesByName,
-                                     Map<String, WorkforceShiftTemplateRef> shiftsByName) {
+                                     Map<String, MachineDto> machinesByName,
+                                     Map<String, ShiftTemplateDto> shiftsByName) {
         List<LineNeedMachine> needMachines = new ArrayList<>();
         for (String machineName : spec.machines()) {
-            WorkforceMachineRef machine = machinesByName.get(machineName.toLowerCase(Locale.ROOT));
+            MachineDto machine = machinesByName.get(machineName.toLowerCase(Locale.ROOT));
             needMachines.add(new LineNeedMachine(NEED_LABEL, machine.getId(), machine.getCode(), machine.getName(),
                     100));
         }
         List<LineShift> allowedShifts = new ArrayList<>();
         for (String shiftName : SHIFT_NAMES) {
-            WorkforceShiftTemplateRef shift = shiftsByName.get(shiftName.toLowerCase(Locale.ROOT));
+            ShiftTemplateDto shift = shiftsByName.get(shiftName.toLowerCase(Locale.ROOT));
             allowedShifts.add(new LineShift(shift.getId(), shift.getName()));
         }
         List<LineDependency> dependencies = new ArrayList<>();

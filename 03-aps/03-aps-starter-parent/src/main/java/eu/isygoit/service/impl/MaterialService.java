@@ -4,6 +4,7 @@ import eu.isygoit.annotation.InjectCodeGen;
 import eu.isygoit.annotation.InjectRepository;
 import eu.isygoit.com.rest.service.tenancy.CodeAssignableTenantService;
 import eu.isygoit.constants.TenantConstants;
+import eu.isygoit.dto.data.SiteDto;
 import eu.isygoit.enums.LineMaterialDirection;
 import eu.isygoit.exception.BadRequestException;
 import eu.isygoit.exception.ObjectNotFoundException;
@@ -11,7 +12,6 @@ import eu.isygoit.model.AppNextCode;
 import eu.isygoit.model.Material;
 import eu.isygoit.model.ProductionLine;
 import eu.isygoit.model.schema.SchemaColumnConstantName;
-import eu.isygoit.remote.workforce.WorkforceSiteRef;
 import eu.isygoit.repository.MaterialRepository;
 import eu.isygoit.repository.ProductionLineRepository;
 import eu.isygoit.service.IMaterialService;
@@ -99,7 +99,7 @@ public class MaterialService extends CodeAssignableTenantService<Long, Material,
                 && material.getMinStock().compareTo(material.getMaxStock()) > 0) {
             throw new BadRequestException("Material stock must satisfy minStock <= initialStock <= maxStock.");
         }
-        WorkforceSiteRef site = workforce.requireActiveSite(material.getSiteId());
+        SiteDto site = workforce.requireActiveSite(material.getSiteId());
         material.setSiteCode(site.getCode());
         material.setSiteName(site.getName());
         repository().findByTenantIgnoreCaseAndSiteIdAndNameIgnoreCase(tenant, material.getSiteId(), material.getName())

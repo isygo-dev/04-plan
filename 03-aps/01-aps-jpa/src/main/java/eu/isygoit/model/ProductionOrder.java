@@ -9,8 +9,10 @@ import eu.isygoit.model.schema.SchemaColumnConstantName;
 import eu.isygoit.model.schema.SchemaConstantSize;
 import eu.isygoit.model.schema.SchemaFkConstantName;
 import eu.isygoit.model.schema.SchemaIndexConstantName;
+import eu.isygoit.model.schema.SchemaSequenceConstantName;
 import eu.isygoit.model.schema.SchemaTableConstantName;
 import eu.isygoit.model.schema.SchemaUcConstantName;
+
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.EnumType;
@@ -26,6 +28,7 @@ import jakarta.persistence.ManyToOne;
 import jakarta.persistence.SequenceGenerator;
 import jakarta.persistence.Table;
 import jakarta.persistence.UniqueConstraint;
+
 import lombok.AccessLevel;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
@@ -33,6 +36,7 @@ import lombok.Data;
 import lombok.NoArgsConstructor;
 import lombok.Setter;
 import lombok.experimental.SuperBuilder;
+
 import org.hibernate.annotations.ColumnDefault;
 import org.hibernate.annotations.DynamicUpdate;
 
@@ -72,9 +76,9 @@ import java.time.LocalDate;
 public class ProductionOrder extends AuditableEntity<Long> implements ITenantAssignable, ICodeAssignable {
 
     @Id
-    @SequenceGenerator(name = "production_order_seq_generator", sequenceName = "production_order_sequence",
+    @SequenceGenerator(name = SchemaSequenceConstantName.GEN_PRODUCTION_ORDER, sequenceName = SchemaSequenceConstantName.SEQ_PRODUCTION_ORDER,
             allocationSize = 1)
-    @GeneratedValue(strategy = GenerationType.SEQUENCE, generator = "production_order_seq_generator")
+    @GeneratedValue(strategy = GenerationType.SEQUENCE, generator = SchemaSequenceConstantName.GEN_PRODUCTION_ORDER)
     @Column(name = SchemaColumnConstantName.C_ID, updatable = false, nullable = false)
     @Setter(AccessLevel.NONE)
     private Long id;
@@ -147,3 +151,4 @@ public class ProductionOrder extends AuditableEntity<Long> implements ITenantAss
     @Column(name = SchemaColumnConstantName.C_ACTIVE, nullable = false)
     private Boolean active = true;
 }
+

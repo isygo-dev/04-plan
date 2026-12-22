@@ -15,8 +15,8 @@ import eu.isygoit.i18n.I18n;
 import eu.isygoit.plan.feign.aps.MaterialDeliveryFeignService;
 import eu.isygoit.plan.feign.aps.MaterialFeignService;
 import eu.isygoit.plan.feign.aps.ProductionLineFeignService;
-import eu.isygoit.plan.feign.workforce.WorkforceSiteFeignService;
-import eu.isygoit.plan.feign.workforce.WorkforceShiftTemplateFeignService;
+import eu.isygoit.plan.feign.workforce.SiteFeignService;
+import eu.isygoit.plan.feign.workforce.ShiftTemplateFeignService;
 import eu.isygoit.ui.common.view.AbstractPaginatedView;
 import eu.isygoit.ui.plan.aps.layout.ApsMainLayout;
 import eu.isygoit.ui.plan.aps.views.common.ApsCriteriaSupport;
@@ -44,14 +44,14 @@ public class MaterialView extends AbstractPaginatedView<MaterialDto> {
     private final MaterialFeignService service;
     private final MaterialDeliveryFeignService deliveries;
     private final ProductionLineFeignService lines;
-    private final WorkforceSiteFeignService sites;
-    private final WorkforceShiftTemplateFeignService shifts;
+    private final SiteFeignService sites;
+    private final ShiftTemplateFeignService shifts;
     private List<MaterialDeliveryDto> deliveryItems = List.of();
 
     @Autowired
     public MaterialView(MaterialFeignService service, MaterialDeliveryFeignService deliveries,
-                        ProductionLineFeignService lines, WorkforceSiteFeignService sites,
-                        WorkforceShiftTemplateFeignService shifts) {
+                        ProductionLineFeignService lines, SiteFeignService sites,
+                        ShiftTemplateFeignService shifts) {
         this.service = service;
         this.deliveries = deliveries;
         this.lines = lines;

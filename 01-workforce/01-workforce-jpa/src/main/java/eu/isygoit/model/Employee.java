@@ -5,20 +5,23 @@ import eu.isygoit.constants.TenantConstants;
 import eu.isygoit.enums.IEnumEmployeeStatus;
 import eu.isygoit.model.jakarta.AuditableEntity;
 import eu.isygoit.model.schema.*;
+
 import jakarta.persistence.*;
+
 import lombok.AllArgsConstructor;
 import lombok.Data;
 import lombok.NoArgsConstructor;
 import lombok.experimental.SuperBuilder;
+
 import org.hibernate.annotations.ColumnDefault;
 import org.hibernate.annotations.DynamicUpdate;
 import org.hibernate.annotations.JdbcTypeCode;
+import org.hibernate.type.SqlTypes;
 import org.springframework.data.annotation.CreatedDate;
 import org.springframework.data.annotation.LastModifiedDate;
-import org.hibernate.type.SqlTypes;
 
-import java.time.LocalDateTime;
 import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -57,8 +60,8 @@ public class Employee extends AuditableEntity<Long>
         IMultiFileEntity<EmployeeLinkedFile>, IStatusAssignable<IEnumEmployeeStatus.Types> {
 
     @Id
-    @SequenceGenerator(name = "employee_seq_generator", sequenceName = "employee_sequence", allocationSize = 1)
-    @GeneratedValue(strategy = GenerationType.SEQUENCE, generator = "employee_seq_generator")
+    @SequenceGenerator(name = SchemaSequenceConstantName.GEN_EMPLOYEE, sequenceName = SchemaSequenceConstantName.SEQ_EMPLOYEE, allocationSize = 1)
+    @GeneratedValue(strategy = GenerationType.SEQUENCE, generator = SchemaSequenceConstantName.GEN_EMPLOYEE)
     @Column(name = SchemaColumnConstantName.C_ID, updatable = false, nullable = false)
     private Long id;
 
@@ -192,3 +195,4 @@ public class Employee extends AuditableEntity<Long>
                 && (exitDate == null || !planningDate.isAfter(exitDate));
     }
 }
+

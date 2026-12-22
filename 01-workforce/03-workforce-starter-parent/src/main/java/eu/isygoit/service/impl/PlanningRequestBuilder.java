@@ -6,6 +6,8 @@ import eu.isygoit.enums.AvailabilityKind;
 import eu.isygoit.enums.BreakLoadMode;
 import eu.isygoit.enums.IEnumEnforcement;
 import eu.isygoit.enums.LeaveRequestStatus;
+import eu.isygoit.enums.ProductionEventStatus;
+import eu.isygoit.enums.ProductionEventType;
 import eu.isygoit.enums.ShiftCategory;
 import eu.isygoit.enums.WorkforceRuleType;
 import eu.isygoit.model.*;
@@ -124,6 +126,45 @@ public class PlanningRequestBuilder {
                              List<ScheduleAssignment> lockedAssignments,
                              eu.isygoit.remote.aps.ApsProductionModel productionModel,
                              List<ProductionEvent> productionEvents) {
+        return build(schedule, employees, requirements, machineRequirements, teams, availabilities, blocks, leaves,
+                contracts, calendarEntries, preferences, lockedAssignments, productionModel, productionEvents,
+                List.of());
+    }
+
+    public BuildResult build(Schedule schedule, List<Employee> employees,
+                             List<CoverageRequirement> requirements,
+                             List<MachineShiftRequirement> machineRequirements,
+                             List<Team> teams,
+                             List<EmployeeAvailability> availabilities,
+                             List<EmployeeAvailabilityBlock> blocks,
+                             List<LeaveRequest> leaves,
+                             List<EmployeeContract> contracts,
+                             List<WorkforceCalendarEntry> calendarEntries,
+                             List<EmployeePreference> preferences,
+                             List<ScheduleAssignment> lockedAssignments,
+                             eu.isygoit.remote.aps.ApsProductionModel productionModel,
+                             List<ProductionEvent> productionEvents,
+                             List<ScheduleMaterialReservation> materialReservations) {
+        return build(schedule, employees, requirements, machineRequirements, teams, availabilities, blocks, leaves,
+                contracts, calendarEntries, preferences, lockedAssignments, productionModel, productionEvents,
+                materialReservations, List.of());
+    }
+
+    public BuildResult build(Schedule schedule, List<Employee> employees,
+                             List<CoverageRequirement> requirements,
+                             List<MachineShiftRequirement> machineRequirements,
+                             List<Team> teams,
+                             List<EmployeeAvailability> availabilities,
+                             List<EmployeeAvailabilityBlock> blocks,
+                             List<LeaveRequest> leaves,
+                             List<EmployeeContract> contracts,
+                             List<WorkforceCalendarEntry> calendarEntries,
+                             List<EmployeePreference> preferences,
+                             List<ScheduleAssignment> lockedAssignments,
+                             eu.isygoit.remote.aps.ApsProductionModel productionModel,
+                             List<ProductionEvent> productionEvents,
+                             List<ScheduleMaterialReservation> materialReservations,
+                             List<MachineUnavailability> machineUnavailabilities) {
         Objects.requireNonNull(schedule, "schedule");
         Set<Long> chainMachineIds = ProductionRequestBuilder.chainMachineIds(productionModel,
                 schedule.getSite().getId());
@@ -180,14 +221,24 @@ public class PlanningRequestBuilder {
         sortedMachineRequirements.stream().map(MachineShiftRequirement::getMachine)
                 .filter(machine -> machine.getId() != null)
                 .forEach(machine -> machinesById.putIfAbsent(machine.getId(), machine));
-        sortedMachineRequirements.forEach(requirement -> machineCapacities.merge(
-                requirement.getMachine().getId(), requirement.getOperatorCount(), Math::max));
+        sortedMachineRequirements.forEach(requirement -> {
+            Machine machine = requirement.getMachine();
+            if (machine != null && machine.getId() != null) {
+                int machineCapacity = machine.getCapacity() == null ? 1 : Math.max(1, machine.getCapacity());
+                int operatorSlots = requirement.getOperatorCount() == null
+                        ? 1 : Math.max(1, requirement.getOperatorCount());
+                machineCapacities.merge(machine.getId(), Math.max(machineCapacity, operatorSlots), Math::max);
+            }
+        });
         machinesById.values().forEach(machine -> {
                     String id = machineResourceId(schedule.getId(), machine.getId());
                     machineResourceIds.put(machine.getId(), id);
-                    resources.add(new Resource(id, "machine", null, machineCapacities.get(machine.getId()),
+                    int capacity = machineCapacities.getOrDefault(machine.getId(),
+                            machine.getCapacity() == null ? 1 : Math.max(1, machine.getCapacity()));
+                    resources.add(new Resource(id, "machine", null, capacity,
                             Set.of(), Set.of(), null,
-                            List.of(), 0.0, 0.0, null, null, Map.of()));
+                            machineUnavailableWindows(productionEvents, machine.getId(), zone,
+                                   horizonStart, horizonEnd, machineUnavailabilities), 0.0, 0.0, null, null, Map.of()));
                 });
         int teamCapacity = Math.max(1, sortedMachineRequirements.stream()
                 .map(MachineShiftRequirement::getOperatorCount).filter(Objects::nonNull)
@@ -379,6 +430,7 @@ public class PlanningRequestBuilder {
 
         List<Constraint> constraints = constraints(schedule, warnings);
         List<Objective> productionObjectives = new ArrayList<>();
+        List<SetupMatrix> setupMatrices = setupMatrices(productionModel, schedule.getSite().getId());
         if (productionModel != null) {
             List<MachineShiftRequirement> productionRequirements = machineRequirements.stream()
                     .filter(requirement -> Boolean.TRUE.equals(requirement.getActive()))
@@ -391,7 +443,7 @@ public class PlanningRequestBuilder {
                     zone, horizon, horizonEnd, sortedEmployees, resourceIds, sortedTeams, contracts, availabilities,
                     blocks, calendarEntries, preferences, productionRequirements, resources, tasks, taskIds,
                     constraints, productionObjectives, warnings, forbiddenTeamEmployeePairs, addedTeamResourceIds,
-                    productionEvents));
+                    productionEvents, materialReservations, machineUnavailabilities, setupMatrices));
         }
         tagCompleteWeekTasks(tasks, schedule, zone);
         if (!forbiddenTeamEmployeePairs.isEmpty()) {
@@ -471,7 +523,7 @@ public class PlanningRequestBuilder {
                 + "-" + Objects.requireNonNullElse(schedule.getGenerationAttempt(), 0);
         PlanningRequest request = new PlanningRequest(
                 new PlanningMeta(clientRef, PlanningMeta.SCHEMA_VERSION, "workforce", null, zone.getId()),
-                null, horizon, null, null, null, resources, tasks, constraints, objectives,
+                null, horizon, null, null, setupMatrices, resources, tasks, constraints, objectives,
                 options, new InitialSolution(initialAssignments));
         return new BuildResult(request, warnings.stream().distinct().sorted().toList());
     }
@@ -609,6 +661,79 @@ public class PlanningRequestBuilder {
 
     public static String machineResourceId(Long scheduleId, Long machineId) {
         return stableId("wfm-", "machine:" + scheduleId + ":" + machineId);
+    }
+
+    private static List<SetupMatrix> setupMatrices(
+            eu.isygoit.remote.aps.ApsProductionModel model, Long siteId) {
+        if (model == null || model.getSetupMatrixEntries() == null) {
+            return List.of();
+        }
+        List<SetupEntry> entries = model.getSetupMatrixEntries().stream()
+                .filter(Objects::nonNull)
+                .filter(value -> Objects.equals(value.getSiteId(), siteId)
+                        && value.getFromClass() != null && value.getToClass() != null
+                        && value.getSetupMinutes() != null && value.getSetupMinutes() > 0)
+                .map(value -> new SetupEntry(normalizeSetupClass(value.getFromClass()),
+                       normalizeSetupClass(value.getToClass()), value.getSetupMinutes()))
+                .toList();
+        return entries.isEmpty() ? List.of()
+                : List.of(new SetupMatrix(setupMatrixId(siteId), 0, 0, entries));
+    }
+
+    static String normalizeSetupClass(String value) {
+        return value == null || value.isBlank() ? null : value.trim().toUpperCase(Locale.ROOT);
+    }
+
+    static String setupMatrixId(Long siteId) {
+        return "workforce-setup-site-" + siteId;
+    }
+
+    static List<TimeWindow> machineUnavailableWindows(List<ProductionEvent> events, Long machineId, ZoneId zone,
+                                                       Instant horizonStart, Instant horizonEnd) {
+        if (events == null || machineId == null) {
+            return List.of();
+        }
+        return events.stream()
+                .filter(Objects::nonNull)
+                .filter(event -> event.getType() == ProductionEventType.MACHINE_BREAKDOWN
+                        || event.getType() == ProductionEventType.UNEXPECTED_MAINTENANCE)
+                .filter(event -> event.getStatus() == ProductionEventStatus.APPLIED
+                        && Objects.equals(event.getMachineId(), machineId)
+                        && event.getStartsAt() != null && event.getEndsAt() != null)
+                .map(event -> {
+                    Instant starts = event.getStartsAt().atZone(zone).toInstant();
+                    Instant ends = event.getEndsAt().atZone(zone).toInstant();
+                    return new TimeWindow(starts.isAfter(horizonStart) ? starts : horizonStart,
+                            ends.isBefore(horizonEnd) ? ends : horizonEnd);
+                })
+                .filter(window -> window.start().isBefore(window.end()))
+                .sorted(Comparator.comparing(TimeWindow::start))
+                .toList();
+    }
+
+    static List<TimeWindow> machineUnavailableWindows(List<ProductionEvent> events, Long machineId, ZoneId zone,
+                                                       Instant horizonStart, Instant horizonEnd,
+                                                       List<MachineUnavailability> machineUnavailabilities) {
+        List<TimeWindow> windows = new ArrayList<>(
+                machineUnavailableWindows(events, machineId, zone, horizonStart, horizonEnd));
+        if (machineUnavailabilities != null && machineId != null) {
+            for (MachineUnavailability value : machineUnavailabilities) {
+                if (value == null || value.getMachine() == null
+                        || !Objects.equals(value.getMachine().getId(), machineId)
+                        || value.getStartsAt() == null || value.getEndsAt() == null) {
+                    continue;
+                }
+                Instant starts = value.getStartsAt().atZone(zone).toInstant();
+                Instant ends = value.getEndsAt().atZone(zone).toInstant();
+                Instant clippedStart = starts.isAfter(horizonStart) ? starts : horizonStart;
+                Instant clippedEnd = ends.isBefore(horizonEnd) ? ends : horizonEnd;
+                if (clippedStart.isBefore(clippedEnd)) {
+                    windows.add(new TimeWindow(clippedStart, clippedEnd));
+                }
+            }
+        }
+        return windows.stream().distinct().sorted(Comparator.comparing(TimeWindow::start)
+                .thenComparing(TimeWindow::end)).toList();
     }
 
     public static String teamResourceId(Long scheduleId, Long teamId, LocalDate day) {

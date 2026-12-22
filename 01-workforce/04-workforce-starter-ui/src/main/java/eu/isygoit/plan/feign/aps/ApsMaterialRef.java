@@ -1,21 +1,19 @@
-package eu.isygoit.plan.feign.workforce;
+package eu.isygoit.plan.feign.aps;
 
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import lombok.AllArgsConstructor;
 import lombok.Data;
 import lombok.NoArgsConstructor;
 
-/**
- * The part of a Workforce skill that the APS screens need (anti-corruption layer: the APS UI does not depend on
- * the Workforce shared module). Unknown properties are ignored.
- */
 @Data
 @NoArgsConstructor
 @AllArgsConstructor
 @JsonIgnoreProperties(ignoreUnknown = true)
-public class WorkforceSkillRef {
+public class ApsMaterialRef {
     private Long id;
     private String code;
     private String name;
+    private String unit;
+    private Long siteId;
     private Boolean active;
 }

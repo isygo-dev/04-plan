@@ -8,11 +8,15 @@ import eu.isygoit.model.jakarta.AuditableEntity;
 import eu.isygoit.model.schema.SchemaColumnConstantName;
 import eu.isygoit.model.schema.SchemaConstantSize;
 import eu.isygoit.model.schema.SchemaIndexConstantName;
+import eu.isygoit.model.schema.SchemaSequenceConstantName;
 import eu.isygoit.model.schema.SchemaTableConstantName;
 import eu.isygoit.model.schema.SchemaUcConstantName;
+
 import jakarta.persistence.*;
+
 import lombok.*;
 import lombok.experimental.SuperBuilder;
+
 import org.hibernate.annotations.ColumnDefault;
 
 import java.time.LocalDate;
@@ -30,12 +34,12 @@ import java.util.Set;
         uniqueConstraints = @UniqueConstraint(name = SchemaUcConstantName.UC_SCHEDULE_TENANT_CODE,
                 columnNames = {SchemaColumnConstantName.C_TENANT, SchemaColumnConstantName.C_CODE}),
         indexes = @Index(name = SchemaIndexConstantName.IDX_SCHEDULE_TENANT_SITE_PERIOD,
-                columnList = "tenant,site_id,start_date,end_date"))
+                columnList = SchemaColumnConstantName.C_TENANT + "," + SchemaColumnConstantName.C_SITE_ID + "," + SchemaColumnConstantName.C_START_DATE + "," + SchemaColumnConstantName.C_END_DATE))
 public class Schedule extends AuditableEntity<Long> implements ITenantAssignable, ICodeAssignable {
     @Id
-    @SequenceGenerator(name = "workforce_schedule_seq", sequenceName = "workforce_schedule_sequence",
+    @SequenceGenerator(name = SchemaSequenceConstantName.GEN_WORKFORCE_SCHEDULE, sequenceName = SchemaSequenceConstantName.SEQ_WORKFORCE_SCHEDULE,
             allocationSize = 1)
-    @GeneratedValue(strategy = GenerationType.SEQUENCE, generator = "workforce_schedule_seq")
+    @GeneratedValue(strategy = GenerationType.SEQUENCE, generator = SchemaSequenceConstantName.GEN_WORKFORCE_SCHEDULE)
     @Column(name = SchemaColumnConstantName.C_ID, nullable = false, updatable = false)
     private Long id;
 
@@ -56,7 +60,7 @@ public class Schedule extends AuditableEntity<Long> implements ITenantAssignable
     private RuleSet ruleSet;
 
     @ManyToOne(fetch = FetchType.LAZY)
-    @JoinColumn(name = "optimization_profile_id")
+    @JoinColumn(name = SchemaColumnConstantName.C_OPTIMIZATION_PROFILE_ID)
     private OptimizationProfile optimizationProfile;
 
     @Column(name = SchemaColumnConstantName.C_START_DATE, nullable = false)
@@ -75,7 +79,7 @@ public class Schedule extends AuditableEntity<Long> implements ITenantAssignable
      * When true, machine/position needs that cannot be covered are reported as warnings instead of
      * blocking generation, import and validation.
      */
-    @Column(name = "allow_uncovered_needs", nullable = false)
+    @Column(name = SchemaColumnConstantName.C_ALLOW_UNCOVERED_NEEDS, nullable = false)
     @ColumnDefault("false")
     @Builder.Default
     private Boolean allowUncoveredNeeds = false;
@@ -84,33 +88,33 @@ public class Schedule extends AuditableEntity<Long> implements ITenantAssignable
      * When true, the production lines of the site (APS service) are planned together with the staff; when false the
      * schedule is built exactly as before.
      */
-    @Column(name = "include_production", nullable = false)
+    @Column(name = SchemaColumnConstantName.C_INCLUDE_PRODUCTION, nullable = false)
     @ColumnDefault("false")
     @Builder.Default
     private Boolean includeProduction = false;
 
     /** How shift breaks count in the solver hour limits and fairness (levels 1 and 2). */
     @Enumerated(EnumType.STRING)
-    @Column(name = "break_load_mode", nullable = false, length = 30)
+    @Column(name = SchemaColumnConstantName.C_BREAK_LOAD_MODE, nullable = false, length = 30)
     @ColumnDefault("'IGNORE'")
     @Builder.Default
     private BreakLoadMode breakLoadMode = BreakLoadMode.IGNORE;
 
     /** What happens to machine coverage during breaks (level 3). */
     @Enumerated(EnumType.STRING)
-    @Column(name = "break_coverage_policy", nullable = false, length = 30)
+    @Column(name = SchemaColumnConstantName.C_BREAK_COVERAGE_POLICY, nullable = false, length = 30)
     @ColumnDefault("'MACHINE_STOPS'")
     @Builder.Default
     private BreakCoveragePolicy breakCoveragePolicy = BreakCoveragePolicy.MACHINE_STOPS;
 
     /** Half-width in minutes of the window in which a break can be moved when staggering (STAGGER policy). */
-    @Column(name = "break_stagger_window_minutes", nullable = false)
+    @Column(name = SchemaColumnConstantName.C_BREAK_STAGGER_WINDOW_MINUTES, nullable = false)
     @ColumnDefault("30")
     @Builder.Default
     private Integer breakStaggerWindowMinutes = 30;
 
     /** Minimum share (percent) of a machine's operators that must stay present during breaks (REPORT_* and STAGGER). */
-    @Column(name = "break_min_present_percent", nullable = false)
+    @Column(name = SchemaColumnConstantName.C_BREAK_MIN_PRESENT_PERCENT, nullable = false)
     @ColumnDefault("50")
     @Builder.Default
     private Integer breakMinPresentPercent = 50;
@@ -141,13 +145,13 @@ public class Schedule extends AuditableEntity<Long> implements ITenantAssignable
     @Column(name = SchemaColumnConstantName.C_PLAN_JOB_STATUS, length = 24)
     private String planJobStatus;
 
-    @Column(name = "reoptimization_start_date")
+    @Column(name = SchemaColumnConstantName.C_REOPTIMIZATION_START_DATE)
     private LocalDate reoptimizationStartDate;
 
-    @Column(name = "reoptimization_end_date")
+    @Column(name = SchemaColumnConstantName.C_REOPTIMIZATION_END_DATE)
     private LocalDate reoptimizationEndDate;
 
-    @Column(name = "reoptimization_employee_id")
+    @Column(name = SchemaColumnConstantName.C_REOPTIMIZATION_EMPLOYEE_ID)
     private Long reoptimizationEmployeeId;
 
     /**
@@ -155,17 +159,17 @@ public class Schedule extends AuditableEntity<Long> implements ITenantAssignable
      * the production runs and no longer by the classic machine needs. Set when the generation is submitted.
      */
     @ElementCollection
-    @CollectionTable(name = "T_WORKFORCE_SCHEDULE_PRODUCTION_MACHINE",
+    @CollectionTable(name = SchemaTableConstantName.T_WORKFORCE_SCHEDULE_PRODUCTION_MACHINE,
             joinColumns = @JoinColumn(name = SchemaColumnConstantName.C_SCHEDULE_ID))
-    @Column(name = "machine_id", nullable = false)
+    @Column(name = SchemaColumnConstantName.C_MACHINE_ID, nullable = false)
     @Builder.Default
     private Set<Long> productionMachineIds = new LinkedHashSet<>();
 
     /** Version and read instant of the APS production snapshot the schedule was generated from. */
-    @Column(name = "production_data_version", length = 100)
+    @Column(name = SchemaColumnConstantName.C_PRODUCTION_DATA_VERSION, length = 100)
     private String productionDataVersion;
 
-    @Column(name = "production_generated_at")
+    @Column(name = SchemaColumnConstantName.C_PRODUCTION_GENERATED_AT)
     private java.time.Instant productionGeneratedAt;
 
     @ElementCollection
@@ -176,16 +180,17 @@ public class Schedule extends AuditableEntity<Long> implements ITenantAssignable
     private Set<Long> importedJobIds = new LinkedHashSet<>();
 
     @ElementCollection
-    @CollectionTable(name = "T_WORKFORCE_SCHEDULE_SCENARIO_JOB",
+    @CollectionTable(name = SchemaTableConstantName.T_WORKFORCE_SCHEDULE_SCENARIO_JOB,
             joinColumns = @JoinColumn(name = SchemaColumnConstantName.C_SCHEDULE_ID))
     @Column(name = SchemaColumnConstantName.C_PLAN_JOB_ID, nullable = false)
     @Builder.Default
     private Set<Long> scenarioJobIds = new LinkedHashSet<>();
 
     @ElementCollection
-    @CollectionTable(name = "T_WORKFORCE_SCHEDULE_ASSIGNMENT_AUDIT",
+    @CollectionTable(name = SchemaTableConstantName.T_WORKFORCE_SCHEDULE_ASSIGNMENT_AUDIT,
             joinColumns = @JoinColumn(name = SchemaColumnConstantName.C_SCHEDULE_ID))
     @OrderColumn(name = SchemaColumnConstantName.C_ORDER_INDEX)
     @Builder.Default
     private List<ScheduleAssignmentAuditEntry> assignmentAudit = new ArrayList<>();
 }
+

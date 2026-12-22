@@ -1,6 +1,9 @@
 package eu.isygoit.model;
 
+import eu.isygoit.model.schema.SchemaColumnConstantName;
+
 import jakarta.persistence.*;
+
 import lombok.*;
 
 @Data
@@ -9,9 +12,10 @@ import lombok.*;
 @Embeddable
 public class CoverageSkillNeed {
     @ManyToOne(fetch = FetchType.LAZY, optional = false)
-    @JoinColumn(name = "skill_id", nullable = false)
+    @JoinColumn(name = SchemaColumnConstantName.C_SKILL_ID, nullable = false)
     private Skill skill;
 
-    @Column(name = "minimum_skill_level", nullable = false)
+    @Column(name = SchemaColumnConstantName.C_MINIMUM_SKILL_LEVEL, nullable = false)
     private Integer minimumLevel;
 }
+

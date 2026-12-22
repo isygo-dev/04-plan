@@ -3,6 +3,10 @@ package eu.isygoit.model;
 import eu.isygoit.constants.TenantConstants;
 import eu.isygoit.model.jakarta.AuditableEntity;
 import eu.isygoit.model.schema.SchemaColumnConstantName;
+import eu.isygoit.model.schema.SchemaIndexConstantName;
+import eu.isygoit.model.schema.SchemaSequenceConstantName;
+import eu.isygoit.model.schema.SchemaTableConstantName;
+
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.FetchType;
@@ -14,10 +18,12 @@ import jakarta.persistence.JoinColumn;
 import jakarta.persistence.ManyToOne;
 import jakarta.persistence.SequenceGenerator;
 import jakarta.persistence.Table;
-import lombok.AllArgsConstructor;
+
 import lombok.*;
+import lombok.AllArgsConstructor;
 import lombok.NoArgsConstructor;
 import lombok.experimental.SuperBuilder;
+
 import org.hibernate.annotations.ColumnDefault;
 
 import java.time.LocalDate;
@@ -31,14 +37,14 @@ import java.time.LocalDate;
 @NoArgsConstructor
 @AllArgsConstructor
 @Entity
-@Table(name = "T_WORKFORCE_SCHEDULE_LINE_RUN",
-        indexes = @Index(name = "IDX_SCHEDULE_LINE_RUN_SCHEDULE", columnList = "tenant,schedule_id,work_date"))
+@Table(name = SchemaTableConstantName.T_WORKFORCE_SCHEDULE_LINE_RUN,
+        indexes = @Index(name = SchemaIndexConstantName.IDX_SCHEDULE_LINE_RUN_SCHEDULE, columnList = SchemaColumnConstantName.C_TENANT + "," + SchemaColumnConstantName.C_SCHEDULE_ID + "," + SchemaColumnConstantName.C_WORK_DATE))
 public class ScheduleLineRun extends AuditableEntity<Long> implements ITenantAssignable {
 
     @Id
-    @SequenceGenerator(name = "schedule_line_run_seq", sequenceName = "schedule_line_run_sequence",
+    @SequenceGenerator(name = SchemaSequenceConstantName.GEN_SCHEDULE_LINE_RUN, sequenceName = SchemaSequenceConstantName.SEQ_SCHEDULE_LINE_RUN,
             allocationSize = 1)
-    @GeneratedValue(strategy = GenerationType.SEQUENCE, generator = "schedule_line_run_seq")
+    @GeneratedValue(strategy = GenerationType.SEQUENCE, generator = SchemaSequenceConstantName.GEN_SCHEDULE_LINE_RUN)
     @Column(name = SchemaColumnConstantName.C_ID, nullable = false, updatable = false)
     private Long id;
 
@@ -50,29 +56,29 @@ public class ScheduleLineRun extends AuditableEntity<Long> implements ITenantAss
     @JoinColumn(name = SchemaColumnConstantName.C_SCHEDULE_ID, nullable = false)
     private Schedule schedule;
 
-    @Column(name = "line_id", nullable = false)
+    @Column(name = SchemaColumnConstantName.C_LINE_ID, nullable = false)
     private Long lineId;
 
-    @Column(name = "line_code", length = 20)
+    @Column(name = SchemaColumnConstantName.C_LINE_CODE, length = 20)
     private String lineCode;
 
-    @Column(name = "line_name", length = 100)
+    @Column(name = SchemaColumnConstantName.C_LINE_NAME, length = 100)
     private String lineName;
 
-    @Column(name = "project_id")
+    @Column(name = SchemaColumnConstantName.C_PROJECT_ID)
     private Long projectId;
 
-    @Column(name = "work_date", nullable = false)
+    @Column(name = SchemaColumnConstantName.C_WORK_DATE, nullable = false)
     private LocalDate workDate;
 
     @ManyToOne(fetch = FetchType.LAZY, optional = false)
-    @JoinColumn(name = "shift_template_id", nullable = false)
+    @JoinColumn(name = SchemaColumnConstantName.C_SHIFT_TEMPLATE_ID, nullable = false)
     private ShiftTemplate shiftTemplate;
 
     /**
      * Quantity the solver counted on (nominal output x slowest machine x yield).
      */
-    @Column(name = "guaranteed_quantity", nullable = false)
+    @Column(name = SchemaColumnConstantName.C_GUARANTEED_QUANTITY, nullable = false)
     private Long guaranteedQuantity;
 
     /**
@@ -80,12 +86,13 @@ public class ScheduleLineRun extends AuditableEntity<Long> implements ITenantAss
      */
     @Builder.Default
     @ColumnDefault("0")
-    @Column(name = "planned_quantity", nullable = false)
+    @Column(name = SchemaColumnConstantName.C_PLANNED_QUANTITY, nullable = false)
     private Long plannedQuantity = 0L;
 
-    @Column(name = "source_job_id")
+    @Column(name = SchemaColumnConstantName.C_SOURCE_JOB_ID)
     private Long sourceJobId;
 
-    @Column(name = "source_task_id", length = 200)
+    @Column(name = SchemaColumnConstantName.C_SOURCE_TASK_ID, length = 200)
     private String sourceTaskId;
 }
+

@@ -3,6 +3,11 @@ package eu.isygoit.model;
 import eu.isygoit.constants.TenantConstants;
 import eu.isygoit.model.jakarta.AuditableEntity;
 import eu.isygoit.model.schema.SchemaColumnConstantName;
+import eu.isygoit.model.schema.SchemaIndexConstantName;
+import eu.isygoit.model.schema.SchemaSequenceConstantName;
+import eu.isygoit.model.schema.SchemaTableConstantName;
+import eu.isygoit.model.schema.SchemaUcConstantName;
+
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.FetchType;
@@ -15,10 +20,12 @@ import jakarta.persistence.ManyToOne;
 import jakarta.persistence.SequenceGenerator;
 import jakarta.persistence.Table;
 import jakarta.persistence.UniqueConstraint;
-import lombok.AllArgsConstructor;
+
 import lombok.*;
+import lombok.AllArgsConstructor;
 import lombok.NoArgsConstructor;
 import lombok.experimental.SuperBuilder;
+
 import org.hibernate.annotations.ColumnDefault;
 
 import java.time.LocalDate;
@@ -31,17 +38,17 @@ import java.time.LocalDate;
 @NoArgsConstructor
 @AllArgsConstructor
 @Entity
-@Table(name = "T_WORKFORCE_SCHEDULE_ORDER_ALLOCATION",
-        indexes = @Index(name = "IDX_SCHEDULE_ORDER_ALLOCATION_SCHEDULE",
-                columnList = "tenant,schedule_id,due_date"),
-        uniqueConstraints = @UniqueConstraint(name = "UK_SCHEDULE_ORDER_ALLOCATION_ORDER",
-                columnNames = {"tenant", "schedule_id", "order_id"}))
+@Table(name = SchemaTableConstantName.T_WORKFORCE_SCHEDULE_ORDER_ALLOCATION,
+        indexes = @Index(name = SchemaIndexConstantName.IDX_SCHEDULE_ORDER_ALLOCATION_SCHEDULE,
+                columnList = SchemaColumnConstantName.C_TENANT + "," + SchemaColumnConstantName.C_SCHEDULE_ID + "," + SchemaColumnConstantName.C_DUE_DATE),
+        uniqueConstraints = @UniqueConstraint(name = SchemaUcConstantName.UC_SCHEDULE_ORDER_ALLOCATION_ORDER,
+                columnNames = {SchemaColumnConstantName.C_TENANT, SchemaColumnConstantName.C_SCHEDULE_ID, SchemaColumnConstantName.C_ORDER_ID}))
 public class ScheduleOrderAllocation extends AuditableEntity<Long> implements ITenantAssignable {
 
     @Id
-    @SequenceGenerator(name = "schedule_order_allocation_seq",
-            sequenceName = "schedule_order_allocation_sequence", allocationSize = 1)
-    @GeneratedValue(strategy = GenerationType.SEQUENCE, generator = "schedule_order_allocation_seq")
+    @SequenceGenerator(name = SchemaSequenceConstantName.GEN_SCHEDULE_ORDER_ALLOCATION,
+            sequenceName = SchemaSequenceConstantName.SEQ_SCHEDULE_ORDER_ALLOCATION, allocationSize = 1)
+    @GeneratedValue(strategy = GenerationType.SEQUENCE, generator = SchemaSequenceConstantName.GEN_SCHEDULE_ORDER_ALLOCATION)
     @Column(name = SchemaColumnConstantName.C_ID, nullable = false, updatable = false)
     private Long id;
 
@@ -53,55 +60,56 @@ public class ScheduleOrderAllocation extends AuditableEntity<Long> implements IT
     @JoinColumn(name = SchemaColumnConstantName.C_SCHEDULE_ID, nullable = false)
     private Schedule schedule;
 
-    @Column(name = "order_id", nullable = false)
+    @Column(name = SchemaColumnConstantName.C_ORDER_ID, nullable = false)
     private Long orderId;
 
-    @Column(name = "order_code", length = 100)
+    @Column(name = SchemaColumnConstantName.C_ORDER_CODE, length = 100)
     private String orderCode;
 
-    @Column(name = "order_reference", length = 150)
+    @Column(name = SchemaColumnConstantName.C_ORDER_REFERENCE, length = 150)
     private String orderReference;
 
-    @Column(name = "project_id")
+    @Column(name = SchemaColumnConstantName.C_PROJECT_ID)
     private Long projectId;
 
-    @Column(name = "project_name", length = 150)
+    @Column(name = SchemaColumnConstantName.C_PROJECT_NAME, length = 150)
     private String projectName;
 
-    @Column(name = "line_id", nullable = false)
+    @Column(name = SchemaColumnConstantName.C_LINE_ID, nullable = false)
     private Long lineId;
 
-    @Column(name = "line_code", length = 20)
+    @Column(name = SchemaColumnConstantName.C_LINE_CODE, length = 20)
     private String lineCode;
 
-    @Column(name = "line_name", length = 100)
+    @Column(name = SchemaColumnConstantName.C_LINE_NAME, length = 100)
     private String lineName;
 
-    @Column(name = "priority", length = 20)
+    @Column(name = SchemaColumnConstantName.C_PRIORITY, length = 20)
     private String priority;
 
-    @Column(name = "split_allowed")
+    @Column(name = SchemaColumnConstantName.C_SPLIT_ALLOWED)
     private Boolean splitAllowed;
 
-    @Column(name = "min_lot_size")
+    @Column(name = SchemaColumnConstantName.C_MIN_LOT_SIZE)
     private Long minLotSize;
 
-    @Column(name = "requested_quantity", nullable = false)
+    @Column(name = SchemaColumnConstantName.C_REQUESTED_QUANTITY, nullable = false)
     private Long requestedQuantity;
 
     @Builder.Default
     @ColumnDefault("0")
-    @Column(name = "planned_quantity", nullable = false)
+    @Column(name = SchemaColumnConstantName.C_PLANNED_QUANTITY, nullable = false)
     private Long plannedQuantity = 0L;
 
-    @Column(name = "due_date", nullable = false)
+    @Column(name = SchemaColumnConstantName.C_DUE_DATE, nullable = false)
     private LocalDate dueDate;
 
-    @Column(name = "planned_finish_date")
+    @Column(name = SchemaColumnConstantName.C_PLANNED_FINISH_DATE)
     private LocalDate plannedFinishDate;
 
     @Builder.Default
     @ColumnDefault("0")
-    @Column(name = "late_days", nullable = false)
+    @Column(name = SchemaColumnConstantName.C_LATE_DAYS, nullable = false)
     private Long lateDays = 0L;
 }
+

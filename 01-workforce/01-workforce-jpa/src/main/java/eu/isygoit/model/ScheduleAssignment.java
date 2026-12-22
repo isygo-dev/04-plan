@@ -5,11 +5,15 @@ import eu.isygoit.enums.ScheduleAssignmentOrigin;
 import eu.isygoit.model.jakarta.AuditableEntity;
 import eu.isygoit.model.schema.SchemaColumnConstantName;
 import eu.isygoit.model.schema.SchemaIndexConstantName;
+import eu.isygoit.model.schema.SchemaSequenceConstantName;
 import eu.isygoit.model.schema.SchemaTableConstantName;
 import eu.isygoit.model.schema.SchemaUcConstantName;
+
 import jakarta.persistence.*;
+
 import lombok.*;
 import lombok.experimental.SuperBuilder;
+
 import org.hibernate.annotations.ColumnDefault;
 
 import java.time.Instant;
@@ -23,17 +27,17 @@ import java.time.LocalDate;
 @Table(name = SchemaTableConstantName.T_SCHEDULE_ASSIGNMENT,
         indexes = {
                 @Index(name = SchemaIndexConstantName.IDX_SCHEDULE_ASSIGNMENT_TENANT,
-                        columnList = "tenant,schedule_id,work_date"),
+                        columnList = SchemaColumnConstantName.C_TENANT + "," + SchemaColumnConstantName.C_SCHEDULE_ID + "," + SchemaColumnConstantName.C_WORK_DATE),
                 @Index(name = SchemaIndexConstantName.IDX_SCHEDULE_ASSIGNMENT_SOURCE,
-                        columnList = "tenant,schedule_id,plan_job_id,source_task_id")
+                        columnList = SchemaColumnConstantName.C_TENANT + "," + SchemaColumnConstantName.C_SCHEDULE_ID + "," + SchemaColumnConstantName.C_PLAN_JOB_ID + "," + SchemaColumnConstantName.C_SOURCE_TASK_ID)
         },
         uniqueConstraints = @UniqueConstraint(name = SchemaUcConstantName.UC_SCHEDULE_ASSIGNMENT_TASK,
-                columnNames = {"tenant", "schedule_id", "source_task_id", "employee_id"}))
+                columnNames = {SchemaColumnConstantName.C_TENANT, SchemaColumnConstantName.C_SCHEDULE_ID, SchemaColumnConstantName.C_SOURCE_TASK_ID, SchemaColumnConstantName.C_EMPLOYEE_ID}))
 public class ScheduleAssignment extends AuditableEntity<Long> implements ITenantAssignable {
     @Id
-    @SequenceGenerator(name = "schedule_assignment_seq", sequenceName = "schedule_assignment_sequence",
+    @SequenceGenerator(name = SchemaSequenceConstantName.GEN_SCHEDULE_ASSIGNMENT, sequenceName = SchemaSequenceConstantName.SEQ_SCHEDULE_ASSIGNMENT,
             allocationSize = 1)
-    @GeneratedValue(strategy = GenerationType.SEQUENCE, generator = "schedule_assignment_seq")
+    @GeneratedValue(strategy = GenerationType.SEQUENCE, generator = SchemaSequenceConstantName.GEN_SCHEDULE_ASSIGNMENT)
     @Column(name = SchemaColumnConstantName.C_ID, nullable = false, updatable = false)
     private Long id;
 
@@ -89,7 +93,7 @@ public class ScheduleAssignment extends AuditableEntity<Long> implements ITenant
      * Minutes by which this assignment's shift breaks are moved (negative = earlier) when breaks are staggered so
      * that a machine keeps enough operators present; 0 keeps the breaks where the shift defines them.
      */
-    @Column(name = "break_offset_minutes", nullable = false)
+    @Column(name = SchemaColumnConstantName.C_BREAK_OFFSET_MINUTES, nullable = false)
     @ColumnDefault("0")
     @Builder.Default
     private Integer breakOffsetMinutes = 0;
@@ -100,3 +104,4 @@ public class ScheduleAssignment extends AuditableEntity<Long> implements ITenant
     @Builder.Default
     private ScheduleAssignmentOrigin origin = ScheduleAssignmentOrigin.SOLVER;
 }
+

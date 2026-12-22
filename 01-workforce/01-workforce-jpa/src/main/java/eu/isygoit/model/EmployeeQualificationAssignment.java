@@ -2,12 +2,14 @@ package eu.isygoit.model;
 
 import eu.isygoit.model.schema.SchemaColumnConstantName;
 import eu.isygoit.model.schema.SchemaFkConstantName;
+
 import jakarta.persistence.Column;
 import jakarta.persistence.Embeddable;
 import jakarta.persistence.FetchType;
 import jakarta.persistence.ForeignKey;
 import jakarta.persistence.JoinColumn;
 import jakarta.persistence.ManyToOne;
+
 import lombok.AllArgsConstructor;
 import lombok.Data;
 import lombok.NoArgsConstructor;
@@ -36,3 +38,4 @@ public class EmployeeQualificationAssignment {
     @Column(name = SchemaColumnConstantName.C_JUSTIFICATION, length = 500)
     private String justification;
 }
+

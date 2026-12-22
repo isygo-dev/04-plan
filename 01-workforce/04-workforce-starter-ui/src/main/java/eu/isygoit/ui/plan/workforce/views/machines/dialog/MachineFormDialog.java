@@ -1,8 +1,15 @@
 package eu.isygoit.ui.plan.workforce.views.machines.dialog;
 
 import com.vaadin.flow.component.checkbox.Checkbox;
+import com.vaadin.flow.component.Component;
 import com.vaadin.flow.component.combobox.ComboBox;
 import com.vaadin.flow.component.formlayout.FormLayout;
+import com.vaadin.flow.component.html.Div;
+import com.vaadin.flow.component.html.Span;
+import com.vaadin.flow.component.button.Button;
+import com.vaadin.flow.component.icon.VaadinIcon;
+import com.vaadin.flow.component.tabs.Tab;
+import com.vaadin.flow.component.tabs.Tabs;
 import com.vaadin.flow.component.textfield.IntegerField;
 import com.vaadin.flow.component.textfield.TextField;
 import eu.isygoit.dto.common.PaginatedResponseDto;
@@ -41,10 +48,29 @@ public final class MachineFormDialog extends AbstractEditionDialog {
         this.service = service;
         this.original = original;
         setOkButtonText(I18n.t("machine.dialog.save"));
-        WorkforceDialogLayout.size(this, WorkforceDialogLayout.WIDTH_M);
-        addContent(buildForm());
+        WorkforceDialogLayout.size(this, WorkforceDialogLayout.WIDTH_L);
+        addContent(buildTabs());
         loadSites(sites);
         fillForm();
+    }
+
+    private Component buildTabs() {
+        Tab generalTab = new Tab(I18n.t("machine.dialog.tab.general"));
+        Tab unavailabilityTab = new Tab(I18n.t("machine.dialog.tab.unavailability"));
+        Tabs tabs = new Tabs(generalTab, unavailabilityTab);
+        Div general = new Div(buildForm());
+        Div unavailability = new Div(new Span(I18n.t("machine.unavailability.quick.description")));
+        Button declareBreakdown = new Button(I18n.t("machine.unavailability.quick.action"),
+                VaadinIcon.WARNING.create(), event -> parent.openQuickBreakdown(original));
+        declareBreakdown.setEnabled(original != null && Boolean.TRUE.equals(original.getActive()));
+        unavailability.add(declareBreakdown);
+        unavailability.setVisible(false);
+        tabs.addSelectedChangeListener(event -> {
+            boolean showGeneral = event.getSelectedTab() == generalTab;
+            general.setVisible(showGeneral);
+            unavailability.setVisible(!showGeneral);
+        });
+        return new Div(tabs, general, unavailability);
     }
 
     private FormLayout buildForm() {

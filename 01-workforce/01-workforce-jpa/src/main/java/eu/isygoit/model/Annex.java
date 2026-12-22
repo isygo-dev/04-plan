@@ -2,13 +2,17 @@ package eu.isygoit.model;
 
 import eu.isygoit.model.extendable.AnnexModel;
 import eu.isygoit.model.schema.SchemaColumnConstantName;
+import eu.isygoit.model.schema.SchemaSequenceConstantName;
 import eu.isygoit.model.schema.SchemaTableConstantName;
 import eu.isygoit.model.schema.SchemaUcConstantName;
+
 import jakarta.persistence.*;
+
 import lombok.AllArgsConstructor;
 import lombok.Data;
 import lombok.NoArgsConstructor;
 import lombok.experimental.SuperBuilder;
+
 import org.hibernate.annotations.DynamicUpdate;
 
 /**
@@ -29,8 +33,9 @@ import org.hibernate.annotations.DynamicUpdate;
 public class Annex extends AnnexModel<Long> {
 
     @Id
-    @SequenceGenerator(name = "annex_sequence_generator", sequenceName = "annex_sequence", allocationSize = 1)
-    @GeneratedValue(strategy = GenerationType.SEQUENCE, generator = "annex_sequence_generator")
+    @SequenceGenerator(name = SchemaSequenceConstantName.GEN_ANNEX, sequenceName = SchemaSequenceConstantName.SEQ_ANNEX, allocationSize = 1)
+    @GeneratedValue(strategy = GenerationType.SEQUENCE, generator = SchemaSequenceConstantName.GEN_ANNEX)
     @Column(name = SchemaColumnConstantName.C_ID, updatable = false, nullable = false)
     private Long id;
 }
+

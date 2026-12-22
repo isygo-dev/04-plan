@@ -118,6 +118,12 @@
         </dependency>
 
         <dependency>
+            <groupId>eu.isygo-it.services</groupId>
+            <artifactId>workforce-shared</artifactId>
+            <version>PLAN-1.0.261129-T0903</version>
+        </dependency>
+
+        <dependency>
             <groupId>org.springframework.boot</groupId>
             <artifactId>spring-boot-starter-test</artifactId>
             <scope>test</scope>

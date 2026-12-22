@@ -1,7 +1,10 @@
 package eu.isygoit.model;
 
 import eu.isygoit.enums.LeaveRequestStatus;
+import eu.isygoit.model.schema.SchemaColumnConstantName;
+
 import jakarta.persistence.*;
+
 import lombok.*;
 
 import java.time.Instant;
@@ -13,15 +16,16 @@ import java.time.Instant;
 @Embeddable
 public class LeaveTransition {
     @Enumerated(EnumType.STRING)
-    @Column(name = "from_status", length = 20)
+    @Column(name = SchemaColumnConstantName.C_FROM_STATUS, length = 20)
     private LeaveRequestStatus fromStatus;
     @Enumerated(EnumType.STRING)
-    @Column(name = "to_status", length = 20, nullable = false)
+    @Column(name = SchemaColumnConstantName.C_TO_STATUS, length = 20, nullable = false)
     private LeaveRequestStatus toStatus;
-    @Column(name = "changed_at", nullable = false)
+    @Column(name = SchemaColumnConstantName.C_CHANGED_AT, nullable = false)
     private Instant changedAt;
-    @Column(name = "changed_by", length = 150, nullable = false)
+    @Column(name = SchemaColumnConstantName.C_CHANGED_BY, length = 150, nullable = false)
     private String changedBy;
-    @Column(name = "comment", length = 500)
+    @Column(name = SchemaColumnConstantName.C_COMMENT, length = 500)
     private String comment;
 }
+

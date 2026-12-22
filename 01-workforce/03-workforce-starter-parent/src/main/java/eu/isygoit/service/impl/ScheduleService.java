@@ -80,6 +80,8 @@ public class ScheduleService extends CodeAssignableTenantService<Long, Schedule,
     private ScheduleOrderAllocationRepository orderAllocations;
     private ScheduleProductionLineSnapshotRepository scheduleProductionLineSnapshotRepository;
     private ScheduleProductionActualSnapshotRepository scheduleProductionActualSnapshotRepository;
+    private ScheduleMaterialReservationRepository scheduleMaterialReservations;
+    private MachineUnavailabilityRepository machineUnavailabilities;
     private ProductionEventRepository productionEvents;
     private MachineRepository machines;
     private ShiftTemplateRepository shiftTemplates;
@@ -104,6 +106,16 @@ public class ScheduleService extends CodeAssignableTenantService<Long, Schedule,
     void setScheduleProductionActualSnapshotRepository(
             ScheduleProductionActualSnapshotRepository scheduleProductionActualSnapshotRepository) {
         this.scheduleProductionActualSnapshotRepository = scheduleProductionActualSnapshotRepository;
+    }
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    void setScheduleMaterialReservations(ScheduleMaterialReservationRepository scheduleMaterialReservations) {
+        this.scheduleMaterialReservations = scheduleMaterialReservations;
+    }
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    void setMachineUnavailabilities(MachineUnavailabilityRepository machineUnavailabilities) {
+        this.machineUnavailabilities = machineUnavailabilities;
     }
 
     @org.springframework.beans.factory.annotation.Autowired(required = false)
@@ -2062,7 +2074,9 @@ public class ScheduleService extends CodeAssignableTenantService<Long, Schedule,
         PlanningRequestBuilder.BuildResult built = requestBuilder.build(schedule, siteEmployees, activeRequirements,
                 activeMachineRequirements, teams.findByTenantIgnoreCase(tenant),
                 tenantAvailabilities, tenantBlocks, tenantLeaves, tenantContracts, tenantCalendar,
-                tenantPreferences, existingAssignments, productionModel, eventsForSchedule(tenant, schedule));
+                tenantPreferences, existingAssignments, productionModel, eventsForSchedule(tenant, schedule),
+                materialReservationsForSchedule(tenant, schedule),
+                machineUnavailabilitiesForSchedule(tenant, schedule));
         boolean hasMachineRequirements = !activeMachineRequirements.isEmpty();
         if (hasMachineRequirements && SolverOptions.ENGINE_TIMEFOLD.equals(
                 SolverOptions.normalizeEngine(schedule.getEngine()))) {
@@ -2307,7 +2321,25 @@ public class ScheduleService extends CodeAssignableTenantService<Long, Schedule,
                 leaveRequests.findByTenantIgnoreCase(tenant), contracts.findByTenantIgnoreCase(tenant),
                 calendarEntries.findByTenantIgnoreCase(tenant), preferences.findByTenantIgnoreCase(tenant),
                 assignments.findByTenantIgnoreCaseAndScheduleId(tenant, schedule.getId()), productionModel,
-                eventsForSchedule(tenant, schedule));
+                eventsForSchedule(tenant, schedule), materialReservationsForSchedule(tenant, schedule),
+                machineUnavailabilitiesForSchedule(tenant, schedule));
+    }
+
+    private List<MachineUnavailability> machineUnavailabilitiesForSchedule(String tenant, Schedule schedule) {
+       if (machineUnavailabilities == null || schedule.getSite() == null) {
+           return List.of();
+       }
+       Long siteId = schedule.getSite().getId();
+       return machineUnavailabilities.findByTenantIgnoreCaseOrderByStartsAtAsc(tenant).stream()
+               .filter(value -> value.getMachine() != null && value.getMachine().getSite() != null
+                       && Objects.equals(value.getMachine().getSite().getId(), siteId))
+               .toList();
+    }
+
+    private List<ScheduleMaterialReservation> materialReservationsForSchedule(String tenant, Schedule schedule) {
+        return scheduleMaterialReservations == null ? List.of()
+                : scheduleMaterialReservations.findByTenantIgnoreCaseAndScheduleIdOrderByReservationDateAsc(
+                tenant, schedule.getId());
     }
 
     private List<ProductionEvent> eventsForSchedule(String tenant, Schedule schedule) {

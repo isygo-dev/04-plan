@@ -3,8 +3,7 @@ package eu.isygoit.service.impl;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import eu.isygoit.dto.data.ProductionImportReportDto;
-import eu.isygoit.dto.data.ProductionImportRowDto;
+import eu.isygoit.dto.data.*;
 import eu.isygoit.enums.LineDependencyType;
 import eu.isygoit.enums.MaterialDeliveryStatus;
 import eu.isygoit.enums.MaterialKind;
@@ -22,10 +21,6 @@ import eu.isygoit.model.MaterialDelivery;
 import eu.isygoit.model.ProductionLine;
 import eu.isygoit.model.ProductionOrder;
 import eu.isygoit.model.Project;
-import eu.isygoit.remote.workforce.WorkforceMachineRef;
-import eu.isygoit.remote.workforce.WorkforceShiftTemplateRef;
-import eu.isygoit.remote.workforce.WorkforceSiteRef;
-import eu.isygoit.remote.workforce.WorkforceSkillRef;
 import eu.isygoit.repository.MaterialDeliveryRepository;
 import eu.isygoit.repository.MaterialRepository;
 import eu.isygoit.repository.ProductionLineRepository;
@@ -369,7 +364,7 @@ public class ProductionImportService {
     private ProjectData projectData(String tenant, Map<String, String> row,
                                     WorkforceReferenceService.CodeLookup workforceReferences) {
         String code = code(required(row, "CODE"), "CODE");
-        WorkforceSiteRef site = workforceReferences.requireActiveSiteCode(
+        SiteDto site = workforceReferences.requireActiveSiteCode(
                 code(required(row, "SITE_CODE"), "SITE_CODE"));
         String name = bounded(required(row, "NAME"), "NAME", 100);
         ProductionPriority priority = enumValue(ProductionPriority.class, required(row, "PRIORITY"), "PRIORITY");
@@ -425,14 +420,14 @@ public class ProductionImportService {
         }
         String skillCode = optional(row, "SUPERVISOR_SKILL_CODE");
         Integer supervisorLevel = optionalIntNullable(row, "SUPERVISOR_MIN_LEVEL", "SUPERVISOR_MIN_LEVEL");
-        WorkforceSkillRef supervisorSkill = null;
+        SkillDto supervisorSkill = null;
         if (skillCode != null || supervisorLevel != null) {
             if (skillCode == null || supervisorLevel == null || supervisorLevel < 1 || supervisorLevel > 5) {
                 throw invalid("SUPERVISOR_SKILL_CODE and SUPERVISOR_MIN_LEVEL must both be valid.");
             }
             supervisorSkill = workforceReferences.requireActiveSkillCode(code(skillCode, "SUPERVISOR_SKILL_CODE"));
         }
-        List<WorkforceShiftTemplateRef> shifts = shifts(requiredOrEmpty(row, "ALLOWED_SHIFT_CODES_JSON"),
+        List<ShiftTemplateDto> shifts = shifts(requiredOrEmpty(row, "ALLOWED_SHIFT_CODES_JSON"),
                 project.getSiteId(), workforceReferences);
         List<NeedData> needs = machineNeeds(requiredOrEmpty(row, "MACHINE_NEEDS_JSON"), project.getSiteId(),
                 workforceReferences);
@@ -466,14 +461,14 @@ public class ProductionImportService {
                 supervisorSkill, supervisorLevel, shifts, needs, dependencies, active, existing);
     }
 
-    private List<WorkforceShiftTemplateRef> shifts(String json, Long siteId,
+    private List<ShiftTemplateDto> shifts(String json, Long siteId,
                                                    WorkforceReferenceService.CodeLookup workforceReferences) {
         if (json.isBlank()) {
             return List.of();
         }
         JsonNode values = jsonArray(json, "ALLOWED_SHIFT_CODES_JSON");
         Set<String> seen = new HashSet<>();
-        List<WorkforceShiftTemplateRef> result = new ArrayList<>();
+        List<ShiftTemplateDto> result = new ArrayList<>();
         for (JsonNode value : values) {
             if (!value.isTextual() || value.asText().isBlank()) {
                 throw invalid("ALLOWED_SHIFT_CODES_JSON must contain non-empty shift codes.");
@@ -509,7 +504,7 @@ public class ProductionImportService {
                 throw invalid("Each machine need must contain a machines array.");
             }
             Set<String> seenMachines = new HashSet<>();
-            List<WorkforceMachineRef> machinesForNeed = new ArrayList<>();
+            List<MachineDto> machinesForNeed = new ArrayList<>();
             List<Integer> speeds = new ArrayList<>();
             for (JsonNode machineJson : machinesJson) {
                 String machineCode = code(jsonText(machineJson, "code", "MACHINE_NEEDS_JSON"), "machine code");
@@ -626,7 +621,7 @@ public class ProductionImportService {
     private MaterialData materialData(String tenant, Map<String, String> row,
                                       WorkforceReferenceService.CodeLookup workforceReferences) {
         String code = code(required(row, "CODE"), "CODE");
-        WorkforceSiteRef site = workforceReferences.requireActiveSiteCode(
+        SiteDto site = workforceReferences.requireActiveSiteCode(
                 code(required(row, "SITE_CODE"), "SITE_CODE"));
         String name = bounded(required(row, "NAME"), "NAME", 100);
         MaterialKind kind = enumValue(MaterialKind.class, required(row, "KIND"), "KIND");
@@ -662,7 +657,7 @@ public class ProductionImportService {
                 .orElseThrow(() -> invalid("MATERIAL_CODE does not identify an active material."));
         LocalDate deliveryDate = date(required(row, "DELIVERY_DATE"), "DELIVERY_DATE");
         String shiftCode = optional(row, "SHIFT_CODE");
-        WorkforceShiftTemplateRef shift = shiftCode == null ? null
+        ShiftTemplateDto shift = shiftCode == null ? null
                 : workforceReferences.requireActiveShiftCode(code(shiftCode, "SHIFT_CODE"), material.getSiteId());
         BigDecimal quantity = decimal(required(row, "QUANTITY"), "QUANTITY");
         if (quantity.signum() <= 0) {
@@ -731,7 +726,7 @@ public class ProductionImportService {
         for (NeedData need : data.needs()) {
             machineNeeds.add(new LineMachineNeed(need.label(), need.machineCount()));
             for (int i = 0; i < need.machines().size(); i++) {
-                WorkforceMachineRef machine = need.machines().get(i);
+                MachineDto machine = need.machines().get(i);
                 compatibleMachines.add(new LineNeedMachine(need.label(), machine.getId(), machine.getCode(),
                         machine.getName(), need.speeds().get(i)));
             }
@@ -1269,12 +1264,12 @@ public class ProductionImportService {
     private record RowPlan(CsvRow source, String key, String action, boolean blocking, String message, Object data) {
     }
 
-    private record ProjectData(String code, WorkforceSiteRef site, String name, String description,
+    private record ProjectData(String code, SiteDto site, String name, String description,
                                ProductionPriority priority, LocalDate dueDate, String color, boolean active,
                                Project existing) {
     }
 
-    private record NeedData(String label, int machineCount, List<WorkforceMachineRef> machines,
+    private record NeedData(String label, int machineCount, List<MachineDto> machines,
                             List<Integer> speeds) {
     }
 
@@ -1284,8 +1279,8 @@ public class ProductionImportService {
 
     private record LineData(String code, Project project, String name, String outputLabel, String unit,
                             int ratePerShift, Long targetQuantity, TargetPeriod targetPeriod, int yieldPercent,
-                            String setupClass, WorkforceSkillRef supervisorSkill, Integer supervisorMinLevel,
-                            List<WorkforceShiftTemplateRef> shifts, List<NeedData> needs,
+                            String setupClass, SkillDto supervisorSkill, Integer supervisorMinLevel,
+                            List<ShiftTemplateDto> shifts, List<NeedData> needs,
                             List<DependencyData> dependencies, boolean active, ProductionLine existing) {
     }
 
@@ -1294,13 +1289,13 @@ public class ProductionImportService {
                              ProductionOrderStatus status, boolean active, ProductionOrder existing) {
     }
 
-    private record MaterialData(String code, WorkforceSiteRef site, String name, MaterialKind kind, String unit,
+    private record MaterialData(String code, SiteDto site, String name, MaterialKind kind, String unit,
                                 BigDecimal initialStock, BigDecimal minStock, BigDecimal maxStock, int lossPercent,
                                 boolean active, Material existing) {
     }
 
     private record DeliveryData(String reference, Material material, LocalDate deliveryDate,
-                                WorkforceShiftTemplateRef shift, BigDecimal quantity, MaterialDeliveryStatus status,
+                                ShiftTemplateDto shift, BigDecimal quantity, MaterialDeliveryStatus status,
                                 int delayHours, MaterialDelivery existing) {
     }
 

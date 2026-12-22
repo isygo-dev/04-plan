@@ -15,18 +15,14 @@ import com.vaadin.flow.component.tabs.Tabs;
 import com.vaadin.flow.component.textfield.BigDecimalField;
 import com.vaadin.flow.component.textfield.IntegerField;
 import com.vaadin.flow.component.textfield.TextField;
-import eu.isygoit.dto.data.LineMaterialFlowDto;
-import eu.isygoit.dto.data.MaterialDeliveryDto;
-import eu.isygoit.dto.data.MaterialDto;
-import eu.isygoit.dto.data.ProductionLineDto;
+import eu.isygoit.dto.data.*;
 import eu.isygoit.enums.MaterialKind;
 import eu.isygoit.i18n.I18n;
 import eu.isygoit.plan.feign.aps.MaterialDeliveryFeignService;
 import eu.isygoit.plan.feign.aps.MaterialFeignService;
 import eu.isygoit.plan.feign.aps.ProductionLineFeignService;
-import eu.isygoit.plan.feign.workforce.WorkforceSiteFeignService;
-import eu.isygoit.plan.feign.workforce.WorkforceShiftTemplateFeignService;
-import eu.isygoit.plan.feign.workforce.WorkforceSiteRef;
+import eu.isygoit.plan.feign.workforce.SiteFeignService;
+import eu.isygoit.plan.feign.workforce.ShiftTemplateFeignService;
 import eu.isygoit.ui.common.dialog.AbstractEditionDialog;
 import eu.isygoit.ui.plan.aps.views.common.ApsDialogLayout;
 import eu.isygoit.ui.plan.aps.views.common.ApsFieldHelp;
@@ -46,9 +42,9 @@ public final class MaterialFormDialog extends AbstractEditionDialog {
     private final MaterialFeignService service;
     private final MaterialDeliveryFeignService deliveryService;
     private final ProductionLineFeignService lineService;
-    private final WorkforceShiftTemplateFeignService shiftService;
+    private final ShiftTemplateFeignService shiftService;
     private final MaterialDto original;
-    private final ComboBox<WorkforceSiteRef> site = new ComboBox<>();
+    private final ComboBox<SiteDto> site = new ComboBox<>();
     private final TextField code = new TextField();
     private final TextField name = new TextField();
     private final ComboBox<MaterialKind> kind = new ComboBox<>();
@@ -64,8 +60,8 @@ public final class MaterialFormDialog extends AbstractEditionDialog {
     private boolean referencesLoaded;
 
     public MaterialFormDialog(MaterialView parent, MaterialFeignService service,
-                              MaterialDeliveryFeignService deliveryService, WorkforceSiteFeignService siteService,
-                              ProductionLineFeignService lineService, WorkforceShiftTemplateFeignService shiftService,
+                              MaterialDeliveryFeignService deliveryService, SiteFeignService siteService,
+                              ProductionLineFeignService lineService, ShiftTemplateFeignService shiftService,
                               MaterialDto original, Runnable onSuccess) {
         super(I18n.t(original == null ? "aps.material.dialog.create" : "aps.material.dialog.update"), onSuccess);
         this.service = service;
@@ -259,18 +255,23 @@ public final class MaterialFormDialog extends AbstractEditionDialog {
         }
     }
 
-    private void loadSites(WorkforceSiteFeignService siteService) {
+    private void loadSites(SiteFeignService siteService) {
         try {
-            ResponseEntity<List<WorkforceSiteRef>> response = siteService.findAllList();
+            ResponseEntity<List<SiteDto>> response = siteService.findAllList();
             if (response == null || !response.getStatusCode().is2xxSuccessful() || response.getBody() == null) {
                 throw new IllegalStateException("No site response");
             }
-            List<WorkforceSiteRef> available = new ArrayList<>(response.getBody().stream()
+            List<SiteDto> available = new ArrayList<>(response.getBody().stream()
                     .filter(value -> Boolean.TRUE.equals(value.getActive())).toList());
             if (original != null && available.stream().noneMatch(value -> Objects.equals(value.getId(),
                     original.getSiteId()))) {
-                available.add(new WorkforceSiteRef(original.getSiteId(), original.getSiteCode(),
-                        original.getSiteName(), Boolean.FALSE));
+                SiteDto inactiveSite = SiteDto.builder()
+                        .id(original.getSiteId())
+                        .code(original.getSiteCode())
+                        .name(original.getSiteName())
+                        .active(Boolean.FALSE)
+                        .build();
+                available.add(inactiveSite);
             }
             site.setItems(available);
             referencesLoaded = true;

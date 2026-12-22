@@ -25,7 +25,8 @@ final class ProductionPreflight {
             "LINE_NO_QUALIFIED_OPERATOR",
             "ALTERNATIVE_MACHINES_PROFILE_MISMATCH",
             "DEPENDENCY_ON_INACTIVE_LINE",
-            "QUANTITY_DEPENDENCY_MATERIAL_MISSING");
+            "QUANTITY_DEPENDENCY_MATERIAL_MISSING",
+            "SHARED_MATERIAL_WITHOUT_RESERVATION");
     private static final Set<String> DIRECT_WARNINGS = Set.of(
             "LINE_WITHOUT_MACHINE_NEED",
             "LINE_ZERO_OUTPUT",
@@ -100,6 +101,14 @@ final class ProductionPreflight {
         for (String warning : builderWarnings == null ? List.<String>of() : builderWarnings) {
             String[] parts = warning.split(":", 3);
             if (parts.length < 2 || !PRODUCTION_WARNINGS.contains(parts[0])) {
+                continue;
+            }
+            if ("SHARED_MATERIAL_WITHOUT_RESERVATION".equals(parts[0])) {
+                ApsMaterial material = materialsById.get(parseLong(parts[1]));
+                result.add(new Finding(parts[0], ScheduleFindingSeverity.WARNING,
+                        "Material " + (material == null ? parts[1] : material.getName())
+                                + " is consumed by multiple projects without a reservation for each project.",
+                        "Material", parts[1]));
                 continue;
             }
             if (DIRECT_WARNINGS.contains(parts[0])) {
@@ -189,18 +198,18 @@ final class ProductionPreflight {
                         lineLabel(line) + " references a missing or inactive supervisor skill.",
                         "Skill", line.getSupervisorSkillId());
             }
-            for (ApsLineMaterialFlow flow : safe(line.getMaterialFlows())) {
-                ApsMaterial material = flow == null ? null : materials.get(flow.getMaterialId());
-                if (flow == null || flow.getMaterialId() == null || flow.getDirection() == null
-                        || flow.getQuantityPerRun() == null || flow.getQuantityPerRun().signum() <= 0
-                        || material == null || !Boolean.TRUE.equals(material.getActive())
-                        || !Objects.equals(material.getSiteId(), siteId)
-                        || flow.getDirection() == ApsLineMaterialDirection.OUTPUT
-                        && material.getKind() != ApsMaterialKind.COMPONENT) {
-                    add(result, "PRODUCTION_REFERENCE_BROKEN", ScheduleFindingSeverity.BLOCKING,
-                            lineLabel(line) + " references a missing, invalid or cross-site material flow.",
-                            "Material", flow == null ? null : flow.getMaterialId());
-                }
+        }
+        for (ApsLineMaterialFlow flow : safe(line.getMaterialFlows())) {
+            ApsMaterial material = flow == null ? null : materials.get(flow.getMaterialId());
+            if (flow == null || flow.getMaterialId() == null || flow.getDirection() == null
+                    || flow.getQuantityPerRun() == null || flow.getQuantityPerRun().signum() <= 0
+                    || material == null || !Boolean.TRUE.equals(material.getActive())
+                    || !Objects.equals(material.getSiteId(), siteId)
+                    || flow.getDirection() == ApsLineMaterialDirection.OUTPUT
+                    && material.getKind() != ApsMaterialKind.COMPONENT) {
+                add(result, "PRODUCTION_REFERENCE_BROKEN", ScheduleFindingSeverity.BLOCKING,
+                        lineLabel(line) + " references a missing, invalid or cross-site material flow.",
+                        "Material", flow == null ? null : flow.getMaterialId());
             }
         }
         for (MachineShiftRequirement requirement : safe(requirements)) {

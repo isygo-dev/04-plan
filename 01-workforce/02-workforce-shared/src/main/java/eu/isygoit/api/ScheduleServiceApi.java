@@ -61,11 +61,30 @@ public interface ScheduleServiceApi {
     @GetMapping("/{id}/metrics")
     ResponseEntity<ScheduleMetricsDto> metrics(@PathVariable("id") Long id);
 
+    @GetMapping("/{id}/material-reservations")
+    ResponseEntity<List<ScheduleMaterialReservationDto>> materialReservations(@PathVariable("id") Long id);
+
+    @PostMapping("/{id}/material-reservations")
+    ResponseEntity<ScheduleMaterialReservationDto> createMaterialReservation(
+            @PathVariable("id") Long id, @RequestBody ScheduleMaterialReservationDto reservation);
+
+    @PutMapping("/{id}/material-reservations/{reservationId}")
+    ResponseEntity<ScheduleMaterialReservationDto> updateMaterialReservation(
+            @PathVariable("id") Long id, @PathVariable("reservationId") Long reservationId,
+            @RequestBody ScheduleMaterialReservationDto reservation);
+
+    @DeleteMapping("/{id}/material-reservations/{reservationId}")
+    ResponseEntity<Void> deleteMaterialReservation(@PathVariable("id") Long id,
+                                                   @PathVariable("reservationId") Long reservationId);
+
     @GetMapping("/{id}/production/global")
     ResponseEntity<ScheduleProductionGlobalDto> productionGlobal(@PathVariable("id") Long id);
 
     @GetMapping("/{id}/production/machines")
     ResponseEntity<List<ScheduleProductionMachineSlotDto>> productionMachines(@PathVariable("id") Long id);
+
+    @GetMapping("/{id}/production/stocks")
+    ResponseEntity<List<ScheduleProductionStockSeriesDto>> productionStocks(@PathVariable("id") Long id);
 
     @GetMapping("/{id}/production/employees")
     ResponseEntity<List<ScheduleProductionEmployeeDto>> productionEmployees(@PathVariable("id") Long id);

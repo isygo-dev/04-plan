@@ -1,8 +1,10 @@
 package eu.isygoit.model;
 
 import eu.isygoit.model.schema.SchemaColumnConstantName;
+
 import jakarta.persistence.Column;
 import jakarta.persistence.Embeddable;
+
 import lombok.AllArgsConstructor;
 import lombok.Data;
 import lombok.NoArgsConstructor;
@@ -26,3 +28,4 @@ public class EmployeeProfileChange {
     @Column(name = SchemaColumnConstantName.C_CHANGED_FIELDS, nullable = false, length = 1000)
     private String changedFields;
 }
+
