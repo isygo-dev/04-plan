@@ -13,6 +13,7 @@ import org.springframework.stereotype.Component;
 
 import java.time.*;
 import java.time.temporal.ChronoUnit;
+import java.time.temporal.TemporalAdjusters;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
@@ -21,6 +22,7 @@ import java.util.regex.Pattern;
 
 @Component
 public class PlanningRequestBuilder {
+    private static final String COMPLETE_WEEK_TASK_TAG = "workforce-complete-week";
     private static final Pattern MACHINE_TASK_ID =
             Pattern.compile("^machine-(\\d+)-(\\d{4}-\\d{2}-\\d{2})-(\\d+)$");
 
@@ -391,6 +393,7 @@ public class PlanningRequestBuilder {
                     constraints, productionObjectives, warnings, forbiddenTeamEmployeePairs, addedTeamResourceIds,
                     productionEvents));
         }
+        tagCompleteWeekTasks(tasks, schedule, zone);
         if (!forbiddenTeamEmployeePairs.isEmpty()) {
             constraints.add(new Constraint("workforce-team-membership", "forbidden_pair",
                     IEnumEnforcement.Types.STRICTLY_REQUIRED, ConstraintScope.all(),
@@ -770,7 +773,8 @@ public class PlanningRequestBuilder {
                 case H06_MAX_WEEKLY_HOURS -> {
                     type = "max_load_per_period";
                     params = Map.of("period", new PeriodSpec(PeriodSpec.Unit.WEEK, null),
-                            "metric", loadMetric(schedule), "max", Math.multiplyExact(rule.getValue(), 60));
+                            "metric", loadMetric(schedule), "max", Math.multiplyExact(rule.getValue(), 60),
+                            "taskScope", new ConstraintScope("tag", COMPLETE_WEEK_TASK_TAG));
                 }
                 case H07_MAX_CONSECUTIVE_DAYS -> {
                     type = "max_consecutive";
@@ -792,13 +796,15 @@ public class PlanningRequestBuilder {
                     if (rule.getValue() > 0) {
                         type = "max_load_per_period";
                         params = Map.of("period", new PeriodSpec(PeriodSpec.Unit.WEEK, null),
-                                "metric", loadMetric(schedule), "min", Math.multiplyExact(rule.getValue(), 60));
+                                "metric", loadMetric(schedule), "min", Math.multiplyExact(rule.getValue(), 60),
+                                "taskScope", new ConstraintScope("tag", COMPLETE_WEEK_TASK_TAG));
                     }
                 }
                 case H09_MAX_CONTRACT_HOURS -> {
                     type = "max_load_per_period";
                     params = Map.of("period", new PeriodSpec(PeriodSpec.Unit.WEEK, null),
-                            "metric", loadMetric(schedule), "max", Math.multiplyExact(rule.getValue(), 60));
+                            "metric", loadMetric(schedule), "max", Math.multiplyExact(rule.getValue(), 60),
+                            "taskScope", new ConstraintScope("tag", COMPLETE_WEEK_TASK_TAG));
                 }
                 default -> {
                     warnings.add("UNSUPPORTED_WORKFORCE_RULE:" + rule.getType().name());
@@ -855,7 +861,8 @@ public class PlanningRequestBuilder {
                                 "max_load_per_period", IEnumEnforcement.Types.SOFT,
                                 new ConstraintScope("resource", resourceIds.get(employee.getId())),
                                 Map.of("period", new PeriodSpec(PeriodSpec.Unit.WEEK, null),
-                                        "metric", loadMetric(schedule), "max", minimumTicks),
+                                        "metric", loadMetric(schedule), "max", minimumTicks,
+                                        "taskScope", new ConstraintScope("tag", COMPLETE_WEEK_TASK_TAG)),
                                 null, 1, 4));
                     }
                 }
@@ -863,6 +870,7 @@ public class PlanningRequestBuilder {
                     params.put("max", contract.getMaximumHoursPerWeek()
                             .multiply(java.math.BigDecimal.valueOf(60)).intValueExact());
                 }
+                params.put("taskScope", new ConstraintScope("tag", COMPLETE_WEEK_TASK_TAG));
             } catch (ArithmeticException exception) {
                 warnings.add("CONTRACT_MAX_NOT_REPRESENTABLE:" + employee.getId());
                 continue;
@@ -871,6 +879,28 @@ public class PlanningRequestBuilder {
                     "max_load_per_period", IEnumEnforcement.Types.STRICTLY_REQUIRED,
                     new ConstraintScope("resource", resourceIds.get(employee.getId())),
                     params, null, 0, null));
+        }
+    }
+
+    private void tagCompleteWeekTasks(List<Task> tasks, Schedule schedule, ZoneId zone) {
+        for (int index = 0; index < tasks.size(); index++) {
+            Task task = tasks.get(index);
+            if (task.release() == null) {
+                continue;
+            }
+            LocalDate weekStart = task.release().atZone(zone).toLocalDate()
+                    .with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY));
+            if (weekStart.isBefore(schedule.getStartDate())
+                    || weekStart.plusDays(6).isAfter(schedule.getEndDate())) {
+                continue;
+            }
+            Set<String> tags = new TreeSet<>(task.tags());
+            tags.add(COMPLETE_WEEK_TASK_TAG);
+            tasks.set(index, new Task(task.id(), task.typeId(), task.name(), task.duration(),
+                    task.resourceDurations(), task.demand(), task.priority(), task.required(), task.prize(),
+                    task.requirements(), task.release(), task.deadline(), task.dueDate(), task.startSlots(),
+                    task.pin(), task.predecessors(), task.setupClass(), tags, task.preferences(),
+                    task.attributes(), task.breaks()));
         }
     }
 

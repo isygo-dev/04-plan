@@ -12,6 +12,8 @@ public interface ProjectRepository extends JpaPagingAndSortingTenantAndCodeAssig
 
     Optional<Project> findByTenantIgnoreCaseAndId(String tenant, Long id);
 
+    Optional<Project> findByTenantIgnoreCaseAndCodeIgnoreCase(String tenant, String code);
+
     Optional<Project> findByTenantIgnoreCaseAndSiteIdAndNameIgnoreCase(String tenant, Long siteId, String name);
 
     List<Project> findByTenantIgnoreCaseAndSiteId(String tenant, Long siteId);

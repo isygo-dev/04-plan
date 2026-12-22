@@ -87,6 +87,10 @@ public class ProductionLineDto extends AuditableIdAssignableDto<Long> {
     @lombok.Builder.Default
     private List<LineDependencyDto> dependencies = new ArrayList<>();
 
+    @Valid
+    @lombok.Builder.Default
+    private List<LineMaterialFlowDto> materialFlows = new ArrayList<>();
+
     @NotNull
     private Boolean active;
 }

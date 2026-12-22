@@ -5,9 +5,11 @@ import eu.isygoit.model.schema.SchemaColumnConstantName;
 import eu.isygoit.model.schema.SchemaTableConstantName;
 import eu.isygoit.model.schema.SchemaUcConstantName;
 import jakarta.persistence.*;
+import lombok.AccessLevel;
 import lombok.AllArgsConstructor;
 import lombok.Data;
 import lombok.NoArgsConstructor;
+import lombok.Setter;
 import lombok.experimental.SuperBuilder;
 import org.hibernate.annotations.DynamicUpdate;
 
@@ -32,5 +34,11 @@ public class Annex extends AnnexModel<Long> {
     @SequenceGenerator(name = "annex_sequence_generator", sequenceName = "annex_sequence", allocationSize = 1)
     @GeneratedValue(strategy = GenerationType.SEQUENCE, generator = "annex_sequence_generator")
     @Column(name = SchemaColumnConstantName.C_ID, updatable = false, nullable = false)
+    @Setter(AccessLevel.NONE)
     private Long id;
+
+    @Override
+    public void setId(Long id) {
+        this.id = id;
+    }
 }

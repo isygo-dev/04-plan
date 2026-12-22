@@ -15,6 +15,8 @@ public interface ProductionOrderRepository
 
     Optional<ProductionOrder> findByTenantIgnoreCaseAndId(String tenant, Long id);
 
+    Optional<ProductionOrder> findByTenantIgnoreCaseAndReferenceIgnoreCase(String tenant, String reference);
+
     Optional<ProductionOrder> findByTenantIgnoreCaseAndSiteIdAndReferenceIgnoreCase(String tenant, Long siteId,
                                                                                       String reference);
 

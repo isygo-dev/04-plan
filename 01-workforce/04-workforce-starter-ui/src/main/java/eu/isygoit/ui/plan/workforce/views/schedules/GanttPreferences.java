@@ -1,5 +1,6 @@
 package eu.isygoit.ui.plan.workforce.views.schedules;
 
+import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -8,7 +9,31 @@ import java.util.List;
  * the browser. Every field is optional: absent or invalid values leave the diagram default untouched.
  */
 record GanttPreferences(ScheduleGanttModel.GroupBy groupBy, ScheduleGanttChart.ColorBy colorBy,
-                        ScheduleGanttChart.Density density, Integer fromHour, Integer toHour, Boolean showCodes) {
+                        ScheduleGanttChart.Density density, Integer fromHour, Integer toHour, Boolean showCodes,
+                        Long projectId, Long lineId, Long machineId, LocalDate fromDate, LocalDate toDate) {
+
+    GanttPreferences(ScheduleGanttModel.GroupBy groupBy, ScheduleGanttChart.ColorBy colorBy,
+                     ScheduleGanttChart.Density density, Integer fromHour, Integer toHour, Boolean showCodes) {
+        this(groupBy, colorBy, density, fromHour, toHour, showCodes, null, null, null, null, null);
+    }
+
+    static GanttPreferences empty() {
+        return new GanttPreferences(null, null, null, null, null, null);
+    }
+
+    GanttPreferences withAnalyticsFilters(Long selectedProjectId, Long selectedLineId, Long selectedMachineId,
+                                          LocalDate selectedFromDate, LocalDate selectedToDate) {
+        return new GanttPreferences(groupBy, colorBy, density, fromHour, toHour, showCodes,
+                selectedProjectId, selectedLineId, selectedMachineId, selectedFromDate, selectedToDate);
+    }
+
+    GanttPreferences withChartOptions(ScheduleGanttModel.GroupBy selectedGroupBy,
+                                      ScheduleGanttChart.ColorBy selectedColorBy,
+                                      ScheduleGanttChart.Density selectedDensity,
+                                      Integer selectedFromHour, Integer selectedToHour, Boolean selectedShowCodes) {
+        return new GanttPreferences(selectedGroupBy, selectedColorBy, selectedDensity, selectedFromHour,
+                selectedToHour, selectedShowCodes, projectId, lineId, machineId, fromDate, toDate);
+    }
 
     String encode() {
         List<String> parts = new ArrayList<>();
@@ -18,6 +43,11 @@ record GanttPreferences(ScheduleGanttModel.GroupBy groupBy, ScheduleGanttChart.C
         add(parts, "fromHour", fromHour);
         add(parts, "toHour", toHour);
         add(parts, "showCodes", showCodes);
+        add(parts, "projectId", projectId);
+        add(parts, "lineId", lineId);
+        add(parts, "machineId", machineId);
+        add(parts, "fromDate", fromDate);
+        add(parts, "toDate", toDate);
         return String.join(";", parts);
     }
 
@@ -28,6 +58,11 @@ record GanttPreferences(ScheduleGanttModel.GroupBy groupBy, ScheduleGanttChart.C
         Integer from = null;
         Integer to = null;
         Boolean codes = null;
+        Long projectId = null;
+        Long lineId = null;
+        Long machineId = null;
+        LocalDate fromDate = null;
+        LocalDate toDate = null;
         if (text != null) {
             for (String part : text.split(";")) {
                 int separator = part.indexOf('=');
@@ -44,6 +79,11 @@ record GanttPreferences(ScheduleGanttModel.GroupBy groupBy, ScheduleGanttChart.C
                     case "toHour" -> to = parseInt(value);
                     case "showCodes" -> codes = "true".equals(value) ? Boolean.TRUE
                             : "false".equals(value) ? Boolean.FALSE : null;
+                    case "projectId" -> projectId = parseLong(value);
+                    case "lineId" -> lineId = parseLong(value);
+                    case "machineId" -> machineId = parseLong(value);
+                    case "fromDate" -> fromDate = parseDate(value);
+                    case "toDate" -> toDate = parseDate(value);
                     default -> {
                     }
                 }
@@ -59,7 +99,12 @@ record GanttPreferences(ScheduleGanttModel.GroupBy groupBy, ScheduleGanttChart.C
             from = null;
             to = null;
         }
-        return new GanttPreferences(groupBy, colorBy, density, from, to, codes);
+        if (fromDate != null && toDate != null && toDate.isBefore(fromDate)) {
+            fromDate = null;
+            toDate = null;
+        }
+        return new GanttPreferences(groupBy, colorBy, density, from, to, codes,
+                projectId, lineId, machineId, fromDate, toDate);
     }
 
     private static void add(List<String> parts, String key, Object value) {
@@ -80,6 +125,23 @@ record GanttPreferences(ScheduleGanttModel.GroupBy groupBy, ScheduleGanttChart.C
         try {
             return Integer.valueOf(value.trim());
         } catch (NumberFormatException exception) {
+            return null;
+        }
+    }
+
+    private static Long parseLong(String value) {
+        try {
+            Long parsed = Long.valueOf(value.trim());
+            return parsed > 0 ? parsed : null;
+        } catch (NumberFormatException exception) {
+            return null;
+        }
+    }
+
+    private static LocalDate parseDate(String value) {
+        try {
+            return LocalDate.parse(value.trim());
+        } catch (RuntimeException exception) {
             return null;
         }
     }

@@ -36,5 +36,6 @@ public class ApsProductionLine {
     private List<ApsLineMachineNeed> machineNeeds = new ArrayList<>();
     private List<ApsLineNeedMachine> needMachines = new ArrayList<>();
     private List<ApsLineDependency> dependencies = new ArrayList<>();
+    private List<ApsLineMaterialFlow> materialFlows = new ArrayList<>();
     private Boolean active;
 }

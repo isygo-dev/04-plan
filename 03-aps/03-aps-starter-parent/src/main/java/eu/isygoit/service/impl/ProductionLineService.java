@@ -7,13 +7,16 @@ import eu.isygoit.constants.TenantConstants;
 import eu.isygoit.exception.BadRequestException;
 import eu.isygoit.exception.ObjectNotFoundException;
 import eu.isygoit.enums.LineDependencyType;
+import eu.isygoit.enums.LineMaterialDirection;
 import eu.isygoit.enums.ProductionOrderStatus;
 import eu.isygoit.model.AppNextCode;
 import eu.isygoit.model.LineDependency;
 import eu.isygoit.model.LineMachineNeed;
 import eu.isygoit.model.LineNeedMachine;
+import eu.isygoit.model.LineMaterialFlow;
 import eu.isygoit.model.LineShift;
 import eu.isygoit.model.ProductionLine;
+import eu.isygoit.model.Material;
 import eu.isygoit.model.Project;
 import eu.isygoit.model.schema.SchemaColumnConstantName;
 import eu.isygoit.remote.workforce.WorkforceMachineRef;
@@ -21,6 +24,7 @@ import eu.isygoit.remote.workforce.WorkforceShiftTemplateRef;
 import eu.isygoit.remote.workforce.WorkforceSkillRef;
 import eu.isygoit.repository.ProductionLineRepository;
 import eu.isygoit.repository.ProductionOrderRepository;
+import eu.isygoit.repository.MaterialRepository;
 import eu.isygoit.repository.ProjectRepository;
 import eu.isygoit.service.IProductionLineService;
 import lombok.extern.slf4j.Slf4j;
@@ -56,12 +60,14 @@ public class ProductionLineService extends CodeAssignableTenantService<Long, Pro
     private final ProjectRepository projects;
     private final WorkforceReferenceService workforce;
     private final ProductionOrderRepository orders;
+    private final MaterialRepository materials;
 
     public ProductionLineService(ProjectRepository projects, WorkforceReferenceService workforce,
-                                 ProductionOrderRepository orders) {
+                                 ProductionOrderRepository orders, MaterialRepository materials) {
         this.projects = projects;
         this.workforce = workforce;
         this.orders = orders;
+        this.materials = materials;
     }
 
     @Override
@@ -96,6 +102,7 @@ public class ProductionLineService extends CodeAssignableTenantService<Long, Pro
         applySupervisor(line);
         applyShifts(line);
         applyMachineNeeds(line);
+        applyMaterialFlows(tenant, line);
         applyDependencies(tenant, line);
         if (Boolean.FALSE.equals(line.getActive()) && line.getId() != null) {
             ensureNoActiveDependents(tenant, line);
@@ -238,6 +245,50 @@ public class ProductionLineService extends CodeAssignableTenantService<Long, Pro
         }
         line.setMachineNeeds(new ArrayList<>(needsByKey.values()));
         line.setNeedMachines(normalizedMachines);
+    }
+
+    private void applyMaterialFlows(String tenant, ProductionLine line) {
+        List<LineMaterialFlow> normalized = new ArrayList<>();
+        Set<String> seen = new HashSet<>();
+        if (line.getMaterialFlows() != null) {
+            for (LineMaterialFlow flow : line.getMaterialFlows()) {
+                if (flow == null || flow.getMaterialId() == null || flow.getDirection() == null
+                        || flow.getQuantityPerRun() == null || flow.getQuantityPerRun().signum() <= 0) {
+                    throw new BadRequestException("Each material flow requires a material, direction and positive quantity.");
+                }
+                if (flow.getQuantityPerRun().stripTrailingZeros().scale() > 4
+                        || flow.getQuantityPerRun().setScale(4).precision() > 19) {
+                    throw new BadRequestException("Material flow quantity must fit 4 decimal places.");
+                }
+                String key = flow.getMaterialId() + ":" + flow.getDirection();
+                if (!seen.add(key)) {
+                    throw new BadRequestException("A material flow direction is declared twice for the same material.");
+                }
+                Material material = materials.findByTenantIgnoreCaseAndId(tenant, flow.getMaterialId())
+                        .filter(value -> Boolean.TRUE.equals(value.getActive()))
+                        .orElseThrow(() -> new BadRequestException("The selected material is unavailable."));
+                if (!Objects.equals(material.getSiteId(), line.getSiteId())) {
+                    throw new BadRequestException("The material '" + material.getName()
+                            + "' belongs to another site.");
+                }
+                if (flow.getDirection() == LineMaterialDirection.OUTPUT
+                        && material.getKind() == eu.isygoit.enums.MaterialKind.COMPONENT) {
+                    List<String> producers = repository().findActiveByMaterialFlow(tenant, material.getId(),
+                                    LineMaterialDirection.OUTPUT).stream()
+                            .filter(existing -> !Objects.equals(existing.getId(), line.getId()))
+                            .map(ProductionLine::getName)
+                            .sorted()
+                            .toList();
+                    if (!producers.isEmpty()) {
+                        throw new BadRequestException("The component '" + material.getName()
+                                + "' already has an OUTPUT flow on line(s): " + String.join(", ", producers) + ".");
+                    }
+                }
+                normalized.add(new LineMaterialFlow(material.getId(), material.getCode(), material.getName(),
+                        flow.getDirection(), flow.getQuantityPerRun().setScale(4)));
+            }
+        }
+        line.setMaterialFlows(normalized);
     }
 
     /**

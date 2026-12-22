@@ -8,7 +8,6 @@ import com.vaadin.flow.router.BeforeEnterEvent;
 import com.vaadin.flow.router.BeforeEnterObserver;
 import com.vaadin.flow.router.HasDynamicTitle;
 import com.vaadin.flow.router.Route;
-import com.vaadin.flow.router.RouteAlias;
 import com.vaadin.flow.spring.annotation.RouteScope;
 import com.vaadin.flow.spring.annotation.SpringComponent;
 import eu.isygoit.i18n.I18n;
@@ -27,9 +26,7 @@ import java.util.Map;
  */
 @SpringComponent
 @RouteScope
-@Route(value = "aps/materials", layout = ApsMainLayout.class)
-@RouteAlias(value = "aps/setup-matrix", layout = ApsMainLayout.class)
-@RouteAlias(value = "aps/production-import", layout = ApsMainLayout.class)
+@Route(value = "aps/setup-matrix", layout = ApsMainLayout.class)
 @PermitAll
 public class ApsPlaceholderView extends ManagementVerticalView implements BeforeEnterObserver, HasDynamicTitle {
 
@@ -40,14 +37,10 @@ public class ApsPlaceholderView extends ManagementVerticalView implements Before
     private record Planned(String slug, String step, VaadinIcon icon) {
     }
 
-    private static final Planned DEFAULT = new Planned("materials", "L5", VaadinIcon.CUBES);
-
     private static final Map<String, Planned> PLANNED = Map.of(
-            "aps/materials", DEFAULT,
-            "aps/setup-matrix", new Planned("setup-matrix", "L6", VaadinIcon.TABLE),
-            "aps/production-import", new Planned("production-import", "L13", VaadinIcon.UPLOAD));
+            "aps/setup-matrix", new Planned("setup-matrix", "L6", VaadinIcon.TABLE));
 
-    private Planned current = DEFAULT;
+    private Planned current = new Planned("setup-matrix", "L6", VaadinIcon.TABLE);
 
     public ApsPlaceholderView() {
         setSizeFull();
@@ -58,7 +51,7 @@ public class ApsPlaceholderView extends ManagementVerticalView implements Before
 
     @Override
     public void beforeEnter(BeforeEnterEvent event) {
-        current = PLANNED.getOrDefault(event.getLocation().getPath(), DEFAULT);
+        current = PLANNED.get(event.getLocation().getPath());
         removeAll();
         add(new PageHeader("plan.aps.nav." + current.slug(), "plan.aps.placeholder." + current.slug()));
         add(notice());

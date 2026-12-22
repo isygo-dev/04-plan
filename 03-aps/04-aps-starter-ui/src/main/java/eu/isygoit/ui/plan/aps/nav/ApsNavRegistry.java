@@ -11,8 +11,7 @@ public final class ApsNavRegistry implements INavRegistry {
             // Start page (no section: flat block)
             new NavTarget("plan.aps.nav.start", "aps/dashboard", VaadinIcon.HOME, "aps"),
 
-            // Production data. Projects, lines, orders and materials are shown by ApsPlaceholderView until the
-            // matching step of the production plan delivers the real screen.
+            // Production data.
             new NavTarget("plan.aps.nav.projects", "aps/projects", VaadinIcon.ROCKET, "aps",
                     ApsSection.PRODUCTION.labelKey, null),
             new NavTarget("plan.aps.nav.production-lines", "aps/production-lines", VaadinIcon.CLUSTER, "aps",

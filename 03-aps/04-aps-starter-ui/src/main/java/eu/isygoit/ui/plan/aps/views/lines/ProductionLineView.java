@@ -10,6 +10,7 @@ import eu.isygoit.dto.common.PaginatedResponseDto;
 import eu.isygoit.dto.data.ProductionLineDto;
 import eu.isygoit.i18n.I18n;
 import eu.isygoit.plan.feign.aps.ProductionActualFeignService;
+import eu.isygoit.plan.feign.aps.MaterialFeignService;
 import eu.isygoit.plan.feign.aps.ProductionLineFeignService;
 import eu.isygoit.plan.feign.aps.ProjectFeignService;
 import eu.isygoit.plan.feign.workforce.WorkforceMachineFeignService;
@@ -40,6 +41,7 @@ public class ProductionLineView extends AbstractPaginatedView<ProductionLineDto>
 
     private final ProductionLineFeignService service;
     private final ProductionActualFeignService actuals;
+    private final MaterialFeignService materials;
     private final ProjectFeignService projects;
     private final WorkforceMachineFeignService machines;
     private final WorkforceSkillFeignService skills;
@@ -47,11 +49,13 @@ public class ProductionLineView extends AbstractPaginatedView<ProductionLineDto>
 
     @Autowired
     public ProductionLineView(ProductionLineFeignService service, ProductionActualFeignService actuals,
+                              MaterialFeignService materials,
                               ProjectFeignService projects,
                               WorkforceMachineFeignService machines, WorkforceSkillFeignService skills,
                               WorkforceShiftTemplateFeignService shifts) {
         this.service = service;
         this.actuals = actuals;
+        this.materials = materials;
         this.projects = projects;
         this.machines = machines;
         this.skills = skills;
@@ -122,11 +126,13 @@ public class ProductionLineView extends AbstractPaginatedView<ProductionLineDto>
 
     @Override
     protected void openCreateDialog() {
-        new ProductionLineFormDialog(this, service, projects, machines, skills, shifts, null, this::refresh).open();
+        new ProductionLineFormDialog(this, service, materials, projects, machines, skills, shifts, null,
+                this::refresh).open();
     }
 
     public void openUpdateDialog(ProductionLineDto value) {
-        new ProductionLineFormDialog(this, service, projects, machines, skills, shifts, value, this::refresh).open();
+        new ProductionLineFormDialog(this, service, materials, projects, machines, skills, shifts, value,
+                this::refresh).open();
     }
 
     public void openProductionActualDialog(ProductionLineDto value) {

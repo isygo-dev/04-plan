@@ -42,5 +42,11 @@ public class ProductionModelDto {
     private List<ProductionOrderDto> orders = new ArrayList<>();
 
     @Builder.Default
+    private List<MaterialDto> materials = new ArrayList<>();
+
+    @Builder.Default
+    private List<MaterialDeliveryDto> deliveries = new ArrayList<>();
+
+    @Builder.Default
     private List<ProductionActualDto> actuals = new ArrayList<>();
 }

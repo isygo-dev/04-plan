@@ -1002,6 +1002,10 @@ public class ScheduleService extends CodeAssignableTenantService<Long, Schedule,
             String[] key = week.getKey().split(":", 2);
             Long employeeId = Long.valueOf(key[0]);
             LocalDate monday = LocalDate.parse(key[1]);
+            if (monday.isBefore(schedule.getStartDate())
+                    || monday.plusDays(6).isAfter(schedule.getEndDate())) {
+                continue;
+            }
             EmployeeContract contract = tenantContracts.stream().filter(value ->
                     value.getEmployee() != null && Objects.equals(value.getEmployee().getId(), employeeId)
                             && Boolean.TRUE.equals(value.getActive())
@@ -1743,33 +1747,54 @@ public class ScheduleService extends CodeAssignableTenantService<Long, Schedule,
             return toDto(schedule, tenant);
         }
 
-        CoverageRequirement movedRequirement = null;
+        CoverageRequirement movedCoverageRequirement = null;
+        MachineShiftRequirement movedMachineRequirement = null;
         String movedSlotIndex = null;
+        String movedTaskPrefix = null;
         if (!Objects.equals(replacementDate, assignment.getWorkDate())) {
-            Matcher taskId = assignment.getSourceTaskId() == null
-                    ? null : TASK_ID.matcher(assignment.getSourceTaskId());
-            if (taskId == null || !taskId.matches()) {
+            String sourceTaskId = assignment.getSourceTaskId();
+            Matcher coverageTaskId = sourceTaskId == null ? null : TASK_ID.matcher(sourceTaskId);
+            Matcher machineTaskId = sourceTaskId == null ? null : MACHINE_TASK_ID.matcher(sourceTaskId);
+            if (coverageTaskId != null && coverageTaskId.matches()) {
+                Long requirementId = Long.valueOf(coverageTaskId.group(1));
+                movedSlotIndex = coverageTaskId.group(3);
+                movedTaskPrefix = "coverage";
+                movedCoverageRequirement = coverageRequirements.findByTenantIgnoreCase(tenant).stream()
+                        .filter(requirement -> Boolean.TRUE.equals(requirement.getActive())
+                                && requirement.getSite() != null
+                                && Objects.equals(requirement.getSite().getId(), schedule.getSite().getId())
+                                && Objects.equals(requirement.getId(), requirementId)
+                                && requirement.getPosition() != null
+                                && assignment.getPosition() != null
+                                && Objects.equals(requirement.getPosition().getId(), assignment.getPosition().getId())
+                                && requirement.getShiftTemplate() != null
+                                && Objects.equals(requirement.getShiftTemplate().getId(),
+                                        assignment.getShiftTemplate().getId())
+                                && (requirement.getStartDate() == null
+                                        || !replacementDate.isBefore(requirement.getStartDate()))
+                                && (requirement.getEndDate() == null
+                                        || !replacementDate.isAfter(requirement.getEndDate()))
+                                && matchesDay(requirement.getDayType(), replacementDate.getDayOfWeek()))
+                        .findFirst().orElseThrow(() -> new BadRequestException(
+                                "The assignment date has no active coverage requirement for this shift."));
+            } else if (machineTaskId != null && machineTaskId.matches()) {
+                Long requirementId = Long.valueOf(machineTaskId.group(1));
+                movedSlotIndex = machineTaskId.group(3);
+                movedTaskPrefix = "machine";
+                movedMachineRequirement = machineShiftRequirements
+                        .findByTenantIgnoreCaseAndId(tenant, requirementId)
+                        .filter(requirement -> Boolean.TRUE.equals(requirement.getActive())
+                                && isMachineRequirementForSchedule(requirement, schedule, replacementDate)
+                                && requirement.getMachine() != null && assignment.getMachine() != null
+                                && Objects.equals(requirement.getMachine().getId(), assignment.getMachine().getId())
+                                && requirement.getShiftTemplate() != null && assignment.getShiftTemplate() != null
+                                && Objects.equals(requirement.getShiftTemplate().getId(),
+                                        assignment.getShiftTemplate().getId()))
+                        .orElseThrow(() -> new BadRequestException(
+                                "The assignment date has no active machine requirement for this shift."));
+            } else {
                 throw new BadRequestException("The assignment cannot be moved because its coverage slot is unknown.");
             }
-            Long requirementId = Long.valueOf(taskId.group(1));
-            movedSlotIndex = taskId.group(3);
-            movedRequirement = coverageRequirements.findByTenantIgnoreCase(tenant).stream()
-                    .filter(requirement -> Boolean.TRUE.equals(requirement.getActive())
-                            && requirement.getSite() != null
-                            && Objects.equals(requirement.getSite().getId(), schedule.getSite().getId())
-                            && Objects.equals(requirement.getId(), requirementId)
-                            && requirement.getPosition() != null
-                            && Objects.equals(requirement.getPosition().getId(), assignment.getPosition().getId())
-                            && requirement.getShiftTemplate() != null
-                            && Objects.equals(requirement.getShiftTemplate().getId(),
-                                    assignment.getShiftTemplate().getId())
-                            && (requirement.getStartDate() == null
-                                    || !replacementDate.isBefore(requirement.getStartDate()))
-                            && (requirement.getEndDate() == null
-                                    || !replacementDate.isAfter(requirement.getEndDate()))
-                            && matchesDay(requirement.getDayType(), replacementDate.getDayOfWeek()))
-                    .findFirst().orElseThrow(() -> new BadRequestException(
-                            "The assignment date has no active coverage requirement for this shift."));
         }
 
         List<ScheduleVerifier.Violation> existingViolations = verifyAssignments(tenant, schedule, currentAssignments);
@@ -1781,8 +1806,10 @@ public class ScheduleService extends CodeAssignableTenantService<Long, Schedule,
         String before = assignmentSnapshot(assignment);
         assignment.setEmployee(replacement);
         assignment.setWorkDate(replacementDate);
-        if (movedRequirement != null) {
-            assignment.setSourceTaskId("coverage-" + movedRequirement.getId() + "-" + replacementDate + "-"
+        if (movedCoverageRequirement != null || movedMachineRequirement != null) {
+            Long requirementId = movedCoverageRequirement != null
+                    ? movedCoverageRequirement.getId() : movedMachineRequirement.getId();
+            assignment.setSourceTaskId(movedTaskPrefix + "-" + requirementId + "-" + replacementDate + "-"
                     + movedSlotIndex);
             if (currentAssignments.stream().anyMatch(value -> value != assignment
                     && Objects.equals(value.getSourceTaskId(), assignment.getSourceTaskId()))) {
@@ -2329,8 +2356,8 @@ public class ScheduleService extends CodeAssignableTenantService<Long, Schedule,
                     "A production line cannot run in a shift: not enough qualified, available team members.";
             case "ALTERNATIVE_MACHINES_PROFILE_MISMATCH" ->
                     "Alternative machines of a production line need different operator profiles; align them.";
-            case "QUANTITY_DEPENDENCY_UNSUPPORTED" ->
-                    "Quantity dependencies need the stock model, which is not available yet; the line is not planned.";
+            case "QUANTITY_DEPENDENCY_MATERIAL_MISSING" ->
+                    "A quantity dependency needs exactly one active component output on its upstream line.";
             case "DEPENDENCY_ON_INACTIVE_LINE" -> "A production line depends on an inactive or other-site line.";
             case "CONTRACT_MAX_NOT_REPRESENTABLE" ->
                     "A contract maximum cannot be represented exactly using Plan Core's minute-based load units.";
@@ -2375,7 +2402,7 @@ public class ScheduleService extends CodeAssignableTenantService<Long, Schedule,
                 || code.equals("MACHINE_SHIFT_UNAVAILABLE") || code.equals("MACHINE_REQUIREMENT_REFERENCE_MISSING")
                 || code.equals("UNSUPPORTED_WORKFORCE_RULE")
                 || code.equals("ALTERNATIVE_MACHINES_PROFILE_MISMATCH")
-                || code.equals("QUANTITY_DEPENDENCY_UNSUPPORTED")
+                || code.equals("QUANTITY_DEPENDENCY_MATERIAL_MISSING")
                 || code.startsWith("CONTRACT_MINIMUM")
                 || code.startsWith("CONTRACT_MAX_") || code.startsWith("CONTRACT_LIMIT_")) {
             return ScheduleFindingSeverity.BLOCKING;

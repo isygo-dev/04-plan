@@ -11,11 +11,13 @@ import com.vaadin.flow.component.tabs.TabSheet;
 import com.vaadin.flow.component.textfield.IntegerField;
 import com.vaadin.flow.component.textfield.TextField;
 import eu.isygoit.dto.data.LineShiftDto;
+import eu.isygoit.dto.data.MaterialDto;
 import eu.isygoit.dto.data.ProductionLineDto;
 import eu.isygoit.dto.data.ProjectDto;
 import eu.isygoit.enums.TargetPeriod;
 import eu.isygoit.i18n.I18n;
 import eu.isygoit.plan.feign.aps.ProductionLineFeignService;
+import eu.isygoit.plan.feign.aps.MaterialFeignService;
 import eu.isygoit.plan.feign.aps.ProjectFeignService;
 import eu.isygoit.plan.feign.workforce.WorkforceMachineFeignService;
 import eu.isygoit.plan.feign.workforce.WorkforceMachineRef;
@@ -26,6 +28,7 @@ import eu.isygoit.plan.feign.workforce.WorkforceSkillRef;
 import eu.isygoit.ui.common.dialog.AbstractEditionDialog;
 import eu.isygoit.ui.plan.aps.views.common.ApsDialogLayout;
 import eu.isygoit.ui.plan.aps.views.lines.LineDependenciesEditor;
+import eu.isygoit.ui.plan.aps.views.lines.LineMaterialFlowsEditor;
 import eu.isygoit.ui.plan.aps.views.lines.LineNeedsEditor;
 import eu.isygoit.ui.plan.aps.views.lines.ProductionLineView;
 import eu.isygoit.ui.plan.aps.views.common.ApsDialogTabs;
@@ -44,16 +47,18 @@ import java.util.stream.Collectors;
 
 /**
  * Create / edit a production line in four tabs: general data, machines (needs and compatible machines), dependencies on
- * other lines, and advanced options (allowed shifts, series class, supervisor). The sites, machines, skills and shifts
- * belong to Workforce; the projects and lines to APS. The whole line is saved in one request.
+ * other lines, material flows, and advanced options (allowed shifts, series class, supervisor). Workforce owns the
+ * sites, machines, skills and shifts; APS owns the projects, lines and materials. The whole line is saved in one request.
  */
 @Slf4j
 public final class ProductionLineFormDialog extends AbstractEditionDialog {
 
     private static final int TAB_DEPENDENCIES = 2;
+    private static final int TAB_MATERIALS = 3;
 
     private final ProductionLineView parent;
     private final ProductionLineFeignService service;
+    private final MaterialFeignService materialService;
     private final ProductionLineDto original;
 
     private final ComboBox<ProjectDto> project = new ComboBox<>();
@@ -68,6 +73,7 @@ public final class ProductionLineFormDialog extends AbstractEditionDialog {
     private final Checkbox active = new Checkbox();
     private final LineNeedsEditor needs = new LineNeedsEditor();
     private final LineDependenciesEditor dependencies = new LineDependenciesEditor();
+    private final LineMaterialFlowsEditor materialFlows = new LineMaterialFlowsEditor();
     private final MultiSelectComboBox<WorkforceShiftTemplateRef> shifts = new MultiSelectComboBox<>();
     private final TextField setupClass = new TextField();
     private final ComboBox<WorkforceSkillRef> supervisorSkill = new ComboBox<>();
@@ -78,15 +84,18 @@ public final class ProductionLineFormDialog extends AbstractEditionDialog {
     private List<WorkforceMachineRef> allMachines = List.of();
     private List<WorkforceShiftTemplateRef> allShifts = List.of();
     private List<ProductionLineDto> allLines = List.of();
+    private List<MaterialDto> allMaterials = List.of();
     private boolean referencesLoaded;
 
     public ProductionLineFormDialog(ProductionLineView parent, ProductionLineFeignService service,
+                             MaterialFeignService materialService,
                              ProjectFeignService projectService, WorkforceMachineFeignService machineService,
                              WorkforceSkillFeignService skillService, WorkforceShiftTemplateFeignService shiftService,
                              ProductionLineDto original, Runnable onSuccess) {
         super(I18n.t(original == null ? "aps.line.dialog.create" : "aps.line.dialog.update"), onSuccess);
         this.parent = parent;
         this.service = service;
+        this.materialService = materialService;
         this.original = original;
         setOkButtonText(I18n.t("aps.line.dialog.save"));
         ApsDialogLayout.size(this, ApsDialogLayout.WIDTH_L);
@@ -94,6 +103,7 @@ public final class ProductionLineFormDialog extends AbstractEditionDialog {
         tabs.add(I18n.t("aps.line.tab.general"), page(generalForm()));
         tabs.add(I18n.t("aps.line.tab.machines"), page(needs));
         tabs.add(I18n.t("aps.line.tab.dependencies"), page(dependencies));
+        tabs.add(I18n.t("aps.line.tab.materials"), page(materialFlows));
         tabs.add(I18n.t("aps.line.tab.advanced"), page(advancedForm()));
         addContent(tabs);
         loadReferences(projectService, machineService, skillService, shiftService);
@@ -184,6 +194,8 @@ public final class ProductionLineFormDialog extends AbstractEditionDialog {
                     .filter(value -> Boolean.TRUE.equals(value.getActive())).toList();
             allLines = content(service.findAllList(), "lines").stream()
                     .filter(value -> Boolean.TRUE.equals(value.getActive())).toList();
+            allMaterials = content(materialService.findAllList(), "materials").stream()
+                    .filter(value -> Boolean.TRUE.equals(value.getActive())).toList();
             List<ProjectDto> projectItems = new ArrayList<>(allProjects);
             if (original != null && original.getProject() != null && projectItems.stream()
                     .noneMatch(value -> Objects.equals(value.getId(), original.getProject().getId()))) {
@@ -223,6 +235,8 @@ public final class ProductionLineFormDialog extends AbstractEditionDialog {
         dependencies.setCandidates(allLines.stream()
                 .filter(value -> Objects.equals(value.getSiteId(), siteId))
                 .filter(value -> original == null || !Objects.equals(value.getId(), original.getId())).toList());
+        materialFlows.setCandidates(allMaterials.stream()
+                .filter(value -> Objects.equals(value.getSiteId(), siteId)).toList());
     }
 
     private void fillForm() {
@@ -247,6 +261,7 @@ public final class ProductionLineFormDialog extends AbstractEditionDialog {
         active.setValue(Boolean.TRUE.equals(original.getActive()));
         needs.setValue(original.getMachineNeeds(), original.getNeedMachines());
         dependencies.setValue(original.getDependencies());
+        materialFlows.setValue(original.getMaterialFlows());
         if (referencesLoaded && original.getAllowedShifts() != null) {
             Set<Long> ids = original.getAllowedShifts().stream().map(LineShiftDto::getShiftTemplateId)
                     .collect(Collectors.toSet());
@@ -287,6 +302,7 @@ public final class ProductionLineFormDialog extends AbstractEditionDialog {
         dto.setMachineNeeds(needs.needs());
         dto.setNeedMachines(needs.needMachines());
         dto.setDependencies(dependencies.getValue());
+        dto.setMaterialFlows(materialFlows.getValue());
         dto.setActive(active.getValue());
         return dto;
     }
@@ -319,6 +335,11 @@ public final class ProductionLineFormDialog extends AbstractEditionDialog {
         if (dependencyError.isPresent()) {
             tabs.setSelectedIndex(TAB_DEPENDENCIES);
             return dependencyError;
+        }
+        Optional<String> materialError = materialFlows.validate();
+        if (materialError.isPresent()) {
+            tabs.setSelectedIndex(TAB_MATERIALS);
+            return materialError;
         }
         return Optional.empty();
     }

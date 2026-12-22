@@ -14,6 +14,7 @@ import lombok.NoArgsConstructor;
 @JsonIgnoreProperties(ignoreUnknown = true)
 public class WorkforceShiftTemplateRef {
     private Long id;
+    private String code;
     private String name;
     private Boolean active;
     private WorkforceSiteRef site;

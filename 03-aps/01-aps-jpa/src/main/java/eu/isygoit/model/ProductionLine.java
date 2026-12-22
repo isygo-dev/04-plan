@@ -28,10 +28,12 @@ import jakarta.persistence.OrderColumn;
 import jakarta.persistence.SequenceGenerator;
 import jakarta.persistence.Table;
 import jakarta.persistence.UniqueConstraint;
+import lombok.AccessLevel;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
 import lombok.Data;
 import lombok.NoArgsConstructor;
+import lombok.Setter;
 import lombok.experimental.SuperBuilder;
 import org.hibernate.annotations.ColumnDefault;
 import org.hibernate.annotations.DynamicUpdate;
@@ -75,7 +77,13 @@ public class ProductionLine extends AuditableEntity<Long> implements ITenantAssi
             allocationSize = 1)
     @GeneratedValue(strategy = GenerationType.SEQUENCE, generator = "production_line_seq_generator")
     @Column(name = SchemaColumnConstantName.C_ID, updatable = false, nullable = false)
+    @Setter(AccessLevel.NONE)
     private Long id;
+
+    @Override
+    public void setId(Long id) {
+        this.id = id;
+    }
 
     @ColumnDefault("'" + TenantConstants.DEFAULT_TENANT_NAME + "'")
     @Column(name = SchemaColumnConstantName.C_TENANT,
@@ -183,6 +191,18 @@ public class ProductionLine extends AuditableEntity<Long> implements ITenantAssi
                             SchemaColumnConstantName.C_DEPENDENCY_TYPE}))
     @OrderColumn(name = SchemaColumnConstantName.C_ORDER_INDEX)
     private List<LineDependency> dependencies = new ArrayList<>();
+
+    @Builder.Default
+    @ElementCollection
+    @CollectionTable(
+            name = SchemaTableConstantName.T_PRODUCTION_LINE_MATERIAL_FLOW,
+            joinColumns = @JoinColumn(name = SchemaColumnConstantName.C_LINE_ID,
+                    foreignKey = @ForeignKey(name = SchemaFkConstantName.FK_LINE_MATERIAL_FLOW_REF_LINE)),
+            uniqueConstraints = @UniqueConstraint(name = SchemaUcConstantName.UC_LINE_MATERIAL_FLOW,
+                    columnNames = {SchemaColumnConstantName.C_LINE_ID, SchemaColumnConstantName.C_MATERIAL_ID,
+                            SchemaColumnConstantName.C_MATERIAL_DIRECTION}))
+    @OrderColumn(name = SchemaColumnConstantName.C_ORDER_INDEX)
+    private List<LineMaterialFlow> materialFlows = new ArrayList<>();
 
     @Builder.Default
     @ColumnDefault("true")

@@ -34,7 +34,7 @@ import java.util.TreeMap;
  * density and whether bars show employee names or codes. Settings live for the lifetime of the view.
  */
 public class ScheduleGanttChart extends Div {
-    private static final String PREFERENCES_KEY = "workforce.schedule.gantt.preferences";
+    static final String PREFERENCES_KEY = "workforce.schedule.gantt.preferences";
 
     enum ColorBy { SHIFT, TEAM, ORIGIN }
 
@@ -61,6 +61,7 @@ public class ScheduleGanttChart extends Div {
     private final Div legendBox = new Div();
     private boolean applyingPreferences;
     private boolean breaksShown;
+    private GanttPreferences preferences = GanttPreferences.empty();
 
     /** Loads the user's preferences from the server (empty or failing means "none"). */
     private final java.util.function.Supplier<String> serverLoader;
@@ -146,8 +147,13 @@ public class ScheduleGanttChart extends Div {
     }
 
     private void savePreferences() {
-        String encoded = new GanttPreferences(groupBy.getValue(), colorBy.getValue(), density.getValue(),
-                fromHour.getValue(), toHour.getValue(), showCodes.getValue()).encode();
+        String serverValue = loadFromServer();
+        if (serverValue != null && !serverValue.isBlank()) {
+            preferences = GanttPreferences.decode(serverValue);
+        }
+        preferences = preferences.withChartOptions(groupBy.getValue(), colorBy.getValue(), density.getValue(),
+                fromHour.getValue(), toHour.getValue(), showCodes.getValue());
+        String encoded = preferences.encode();
         getUI().ifPresent(ui -> ui.getPage().executeJs("window.localStorage.setItem($0, $1)",
                 PREFERENCES_KEY, encoded));
         try {
@@ -158,6 +164,8 @@ public class ScheduleGanttChart extends Div {
     }
 
     private void apply(GanttPreferences preferences) {
+        this.preferences = preferences == null ? GanttPreferences.empty() : preferences;
+        preferences = this.preferences;
         applyingPreferences = true;
         try {
             if (preferences.groupBy() != null && (preferences.groupBy() != GroupBy.MACHINE

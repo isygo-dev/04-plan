@@ -8,7 +8,6 @@ import com.vaadin.flow.router.BeforeEnterEvent;
 import com.vaadin.flow.router.BeforeEnterObserver;
 import com.vaadin.flow.router.HasDynamicTitle;
 import com.vaadin.flow.router.Route;
-import com.vaadin.flow.router.RouteAlias;
 import com.vaadin.flow.spring.annotation.RouteScope;
 import com.vaadin.flow.spring.annotation.SpringComponent;
 import eu.isygoit.i18n.I18n;
@@ -22,13 +21,12 @@ import java.util.Map;
 /**
  * Temporary screen shown for the menu entries whose real view is not built yet (production plan,
  * {@code docs/plans/multi-project-production-planning.md}). One class serves every planned route: the route aliases
- * below and the {@link #PLANNED} table are the only things to change. When a real view is delivered, remove its alias
- * and its table entry.
+ * route metadata and the {@link #PLANNED} table are the only things to change. When a real view is delivered, remove
+ * its route and table entry.
  */
 @SpringComponent
 @RouteScope
-@Route(value = "workforce/production-dashboard", layout = WorkforceMainLayout.class)
-@RouteAlias(value = "workforce/machine-unavailability", layout = WorkforceMainLayout.class)
+@Route(value = "workforce/machine-unavailability", layout = WorkforceMainLayout.class)
 @PermitAll
 public class WorkforcePlaceholderView extends ManagementVerticalView implements BeforeEnterObserver, HasDynamicTitle {
 
@@ -39,11 +37,10 @@ public class WorkforcePlaceholderView extends ManagementVerticalView implements 
     private record Planned(String slug, String step, VaadinIcon icon) {
     }
 
-    private static final Planned DEFAULT = new Planned("production-dashboard", "L11", VaadinIcon.DASHBOARD);
+    private static final Planned DEFAULT = new Planned("machine-unavailability", "L6", VaadinIcon.TOOLS);
 
     private static final Map<String, Planned> PLANNED = Map.of(
-            "workforce/production-dashboard", new Planned("production-dashboard", "L11", VaadinIcon.DASHBOARD),
-            "workforce/machine-unavailability", new Planned("machine-unavailability", "L6", VaadinIcon.TOOLS));
+            "workforce/machine-unavailability", DEFAULT);
 
     private Planned current = DEFAULT;
 

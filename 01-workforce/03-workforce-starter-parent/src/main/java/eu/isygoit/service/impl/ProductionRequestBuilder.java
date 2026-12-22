@@ -5,16 +5,10 @@ import eu.isygoit.enums.IEnumEnforcement;
 import eu.isygoit.enums.ProductionEventStatus;
 import eu.isygoit.enums.ProductionEventType;
 import eu.isygoit.model.*;
-import eu.isygoit.remote.aps.ApsLineDependency;
-import eu.isygoit.remote.aps.ApsLineMachineNeed;
-import eu.isygoit.remote.aps.ApsLineNeedMachine;
-import eu.isygoit.remote.aps.ApsProductionActual;
-import eu.isygoit.remote.aps.ApsProductionLine;
-import eu.isygoit.remote.aps.ApsProductionModel;
-import eu.isygoit.remote.aps.ApsProductionOrder;
-import eu.isygoit.remote.aps.ApsProductionPriority;
-import eu.isygoit.remote.aps.ApsTargetPeriod;
+import eu.isygoit.remote.aps.*;
 
+import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.time.DayOfWeek;
 import java.time.Instant;
 import java.time.LocalDate;
@@ -103,6 +97,7 @@ final class ProductionRequestBuilder {
                 .filter(line -> isActiveLineOfSite(line, schedule.getSite().getId()))
                 .sorted(Comparator.comparing(ApsProductionLine::getId)).toList();
         if (lines.isEmpty()) {
+            emitStockBalanceConstraints(in, Map.of());
             return;
         }
         Map<Long, ApsProductionLine> linesById = new HashMap<>();
@@ -338,7 +333,8 @@ final class ProductionRequestBuilder {
     /**
      * Removes the runs whose dependencies cannot hold, until nothing changes: the upstream run must exist in the same
      * shift (simultaneous) or the given number of shifts earlier (delayed); a conditional dependency is open only when
-     * its condition is satisfied; quantity dependencies are not supported before the stock model exists.
+     * its condition is satisfied; quantity requirements are enforced by the stock-balance constraint emitted after
+     * candidate runs are built.
      */
     private void prune(Input in, Map<Long, TreeMap<Integer, Plan>> plans, Map<Long, ApsProductionLine> linesById) {
         boolean changed;
@@ -389,8 +385,7 @@ final class ProductionRequestBuilder {
                     }
                 }
                 case QUANTITY -> {
-                    once(in, "QUANTITY_DEPENDENCY_UNSUPPORTED:" + line.getId());
-                    return false;
+                    // The required component level is enforced by stock_balance.
                 }
                 case SEQUENTIAL -> {
                     // a campaign constraint between the runs, not a pruning rule
@@ -419,6 +414,7 @@ final class ProductionRequestBuilder {
                 any = true;
             }
         }
+        emitStockBalanceConstraints(in, linesById);
         if (!any) {
             return;
         }
@@ -429,6 +425,149 @@ final class ProductionRequestBuilder {
         emitDemandConstraints(in, lines, plans, slots);
         in.objectives().add(new Objective("production-value", "maximize_selected_value", 1, 0, null,
                 ConstraintScope.all(), Map.of()));
+    }
+
+    private void emitStockBalanceConstraints(Input in, Map<Long, ApsProductionLine> linesById) {
+        List<ApsMaterial> materials = in.model().getMaterials() == null ? List.of()
+                : in.model().getMaterials().stream().filter(Objects::nonNull)
+                .filter(value -> Boolean.TRUE.equals(value.getActive()))
+                .filter(value -> Objects.equals(value.getSiteId(), in.schedule().getSite().getId()))
+                .sorted(Comparator.comparing(ApsMaterial::getId)).toList();
+        if (materials.isEmpty()) {
+            return;
+        }
+        Set<String> runLineTags = in.tasks().stream().map(Task::tags).filter(Objects::nonNull)
+                .flatMap(Set::stream).filter(tag -> tag.startsWith("line-")).collect(Collectors.toSet());
+        Map<Long, List<Map<String, Object>>> movementsByMaterial = new HashMap<>();
+        for (ApsProductionLine line : linesById.values()) {
+            if (!runLineTags.contains(ProductionTaskIds.lineTag(line.getId()))) {
+                continue;
+            }
+            for (ApsLineMaterialFlow flow : line.getMaterialFlows() == null ? List.<ApsLineMaterialFlow>of()
+                    : line.getMaterialFlows()) {
+                if (flow == null || flow.getMaterialId() == null || flow.getDirection() == null
+                        || flow.getQuantityPerRun() == null) {
+                    continue;
+                }
+                long quantity = flow.getDirection() == ApsLineMaterialDirection.INPUT
+                        ? stockUnits(flow.getQuantityPerRun())
+                        : netOutputUnits(flow.getQuantityPerRun(), line,
+                        findMaterial(materials, flow.getMaterialId()));
+                if (quantity <= 0) {
+                    continue;
+                }
+                String kind = flow.getDirection() == ApsLineMaterialDirection.INPUT ? "CONSUME" : "PRODUCE";
+                String timing = flow.getDirection() == ApsLineMaterialDirection.INPUT ? "START" : "END";
+                movementsByMaterial.computeIfAbsent(flow.getMaterialId(), ignored -> new ArrayList<>())
+                        .add(stockMovement(new ConstraintScope("tag", ProductionTaskIds.lineTag(line.getId())),
+                                quantity, timing, kind));
+            }
+        }
+        addQuantityDependencyRequirements(in, linesById, movementsByMaterial, runLineTags);
+
+        Instant horizonStart = in.schedule().getStartDate().atStartOfDay(in.zone()).toInstant();
+        for (ApsMaterial material : materials) {
+            long initial = stockUnits(material.getInitialStock() == null
+                    ? BigDecimal.ZERO : material.getInitialStock());
+            List<Map<String, Object>> supplies = new ArrayList<>();
+            for (ApsMaterialDelivery delivery : in.model().getDeliveries() == null
+                    ? List.<ApsMaterialDelivery>of() : in.model().getDeliveries()) {
+                if (delivery == null || !Objects.equals(delivery.getMaterialId(), material.getId())
+                        || delivery.getDeliveryDate() == null || delivery.getQuantity() == null
+                        || delivery.getStatus() == null) {
+                    continue;
+                }
+                Instant at = deliveryInstant(in, delivery);
+                if (delivery.getStatus() == ApsMaterialDeliveryStatus.DELAYED) {
+                    at = at.plusSeconds(Math.max(0, delivery.getDelayHours() == null
+                            ? 0 : delivery.getDelayHours()) * 3600L);
+                }
+                if (at.isBefore(horizonStart)) {
+                    if (delivery.getStatus() == ApsMaterialDeliveryStatus.RECEIVED) {
+                        initial = Math.addExact(initial, stockUnits(delivery.getQuantity()));
+                    }
+                } else if (!at.isAfter(in.horizonEnd())) {
+                    supplies.add(Map.of("at", at, "quantity", stockUnits(delivery.getQuantity())));
+                }
+            }
+            Long min = material.getMinStock() == null ? null : stockUnits(material.getMinStock());
+            Long max = material.getMaxStock() == null ? null : stockUnits(material.getMaxStock());
+            List<Map<String, Object>> movements = movementsByMaterial.getOrDefault(material.getId(), List.of());
+            Map<String, Object> params = new LinkedHashMap<>();
+            params.put("stockId", "material-" + material.getId());
+            params.put("initial", initial);
+            params.put("min", min);
+            params.put("max", max);
+            params.put("movements", movements);
+            params.put("supplies", supplies);
+            in.constraints().add(new Constraint("stock-balance-" + material.getId(), "stock_balance",
+                    IEnumEnforcement.Types.STRICTLY_REQUIRED, ConstraintScope.all(),
+                    params, null, 0, null));
+        }
+    }
+
+    private void addQuantityDependencyRequirements(Input in, Map<Long, ApsProductionLine> linesById,
+                                                    Map<Long, List<Map<String, Object>>> movements,
+                                                    Set<String> runLineTags) {
+        for (ApsProductionLine line : linesById.values()) {
+            if (!runLineTags.contains(ProductionTaskIds.lineTag(line.getId()))) {
+                continue;
+            }
+            for (ApsLineDependency dependency : line.getDependencies() == null ? List.<ApsLineDependency>of()
+                    : line.getDependencies()) {
+                if (dependency == null || dependency.getType() != ApsLineDependencyType.QUANTITY) {
+                    continue;
+                }
+                ApsProductionLine upstream = linesById.get(dependency.getUpstreamLineId());
+                List<ApsLineMaterialFlow> outputs = upstream == null || upstream.getMaterialFlows() == null
+                        ? List.of() : upstream.getMaterialFlows().stream().filter(Objects::nonNull)
+                        .filter(flow -> flow.getDirection() == ApsLineMaterialDirection.OUTPUT).toList();
+                if (outputs.size() != 1 || outputs.get(0).getMaterialId() == null
+                        || dependency.getQuantityThreshold() == null || dependency.getQuantityThreshold() < 1) {
+                    once(in, "QUANTITY_DEPENDENCY_MATERIAL_MISSING:" + line.getId());
+                    continue;
+                }
+                long required = Math.multiplyExact(dependency.getQuantityThreshold(), 10_000L);
+                movements.computeIfAbsent(outputs.get(0).getMaterialId(), ignored -> new ArrayList<>())
+                        .add(stockMovement(new ConstraintScope("tag", ProductionTaskIds.lineTag(line.getId())),
+                                required, "START", "REQUIRE_LEVEL"));
+            }
+        }
+    }
+
+    private static Map<String, Object> stockMovement(ConstraintScope taskScope, long quantity,
+                                                      String timing, String kind) {
+        Map<String, Object> movement = new LinkedHashMap<>();
+        movement.put("taskScope", taskScope);
+        movement.put("quantity", quantity);
+        movement.put("timing", timing);
+        movement.put("kind", kind);
+        return movement;
+    }
+
+    private Instant deliveryInstant(Input in, ApsMaterialDelivery delivery) {
+        ShiftTemplate shift = delivery.getShiftTemplateId() == null ? null
+                : in.requirements().stream().map(MachineShiftRequirement::getShiftTemplate)
+                .filter(Objects::nonNull)
+                .filter(value -> Objects.equals(value.getId(), delivery.getShiftTemplateId())).findFirst()
+                .orElse(null);
+        java.time.LocalTime time = shift == null ? java.time.LocalTime.MIDNIGHT : shift.getStartTime();
+        return delivery.getDeliveryDate().atTime(time).atZone(in.zone()).toInstant();
+    }
+
+    private static ApsMaterial findMaterial(List<ApsMaterial> materials, Long materialId) {
+        return materials.stream().filter(value -> Objects.equals(value.getId(), materialId)).findFirst().orElse(null);
+    }
+
+    private static long stockUnits(BigDecimal quantity) {
+        return quantity.movePointRight(4).setScale(0, RoundingMode.UNNECESSARY).longValueExact();
+    }
+
+    private static long netOutputUnits(BigDecimal quantity, ApsProductionLine line, ApsMaterial material) {
+        int yield = line.getYieldPercent() == null ? 100 : line.getYieldPercent();
+        int loss = material == null || material.getLossPercent() == null ? 0 : material.getLossPercent();
+        return quantity.multiply(BigDecimal.valueOf((long) yield * (100 - loss)))
+                .setScale(0, RoundingMode.DOWN).longValueExact();
     }
 
     private void emitRun(Input in, Plan plan, Map<Long, TreeMap<Integer, Plan>> plans, List<Slot> slots,

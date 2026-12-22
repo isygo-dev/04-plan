@@ -19,6 +19,11 @@ import eu.isygoit.dto.data.ScheduleQualificationAlertDto;
 import eu.isygoit.dto.data.ScheduleScenarioDto;
 import eu.isygoit.dto.data.ScheduleScenarioRequest;
 import eu.isygoit.dto.data.ScheduleScenarioComparisonDto;
+import eu.isygoit.dto.data.ScheduleProductionDashboardDto;
+import eu.isygoit.dto.data.ScheduleProductionEmployeeDto;
+import eu.isygoit.dto.data.ScheduleProductionGlobalDto;
+import eu.isygoit.dto.data.ScheduleProductionMachineSlotDto;
+import eu.isygoit.dto.data.ScheduleDependencyGraphDto;
 import eu.isygoit.dto.response.ScenarioComparison;
 import eu.isygoit.dto.data.MyScheduleDto;
 import eu.isygoit.dto.data.ScheduleExplanationDto;
@@ -26,8 +31,10 @@ import eu.isygoit.dto.data.SchedulePublicationNotificationDto;
 import eu.isygoit.service.impl.ScheduleService;
 import eu.isygoit.service.impl.ScheduleArchiveService;
 import eu.isygoit.service.impl.SchedulePublicationService;
+import eu.isygoit.service.impl.ScheduleProductionAnalyticsService;
 import eu.isygoit.service.impl.UserPreferenceService;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
@@ -48,6 +55,7 @@ public class ScheduleController extends ControllerUtils implements ScheduleServi
     private final SchedulePublicationService publications;
     private final UserPreferenceService userPreferences;
     private final ScheduleArchiveService archives;
+    private ScheduleProductionAnalyticsService productionAnalytics;
 
     public ScheduleController(ScheduleService schedules, SchedulePublicationService publications,
                               UserPreferenceService userPreferences, ScheduleArchiveService archives) {
@@ -55,6 +63,11 @@ public class ScheduleController extends ControllerUtils implements ScheduleServi
         this.publications = publications;
         this.userPreferences = userPreferences;
         this.archives = archives;
+    }
+
+    @Autowired
+    void setProductionAnalytics(ScheduleProductionAnalyticsService productionAnalytics) {
+        this.productionAnalytics = productionAnalytics;
     }
 
     @Override
@@ -163,6 +176,36 @@ public class ScheduleController extends ControllerUtils implements ScheduleServi
     @Override
     public ResponseEntity<ScheduleMetricsDto> metrics(Long id) {
         return ResponseEntity.ok(schedules.metrics(requestContextService().getCurrentContext().getSenderTenant(), id));
+    }
+
+    @Override
+    public ResponseEntity<ScheduleProductionGlobalDto> productionGlobal(Long id) {
+        return ResponseEntity.ok(productionAnalytics.global(
+                requestContextService().getCurrentContext().getSenderTenant(), id));
+    }
+
+    @Override
+    public ResponseEntity<List<ScheduleProductionMachineSlotDto>> productionMachines(Long id) {
+        return ResponseEntity.ok(productionAnalytics.machines(
+                requestContextService().getCurrentContext().getSenderTenant(), id));
+    }
+
+    @Override
+    public ResponseEntity<List<ScheduleProductionEmployeeDto>> productionEmployees(Long id) {
+        return ResponseEntity.ok(productionAnalytics.employees(
+                requestContextService().getCurrentContext().getSenderTenant(), id));
+    }
+
+    @Override
+    public ResponseEntity<ScheduleDependencyGraphDto> productionDependencyGraph(Long id) {
+        return ResponseEntity.ok(productionAnalytics.dependencyGraph(
+                requestContextService().getCurrentContext().getSenderTenant(), id));
+    }
+
+    @Override
+    public ResponseEntity<ScheduleProductionDashboardDto> productionDashboard(Long id) {
+        return ResponseEntity.ok(productionAnalytics.dashboard(
+                requestContextService().getCurrentContext().getSenderTenant(), id));
     }
 
     @Override

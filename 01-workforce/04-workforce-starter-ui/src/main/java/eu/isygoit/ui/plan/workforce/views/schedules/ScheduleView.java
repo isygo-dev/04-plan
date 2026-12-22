@@ -83,6 +83,16 @@ public class ScheduleView extends Div {
     private final Div detail = new Div();
     private List<ScheduleDto> scheduleItems = new ArrayList<>();
     private ScheduleDto selectedSchedule;
+    private ScheduleProductionGlobalDto productionGlobalForSelectedSchedule;
+
+    private record ProductionAnalyticsViews(ScheduleProductionGlobalDto global,
+                                            ScheduleProductionFilterState filters,
+                                            ScheduleAnalyticsFilterBar filterBar,
+                                            ScheduleProductionGanttChart gantt,
+                                            ScheduleProductionMachineGrid machines,
+                                            ScheduleProductionEmployeeGrid employees,
+                                            ScheduleDependencyGraphDto dependencies) {
+    }
 
     @Autowired
     public ScheduleView(ScheduleFeignService service, SiteFeignService sites,
@@ -219,7 +229,25 @@ public class ScheduleView extends Div {
         detail.removeAll();
         boolean hasResult = hasResult(schedule);
         ScheduleMetricsDto metrics = hasMetrics(schedule) ? loadMetrics(schedule) : null;
+        ProductionAnalyticsViews analytics = null;
+        Component analyticsError = null;
+        productionGlobalForSelectedSchedule = null;
+        if (schedule.includeProduction()) {
+            try {
+                analytics = loadProductionAnalytics(schedule);
+                productionGlobalForSelectedSchedule = analytics.global();
+            } catch (RuntimeException exception) {
+                log.error("Failed to load production analytics for schedule {}", schedule.id(), exception);
+                analyticsError = ScheduleWidgets.callout(VaadinIcon.WARNING, "warning",
+                        I18n.t("schedule.analytics.loadError"));
+            }
+        }
         detail.add(hero(schedule), actionBar(schedule));
+        if (analytics != null) {
+            detail.add(analytics.filterBar());
+        } else if (analyticsError != null) {
+            detail.add(analyticsError);
+        }
         if (!hasResult && !schedule.includeProduction()) {
             detail.add(overview(schedule, metrics));
             return;
@@ -237,14 +265,93 @@ public class ScheduleView extends Div {
                     productionPanel(schedule, metrics));
         }
         if (!hasResult) {
+            if (schedule.includeProduction() && analytics != null) {
+                Tab ganttTab = tab("schedule.tab.gantt", 0, false);
+                tabs.add(ganttTab, analyticsGanttPanel(schedule, analytics));
+                tabs.add(tab("schedule.analytics.tab.machines", 0, false),
+                        analytics.machines());
+                tabs.add(tab("schedule.analytics.tab.dependencies", analytics.dependencies().edges().size(), false),
+                        dependencyGraph(analytics, ganttTab, tabs));
+            }
             detail.add(tabs);
             return;
         }
-        tabs.add(tab("schedule.tab.gantt", 0, false), ganttPanel(schedule));
-        tabs.add(tab("schedule.tab.tables", 0, false), tablesPanel(schedule));
+        Tab ganttTab = tab("schedule.tab.gantt", 0, false);
+        tabs.add(ganttTab, analytics == null ? ganttPanel(schedule) : analyticsGanttPanel(schedule, analytics));
+        tabs.add(tab("schedule.tab.tables", 0, false), tablesPanel(schedule, analytics));
+        if (schedule.includeProduction() && analytics != null) {
+            tabs.add(tab("schedule.analytics.tab.machines", 0, false),
+                    analytics.machines());
+            tabs.add(tab("schedule.analytics.tab.dependencies", analytics.dependencies().edges().size(), false),
+                    dependencyGraph(analytics, ganttTab, tabs));
+        }
         tabs.add(tab("schedule.tab.assignments", schedule.assignments().size(), false),
                 ScheduleWidgets.panel(I18n.t("schedule.tab.assignments"), null, assignmentGrid(schedule)));
         detail.add(tabs);
+    }
+
+    private ProductionAnalyticsViews loadProductionAnalytics(ScheduleDto schedule) {
+        ScheduleProductionGlobalDto global = requireBody(service.productionGlobal(schedule.id()),
+                "Production global data is unavailable.");
+        List<ScheduleProductionMachineSlotDto> machineSlots = requireBody(
+                service.productionMachines(schedule.id()), "Production machine data is unavailable.");
+        List<ScheduleProductionEmployeeDto> productionEmployees = requireBody(
+                service.productionEmployees(schedule.id()), "Production employee data is unavailable.");
+        ScheduleDependencyGraphDto graph = requireBody(
+                service.productionDependencyGraph(schedule.id()), "Production dependency graph is unavailable.");
+        GanttPreferences preferences = loadGanttPreferences();
+        ScheduleProductionFilterState filters = new ScheduleProductionFilterState(
+                new ScheduleProductionFilterState.Filters(preferences.projectId(), preferences.lineId(),
+                        preferences.machineId(), preferences.fromDate(), preferences.toDate()));
+        ScheduleAnalyticsFilterBar filterBar = new ScheduleAnalyticsFilterBar(global, machineSlots, graph,
+                preferences, filters, () -> {
+                    ResponseEntity<UserPreferenceDto> response = service.myGanttPreferences();
+                    return response == null || response.getBody() == null ? null : response.getBody().value();
+                }, value -> service.saveMyGanttPreferences(new UserPreferenceDto(value)));
+        return new ProductionAnalyticsViews(global, filters, filterBar,
+                new ScheduleProductionGanttChart(global, machineSlots, schedule.startDate(), schedule.endDate(),
+                        filters),
+                new ScheduleProductionMachineGrid(machineSlots, filters),
+                new ScheduleProductionEmployeeGrid(productionEmployees, filters), graph);
+    }
+
+    private GanttPreferences loadGanttPreferences() {
+        try {
+            ResponseEntity<UserPreferenceDto> response = service.myGanttPreferences();
+            return GanttPreferences.decode(response == null || response.getBody() == null
+                    ? null : response.getBody().value());
+        } catch (RuntimeException exception) {
+            log.warn("Failed to load saved Workforce Gantt filters; using defaults", exception);
+            return GanttPreferences.empty();
+        }
+    }
+
+    private <T> T requireBody(ResponseEntity<T> response, String message) {
+        if (response == null || !response.getStatusCode().is2xxSuccessful() || response.getBody() == null) {
+            throw new IllegalStateException(message);
+        }
+        return response.getBody();
+    }
+
+    private Component analyticsGanttPanel(ScheduleDto schedule, ProductionAnalyticsViews analytics) {
+        TabSheet subTabs = new TabSheet();
+        subTabs.addClassName("schedule-production-tabs");
+        subTabs.add(new Tab(I18n.t("schedule.analytics.globalGantt")), analytics.gantt());
+        subTabs.add(new Tab(I18n.t("schedule.analytics.workforceGantt")), ganttPanel(schedule));
+        return subTabs;
+    }
+
+    private Component dependencyGraph(ProductionAnalyticsViews analytics, Tab ganttTab, TabSheet tabs) {
+        return new ScheduleDependencyGraphView(analytics.dependencies(), analytics.filters(), lineId -> {
+            ScheduleDependencyGraphDto.Node node = analytics.dependencies().nodes().stream()
+                    .filter(value -> Objects.equals(lineId, value.lineId())).findFirst().orElse(null);
+            ScheduleProductionFilterState.Filters current = analytics.filters().get();
+            analytics.filters().set(new ScheduleProductionFilterState.Filters(
+                    node == null ? current.projectId() : node.projectId(), lineId, null,
+                    current.fromDate(), current.toDate()));
+            analytics.gantt().focusLine(lineId);
+            tabs.setSelectedTab(ganttTab);
+        });
     }
 
     /** A tab label with an optional counter (red when it counts something to act on). */
@@ -580,8 +687,15 @@ public class ScheduleView extends Div {
         subTabs.add(new Tab(I18n.t("schedule.production.tab.lines")),
                 productionLinesPanel(schedule, metrics));
         subTabs.add(new Tab(I18n.t("schedule.production.tab.orders")), productionOrdersPanel(schedule));
+        subTabs.add(new Tab(I18n.t("schedule.production.tab.stocks")), productionStocksPanel());
         production.add(subTabs);
         return production;
+    }
+
+    private Component productionStocksPanel() {
+        return ScheduleWidgets.panel(I18n.t("schedule.production.tab.stocks"), null,
+                ScheduleWidgets.callout(VaadinIcon.INFO_CIRCLE_O, "info",
+                        I18n.t("schedule.production.stocks.notAvailable")));
     }
 
     private Component productionLinesPanel(ScheduleDto schedule, ScheduleMetricsDto metrics) {
@@ -720,7 +834,7 @@ public class ScheduleView extends Div {
                 .filter(value -> value.code() != null)
                 .filter(value -> Set.of("LINE_WITHOUT_MACHINE_NEED", "MACHINE_WITHOUT_OPERATOR_PROFILE",
                         "ALTERNATIVE_MACHINES_PROFILE_MISMATCH", "DEPENDENCY_ON_INACTIVE_LINE",
-                        "QUANTITY_DEPENDENCY_UNSUPPORTED", "LINE_SHIFT_NOT_OPERABLE",
+                        "QUANTITY_DEPENDENCY_MATERIAL_MISSING", "LINE_SHIFT_NOT_OPERABLE",
                         "LINE_NO_QUALIFIED_OPERATOR").contains(value.code()))
                 .forEach(value -> rows.add(new ProductionRow(
                         Objects.toString(value.objectLabel(), value.objectId()), null, null,
@@ -819,11 +933,15 @@ public class ScheduleView extends Div {
     }
 
     /** The grids: machine operations, employees per day and positions per day. */
-    private Component tablesPanel(ScheduleDto schedule) {
+    private Component tablesPanel(ScheduleDto schedule, ProductionAnalyticsViews analytics) {
         Div tables = ScheduleWidgets.box("schedule-main");
         if (schedule.assignments().stream().anyMatch(value -> value.machineId() != null)) {
             tables.add(ScheduleWidgets.panel(I18n.t("schedule.section.machineGrid"), null,
                     machineScheduleGrid(schedule)));
+        }
+        if (analytics != null) {
+            tables.add(ScheduleWidgets.panel(I18n.t("schedule.analytics.employees.title"), null,
+                    analytics.employees()));
         }
         tables.add(ScheduleWidgets.panel(I18n.t("schedule.section.grid"), null, employeeDayGrid(schedule)));
         if (schedule.assignments().stream().anyMatch(value -> value.positionId() != null)) {
@@ -931,7 +1049,52 @@ public class ScheduleView extends Div {
         int totalPaidMinutes = schedule.assignments().stream().mapToInt(ScheduleAssignmentDto::paidMinutes).sum();
         appendCsvRow(csv, I18n.t("schedule.export.plannedHours"), String.format(Locale.ROOT, "%.2f",
                 totalPaidMinutes / 60.0));
+        if (schedule.includeProduction()) {
+            appendProductionCsv(csv, schedule);
+        }
         return csv.toString();
+    }
+
+    private void appendProductionCsv(StringBuilder csv, ScheduleDto schedule) {
+        appendCsvRow(csv);
+        appendCsvRow(csv, I18n.t("schedule.export.productionRuns"));
+        appendCsvRow(csv, I18n.t("schedule.production.line"), I18n.t("schedule.production.project"),
+                I18n.t("schedule.assignment.date"), I18n.t("schedule.production.shift"),
+                I18n.t("schedule.production.planned"), I18n.t("schedule.production.machines"),
+                I18n.t("schedule.production.teams"));
+        if (productionGlobalForSelectedSchedule != null) {
+            productionGlobalForSelectedSchedule.runs().stream()
+                    .sorted(Comparator.comparing(ScheduleProductionRunDto::workDate,
+                                    Comparator.nullsLast(LocalDate::compareTo))
+                            .thenComparing(ScheduleProductionRunDto::lineName,
+                                    Comparator.nullsLast(String.CASE_INSENSITIVE_ORDER)))
+                    .forEach(run -> appendCsvRow(csv, productionLineLabel(run.lineName(), run.lineCode(),
+                                    run.lineId()), run.projectName(), run.workDate(), run.shiftName(),
+                            run.plannedQuantity(), String.join(", ", run.machineNames()),
+                            String.join(", ", run.teamNames())));
+        } else {
+            appendCsvRow(csv, I18n.t("schedule.export.productionAnalyticsUnavailable"));
+        }
+        appendCsvRow(csv);
+        appendCsvRow(csv, I18n.t("schedule.export.productionOrders"));
+        appendCsvRow(csv, I18n.t("schedule.production.order.reference"), I18n.t("schedule.production.project"),
+                I18n.t("schedule.production.line"), I18n.t("schedule.production.order.priority"),
+                I18n.t("schedule.production.order.requested"), I18n.t("schedule.production.order.planned"),
+                I18n.t("schedule.production.order.due"), I18n.t("schedule.production.order.finish"),
+                I18n.t("schedule.production.order.delay"));
+        schedule.productionOrderAllocations().forEach(order -> appendCsvRow(csv,
+                StringUtils.hasText(order.orderReference()) ? order.orderReference() : order.orderCode(),
+                order.projectName(), productionLineLabel(order.lineName(), order.lineCode(), order.lineId()),
+                order.priority(), order.requestedQuantity(), order.plannedQuantity(), order.dueDate(),
+                order.plannedFinishDate(), order.lateDays()));
+        appendCsvRow(csv);
+        appendCsvRow(csv, I18n.t("schedule.export.project"), I18n.t("schedule.export.projectCost"));
+        if (productionGlobalForSelectedSchedule != null) {
+            productionGlobalForSelectedSchedule.projects().forEach(project -> appendCsvRow(csv,
+                    project.projectName(), String.format(Locale.ROOT, "%.2f", project.estimatedCost())));
+        } else {
+            appendCsvRow(csv, I18n.t("schedule.export.productionAnalyticsUnavailable"));
+        }
     }
 
     private String assignmentOriginLabel(ScheduleAssignmentOrigin origin) {

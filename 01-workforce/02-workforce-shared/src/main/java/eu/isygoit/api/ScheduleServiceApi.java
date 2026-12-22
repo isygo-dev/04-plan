@@ -61,6 +61,21 @@ public interface ScheduleServiceApi {
     @GetMapping("/{id}/metrics")
     ResponseEntity<ScheduleMetricsDto> metrics(@PathVariable("id") Long id);
 
+    @GetMapping("/{id}/production/global")
+    ResponseEntity<ScheduleProductionGlobalDto> productionGlobal(@PathVariable("id") Long id);
+
+    @GetMapping("/{id}/production/machines")
+    ResponseEntity<List<ScheduleProductionMachineSlotDto>> productionMachines(@PathVariable("id") Long id);
+
+    @GetMapping("/{id}/production/employees")
+    ResponseEntity<List<ScheduleProductionEmployeeDto>> productionEmployees(@PathVariable("id") Long id);
+
+    @GetMapping("/{id}/production/dependency-graph")
+    ResponseEntity<ScheduleDependencyGraphDto> productionDependencyGraph(@PathVariable("id") Long id);
+
+    @GetMapping("/{id}/production/dashboard")
+    ResponseEntity<ScheduleProductionDashboardDto> productionDashboard(@PathVariable("id") Long id);
+
     @GetMapping("/{id}/qualification-alerts")
     ResponseEntity<List<ScheduleQualificationAlertDto>> qualificationAlerts(@PathVariable("id") Long id);
 

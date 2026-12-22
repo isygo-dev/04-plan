@@ -292,10 +292,12 @@ public class ScheduleVerifier {
                         }).toList();
                 if (matching.size() < requirement.getOperatorCount()) {
                     add(violations, "MACHINE_COVERAGE_NOT_MET", "MachineShiftRequirement", requirement.getId(),
-                            "Machine operator coverage is below the required count for " + day + ".");
+                            "Machine operator coverage is " + matching.size() + "/"
+                                    + requirement.getOperatorCount() + " for " + day + ".");
                 } else if (matching.size() > requirement.getOperatorCount()) {
                     add(violations, "MACHINE_COVERAGE_EXCEEDED", "MachineShiftRequirement", requirement.getId(),
-                            "Machine operator coverage exceeds the required count for " + day + ".");
+                            "Machine operator coverage is " + matching.size() + "/"
+                                    + requirement.getOperatorCount() + " for " + day + ".");
                 }
                 long distinctEmployees = matching.stream().map(value -> value.getEmployee() == null
                         ? null : value.getEmployee().getId()).filter(Objects::nonNull).distinct().count();
@@ -439,7 +441,7 @@ public class ScheduleVerifier {
         }
         if (weeklyLimit != null) {
             weeklyHours.forEach((week, hours) -> {
-                if (hours > weeklyLimit) {
+                if (isCompleteScheduleWeek(week, schedule) && hours > weeklyLimit) {
                     add(violations, "MAX_WEEKLY_HOURS_EXCEEDED", "Employee", employeeId(assignments),
                             "An employee exceeds the configured weekly hours limit for the week of " + week + ".");
                 }
@@ -540,7 +542,7 @@ public class ScheduleVerifier {
         Integer configuredMaximum = ruleValue(schedule, WorkforceRuleType.H09_MAX_CONTRACT_HOURS);
         for (Map.Entry<LocalDate, Double> week : weeklyHours.entrySet()) {
             LocalDate weekEnd = week.getKey().plusDays(6);
-            if (week.getKey().isBefore(schedule.getStartDate()) || weekEnd.isAfter(schedule.getEndDate())) {
+            if (!isCompleteScheduleWeek(week.getKey(), schedule)) {
                 continue;
             }
             if (configuredMinimum != null && week.getValue() < configuredMinimum) {
@@ -571,6 +573,11 @@ public class ScheduleVerifier {
         }
     }
 
+    private boolean isCompleteScheduleWeek(LocalDate weekStart, Schedule schedule) {
+        return !weekStart.isBefore(schedule.getStartDate())
+                && !weekStart.plusDays(6).isAfter(schedule.getEndDate());
+    }
+
     private void verifyCoverage(Schedule schedule, List<ScheduleAssignment> assignments,
                                 List<CoverageRequirement> requirements,
                                 List<WorkforceCalendarEntry> calendarEntries, List<Violation> violations) {
@@ -597,7 +604,7 @@ public class ScheduleVerifier {
                         .count();
                 if (assigned < requirement.getMinimum()) {
                     add(violations, "MINIMUM_COVERAGE_NOT_MET", "CoverageRequirement", requirement.getId(),
-                            "The minimum coverage is not met for " + date + ".");
+                            "Coverage is " + assigned + "/" + requirement.getMinimum() + " for " + date + ".");
                 }
             }
         }

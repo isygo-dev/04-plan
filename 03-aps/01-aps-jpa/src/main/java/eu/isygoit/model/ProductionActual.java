@@ -21,10 +21,12 @@ import jakarta.persistence.ManyToOne;
 import jakarta.persistence.SequenceGenerator;
 import jakarta.persistence.Table;
 import jakarta.persistence.UniqueConstraint;
+import lombok.AccessLevel;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
 import lombok.Data;
 import lombok.NoArgsConstructor;
+import lombok.Setter;
 import lombok.experimental.SuperBuilder;
 import org.hibernate.annotations.DynamicUpdate;
 import org.hibernate.annotations.ColumnDefault;
@@ -54,7 +56,13 @@ public class ProductionActual extends AuditableEntity<Long> implements ITenantAs
             allocationSize = 1)
     @GeneratedValue(strategy = GenerationType.SEQUENCE, generator = "production_actual_seq_generator")
     @Column(name = SchemaColumnConstantName.C_ID, updatable = false, nullable = false)
+    @Setter(AccessLevel.NONE)
     private Long id;
+
+    @Override
+    public void setId(Long id) {
+        this.id = id;
+    }
 
     @ColumnDefault("'" + TenantConstants.DEFAULT_TENANT_NAME + "'")
     @Column(name = SchemaColumnConstantName.C_TENANT, length = SchemaConstantSize.TENANT,

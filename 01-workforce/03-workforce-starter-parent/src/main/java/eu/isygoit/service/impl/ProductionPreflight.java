@@ -25,12 +25,12 @@ final class ProductionPreflight {
             "LINE_NO_QUALIFIED_OPERATOR",
             "ALTERNATIVE_MACHINES_PROFILE_MISMATCH",
             "DEPENDENCY_ON_INACTIVE_LINE",
-            "QUANTITY_DEPENDENCY_UNSUPPORTED");
+            "QUANTITY_DEPENDENCY_MATERIAL_MISSING");
     private static final Set<String> DIRECT_WARNINGS = Set.of(
             "LINE_WITHOUT_MACHINE_NEED",
             "LINE_ZERO_OUTPUT",
             "DEPENDENCY_ON_INACTIVE_LINE",
-            "QUANTITY_DEPENDENCY_UNSUPPORTED");
+            "QUANTITY_DEPENDENCY_MATERIAL_MISSING");
 
     List<Finding> inspect(Schedule schedule, ApsProductionModel model, List<Machine> machines,
                           List<ShiftTemplate> shifts, List<Skill> skills,
@@ -60,10 +60,18 @@ final class ProductionPreflight {
         }
 
         Set<Long> activeLineIds = new HashSet<>();
+        Map<Long, ApsProductionLine> linesById = new HashMap<>();
         for (ApsProductionLine line : lines) {
             if (line != null && Boolean.TRUE.equals(line.getActive())
                     && Objects.equals(line.getSiteId(), siteId) && line.getId() != null) {
                 activeLineIds.add(line.getId());
+                linesById.put(line.getId(), line);
+            }
+        }
+        Map<Long, ApsMaterial> materialsById = new HashMap<>();
+        for (ApsMaterial material : safe(model.getMaterials())) {
+            if (material != null && material.getId() != null) {
+                materialsById.put(material.getId(), material);
             }
         }
 
@@ -78,8 +86,9 @@ final class ProductionPreflight {
                 continue;
             }
             checkProject(result, model, line, siteId);
-            checkLineReferences(result, line, siteId, machinesById, shiftsById, skillsById, requirements);
-            checkDependencies(result, line, activeLineIds);
+            checkLineReferences(result, line, siteId, machinesById, shiftsById, skillsById, requirements,
+                    materialsById);
+            checkDependencies(result, line, activeLineIds, linesById, materialsById);
             if (ProductionRequestBuilder.guaranteedQuantity(line) <= 0) {
                 add(result, "LINE_ZERO_OUTPUT", ScheduleFindingSeverity.BLOCKING,
                         lineLabel(line) + " has no positive guaranteed output.",
@@ -129,7 +138,8 @@ final class ProductionPreflight {
 
     private void checkLineReferences(List<Finding> result, ApsProductionLine line, Long siteId,
                                      Map<Long, Machine> machines, Map<Long, ShiftTemplate> shifts,
-                                     Map<Long, Skill> skills, List<MachineShiftRequirement> requirements) {
+                                     Map<Long, Skill> skills, List<MachineShiftRequirement> requirements,
+                                     Map<Long, ApsMaterial> materials) {
         if (line.getMachineNeeds() == null || line.getMachineNeeds().isEmpty()) {
             add(result, "LINE_WITHOUT_MACHINE_NEED", ScheduleFindingSeverity.BLOCKING,
                     lineLabel(line) + " has no machine need.", "ProductionLine", line.getId());
@@ -179,6 +189,19 @@ final class ProductionPreflight {
                         lineLabel(line) + " references a missing or inactive supervisor skill.",
                         "Skill", line.getSupervisorSkillId());
             }
+            for (ApsLineMaterialFlow flow : safe(line.getMaterialFlows())) {
+                ApsMaterial material = flow == null ? null : materials.get(flow.getMaterialId());
+                if (flow == null || flow.getMaterialId() == null || flow.getDirection() == null
+                        || flow.getQuantityPerRun() == null || flow.getQuantityPerRun().signum() <= 0
+                        || material == null || !Boolean.TRUE.equals(material.getActive())
+                        || !Objects.equals(material.getSiteId(), siteId)
+                        || flow.getDirection() == ApsLineMaterialDirection.OUTPUT
+                        && material.getKind() != ApsMaterialKind.COMPONENT) {
+                    add(result, "PRODUCTION_REFERENCE_BROKEN", ScheduleFindingSeverity.BLOCKING,
+                            lineLabel(line) + " references a missing, invalid or cross-site material flow.",
+                            "Material", flow == null ? null : flow.getMaterialId());
+                }
+            }
         }
         for (MachineShiftRequirement requirement : safe(requirements)) {
             if (requirement.getMachine() == null || !referencedMachines.contains(requirement.getMachine().getId())) {
@@ -204,15 +227,27 @@ final class ProductionPreflight {
         }
     }
 
-    private void checkDependencies(List<Finding> result, ApsProductionLine line, Set<Long> activeLineIds) {
+    private void checkDependencies(List<Finding> result, ApsProductionLine line, Set<Long> activeLineIds,
+                                   Map<Long, ApsProductionLine> linesById, Map<Long, ApsMaterial> materials) {
         for (ApsLineDependency dependency : safe(line.getDependencies())) {
             if (dependency == null) {
                 continue;
             }
             if (dependency.getType() == ApsLineDependencyType.QUANTITY) {
-                add(result, "QUANTITY_DEPENDENCY_UNSUPPORTED", ScheduleFindingSeverity.BLOCKING,
-                        lineLabel(line) + " has a QUANTITY dependency, which is not supported in this planning level.",
-                        "ProductionLine", line.getId());
+                ApsProductionLine upstream = linesById.get(dependency.getUpstreamLineId());
+                long outputCount = upstream == null ? 0 : safe(upstream.getMaterialFlows()).stream()
+                        .filter(Objects::nonNull)
+                        .filter(flow -> flow.getDirection() == ApsLineMaterialDirection.OUTPUT)
+                        .filter(flow -> {
+                            ApsMaterial material = materials.get(flow.getMaterialId());
+                            return material != null && material.getKind() == ApsMaterialKind.COMPONENT;
+                        }).count();
+                if (!activeLineIds.contains(dependency.getUpstreamLineId()) || outputCount != 1
+                        || dependency.getQuantityThreshold() == null || dependency.getQuantityThreshold() < 1) {
+                    add(result, "QUANTITY_DEPENDENCY_MATERIAL_MISSING", ScheduleFindingSeverity.BLOCKING,
+                            lineLabel(line) + " has a quantity dependency without one active component output on its "
+                                    + "upstream line.", "ProductionLine", line.getId());
+                }
             } else if (dependency.getUpstreamLineId() == null
                     || !activeLineIds.contains(dependency.getUpstreamLineId())) {
                 add(result, "DEPENDENCY_ON_INACTIVE_LINE", ScheduleFindingSeverity.BLOCKING,
@@ -264,7 +299,7 @@ final class ProductionPreflight {
         return switch (code) {
             case "LINE_WITHOUT_MACHINE_NEED", "LINE_ZERO_OUTPUT",
                     "ALTERNATIVE_MACHINES_PROFILE_MISMATCH", "DEPENDENCY_ON_INACTIVE_LINE",
-                    "QUANTITY_DEPENDENCY_UNSUPPORTED" -> ScheduleFindingSeverity.BLOCKING;
+                    "QUANTITY_DEPENDENCY_MATERIAL_MISSING" -> ScheduleFindingSeverity.BLOCKING;
             default -> ScheduleFindingSeverity.WARNING;
         };
     }
@@ -286,8 +321,8 @@ final class ProductionPreflight {
                             + Objects.toString(detail, "unknown") + ".";
             case "DEPENDENCY_ON_INACTIVE_LINE" -> label + "depends on an inactive or missing upstream line "
                     + Objects.toString(detail, "unknown") + ".";
-            case "QUANTITY_DEPENDENCY_UNSUPPORTED" ->
-                    label + "has a QUANTITY dependency, which is not supported in this planning level.";
+            case "QUANTITY_DEPENDENCY_MATERIAL_MISSING" ->
+                    label + "has a quantity dependency without one active component output on its upstream line.";
             default -> label + "has a production preflight issue.";
         };
     }
