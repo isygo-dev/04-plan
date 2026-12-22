@@ -34,6 +34,8 @@ import lombok.experimental.SuperBuilder;
 import org.hibernate.annotations.ColumnDefault;
 import org.hibernate.annotations.DynamicUpdate;
 
+import java.math.BigDecimal;
+
 @Data
 @SuperBuilder
 @NoArgsConstructor
@@ -88,9 +90,11 @@ public class Machine extends AuditableEntity<Long> implements ITenantAssignable,
     @Column(name = SchemaColumnConstantName.C_CAPACITY, nullable = false)
     private Integer capacity = 1;
 
+    @Column(name = SchemaColumnConstantName.C_HOURLY_RATE, precision = 10, scale = 2)
+    private BigDecimal hourlyRate;
+
     @Builder.Default
     @ColumnDefault("true")
     @Column(name = SchemaColumnConstantName.C_ACTIVE, nullable = false)
     private Boolean active = true;
 }
-

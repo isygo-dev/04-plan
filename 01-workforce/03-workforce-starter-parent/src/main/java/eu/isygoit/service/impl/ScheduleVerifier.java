@@ -118,6 +118,11 @@ public class ScheduleVerifier {
                 add(violations, "MANDATORY_AVAILABILITY_WINDOW_VIOLATION", "ScheduleAssignment", assignment.getId(),
                         "An assignment falls outside the employee's mandatory availability windows.");
             }
+            if (assignment.getMachine() != null && employee.getForbiddenMachineIds() != null
+                    && employee.getForbiddenMachineIds().contains(assignment.getMachine().getId())) {
+                add(violations, "EMPLOYEE_FORBIDDEN_MACHINE", "ScheduleAssignment", assignment.getId(),
+                        "An employee is assigned to a machine listed as forbidden in their profile.");
+            }
             CoverageRequirement requirement = requirementFor(assignment, requirementsById);
             if (!hasRequiredSkills(employee, assignment, requirement)) {
                 add(violations, "REQUIRED_SKILL_MISSING", "ScheduleAssignment", assignment.getId(),

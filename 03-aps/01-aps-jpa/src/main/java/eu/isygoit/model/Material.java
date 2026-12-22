@@ -95,6 +95,9 @@ public class Material extends AuditableEntity<Long> implements ITenantAssignable
     @Column(name = SchemaColumnConstantName.C_UNIT, length = 30, nullable = false)
     private String unit;
 
+    @Column(name = SchemaColumnConstantName.C_UNIT_PRICE, precision = 19, scale = 4)
+    private BigDecimal unitPrice;
+
     @Column(name = SchemaColumnConstantName.C_INITIAL_STOCK, precision = 19, scale = 4, nullable = false)
     private BigDecimal initialStock;
 
@@ -112,4 +115,3 @@ public class Material extends AuditableEntity<Long> implements ITenantAssignable
     @Column(name = SchemaColumnConstantName.C_ACTIVE, nullable = false)
     private Boolean active = true;
 }
-

@@ -1,32 +1,14 @@
 package eu.isygoit.service.impl;
 
 import eu.isygoit.enums.CoverageDayType;
-import eu.isygoit.model.Machine;
-import eu.isygoit.model.MachineShiftRequirement;
-import eu.isygoit.model.Schedule;
-import eu.isygoit.model.ScheduleAssignment;
-import eu.isygoit.model.ScheduleLineRun;
-import eu.isygoit.model.ShiftTemplate;
-import eu.isygoit.model.WorkforceCalendarEntry;
-import eu.isygoit.remote.aps.ApsLineDependency;
-import eu.isygoit.remote.aps.ApsLineMachineNeed;
-import eu.isygoit.remote.aps.ApsLineNeedMachine;
-import eu.isygoit.remote.aps.ApsProductionLine;
-import eu.isygoit.remote.aps.ApsProductionModel;
+import eu.isygoit.model.*;
+import eu.isygoit.remote.aps.*;
 
 import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneId;
-import java.util.ArrayList;
-import java.util.Comparator;
-import java.util.HashMap;
-import java.util.HashSet;
-import java.util.LinkedHashMap;
-import java.util.List;
-import java.util.Map;
-import java.util.Objects;
-import java.util.Set;
+import java.util.*;
 
 /**
  * Independently verifies imported production runs against the APS snapshot and Workforce machine requirements.
@@ -63,6 +45,7 @@ final class ProductionVerifier {
 
         verifyDependencies(schedule, safeRuns, linesById, safeRequirements, safeCalendar, violations);
         verifyStaffing(safeRuns, safeAssignments, linesById, safeRequirements, violations);
+        verifySupervisorStaffing(schedule, safeRuns, safeAssignments, linesById, runsByTaskId, violations);
         verifyMachineCapacity(schedule, safeAssignments, runsByTaskId, violations);
         return violations.stream().distinct()
                 .sorted(Comparator.comparing(ScheduleVerifier.Violation::code)
@@ -250,6 +233,79 @@ final class ProductionVerifier {
                         "A production operator assignment does not reference an imported run.");
             }
         }
+    }
+
+    private void verifySupervisorStaffing(Schedule schedule, List<ScheduleLineRun> runs,
+                                          List<ScheduleAssignment> assignments,
+                                          Map<Long, ApsProductionLine> linesById,
+                                          Map<String, ScheduleLineRun> runsByTaskId,
+                                          List<ScheduleVerifier.Violation> violations) {
+        Map<String, List<ScheduleAssignment>> byRun = new HashMap<>();
+        for (ScheduleAssignment assignment : assignments) {
+            ProductionTaskIds.SupervisorTask task =
+                    ProductionTaskIds.supervisorTask(assignment.getSourceTaskId());
+            if (task == null) {
+                continue;
+            }
+            ScheduleLineRun run = runsByTaskId.get(task.runId());
+            if (run == null || !Objects.equals(run.getLineId(), task.lineId())) {
+                violations.add(new ScheduleVerifier.Violation("RUN_SUPERVISOR_INVALID", "ProductionLine",
+                        Objects.toString(task.lineId(), ""), "A supervisor assignment does not reference its run."));
+                continue;
+            }
+            byRun.computeIfAbsent(task.runId(), ignored -> new ArrayList<>()).add(assignment);
+        }
+        ZoneId zone = ZoneId.of(schedule.getSite().getTimezone());
+        for (ScheduleLineRun run : runs) {
+            ApsProductionLine line = linesById.get(run.getLineId());
+            List<ScheduleAssignment> supervisors = byRun.getOrDefault(run.getSourceTaskId(), List.of());
+            if (line == null || line.getSupervisorSkillId() == null) {
+                if (!supervisors.isEmpty()) {
+                    violations.add(new ScheduleVerifier.Violation("RUN_SUPERVISOR_INVALID", "ScheduleLineRun",
+                            run.getSourceTaskId(), "A run has a supervisor but its APS line has no supervisor skill."));
+                }
+                continue;
+            }
+            if (supervisors.size() != 1) {
+                violations.add(new ScheduleVerifier.Violation("RUN_SUPERVISOR_MISSING", "ScheduleLineRun",
+                        run.getSourceTaskId(), "A run with a supervisor skill must have exactly one supervisor."));
+                continue;
+            }
+            ScheduleAssignment assignment = supervisors.get(0);
+            ProductionTaskIds.SupervisorTask task =
+                    ProductionTaskIds.supervisorTask(assignment.getSourceTaskId());
+            boolean mappingValid = task != null && Objects.equals(task.lineId(), run.getLineId())
+                    && Objects.equals(task.workDate(), run.getWorkDate())
+                    && run.getShiftTemplate() != null
+                    && Objects.equals(task.shiftTemplateId(), run.getShiftTemplate().getId())
+                    && Objects.equals(assignment.getWorkDate(), run.getWorkDate())
+                    && assignment.getShiftTemplate() != null
+                    && Objects.equals(assignment.getShiftTemplate().getId(), run.getShiftTemplate().getId());
+            Integer minimumLevel = line.getSupervisorMinLevel();
+            if (!mappingValid || minimumLevel == null || minimumLevel < 1 || minimumLevel > 5
+                    || !hasSupervisorSkill(assignment.getEmployee(), line.getSupervisorSkillId(), minimumLevel,
+                    assignment, zone)) {
+                violations.add(new ScheduleVerifier.Violation("RUN_SUPERVISOR_UNQUALIFIED", "ScheduleLineRun",
+                        run.getSourceTaskId(),
+                        "The assigned supervisor does not have the required skill and level for the full shift."));
+            }
+        }
+    }
+
+    private boolean hasSupervisorSkill(Employee employee, Long skillId, int minimumLevel,
+                                       ScheduleAssignment assignment, ZoneId zone) {
+        if (employee == null || employee.getSkills() == null || assignment.getStartAt() == null
+                || assignment.getEndAt() == null || !assignment.getStartAt().isBefore(assignment.getEndAt())) {
+            return false;
+        }
+        LocalDate firstDate = assignment.getStartAt().atZone(zone).toLocalDate();
+        LocalDate lastDate = assignment.getEndAt().minusNanos(1).atZone(zone).toLocalDate();
+        return employee.getSkills().stream().anyMatch(value -> value.getSkill() != null
+                && Boolean.TRUE.equals(value.getSkill().getActive())
+                && Objects.equals(value.getSkill().getId(), skillId)
+                && value.getLevel() != null && value.getLevel() >= minimumLevel
+                && value.getValidFrom() != null && !value.getValidFrom().isAfter(firstDate)
+                && (value.getValidTo() == null || !value.getValidTo().isBefore(lastDate)));
     }
 
     private Integer expectedOperators(ApsProductionLine line, ApsLineMachineNeed need, ScheduleLineRun run,

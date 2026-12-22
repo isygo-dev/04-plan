@@ -36,6 +36,8 @@ public class ScheduleOptionsDialog extends AbstractEditionDialog {
     private final TextField seed = new TextField(I18n.t("schedule.options.seed"));
     private final com.vaadin.flow.component.checkbox.Checkbox allowUncovered =
             new com.vaadin.flow.component.checkbox.Checkbox(I18n.t("schedule.options.allowUncovered"));
+    private final com.vaadin.flow.component.checkbox.Checkbox rollingWindows =
+            new com.vaadin.flow.component.checkbox.Checkbox(I18n.t("schedule.options.rollingWindows"));
     private final ComboBox<BreakLoadMode> breakLoadMode = new ComboBox<>(I18n.t("schedule.options.breakLoadMode"));
     private final ComboBox<BreakCoveragePolicy> breakCoveragePolicy =
             new ComboBox<>(I18n.t("schedule.options.breakCoveragePolicy"));
@@ -67,6 +69,10 @@ public class ScheduleOptionsDialog extends AbstractEditionDialog {
         var form = DialogLayout.responsiveForm();
         allowUncovered.setTooltipText(I18n.t("schedule.dialog.tooltip.allowUncovered"));
         allowUncovered.setValue(Boolean.TRUE.equals(schedule.allowUncoveredNeeds()));
+        rollingWindows.setTooltipText(I18n.t("schedule.dialog.tooltip.rollingWindows"));
+        rollingWindows.setValue(Boolean.TRUE.equals(schedule.rollingWindowsEnabled()));
+        rollingWindows.setEnabled(java.time.temporal.ChronoUnit.DAYS.between(
+                schedule.startDate(), schedule.endDate()) + 1 <= 28);
         configureBreakOptions();
         configureOptimizationProfile();
         form.add(WorkforceFieldHelp.of(engine, I18n.t("schedule.help.engine")), productionEngineWarning,
@@ -74,6 +80,7 @@ public class ScheduleOptionsDialog extends AbstractEditionDialog {
                 WorkforceFieldHelp.of(seconds, I18n.t("schedule.help.maxTime")),
                 WorkforceFieldHelp.of(seed, I18n.t("schedule.help.seed")),
                 WorkforceFieldHelp.of(allowUncovered, I18n.t("schedule.help.allowUncovered")),
+                WorkforceFieldHelp.of(rollingWindows, I18n.t("schedule.help.rollingWindows")),
                 WorkforceFieldHelp.of(breakLoadMode, I18n.t("schedule.help.breakLoadMode")),
                 WorkforceFieldHelp.of(breakCoveragePolicy, I18n.t("schedule.help.breakCoveragePolicy")),
                 WorkforceFieldHelp.of(staggerWindow, I18n.t("schedule.help.breakStaggerWindow")),
@@ -138,7 +145,8 @@ public class ScheduleOptionsDialog extends AbstractEditionDialog {
             service.updateOptions(schedule.id(), new ScheduleOptionsDto(engine.getValue(),
                     seconds.getValue().intValue(), seedValue, allowUncovered.getValue(), breakLoadMode.getValue(),
                     breakCoveragePolicy.getValue(), staggerWindow.getValue(), minPresent.getValue(),
-                    optimizationProfile.getValue() == null ? null : optimizationProfile.getValue().getId()));
+                    optimizationProfile.getValue() == null ? null : optimizationProfile.getValue().getId(),
+                    rollingWindows.getValue()));
             return true;
         } catch (RuntimeException exception) {
             append(I18n.t("schedule.action.failed"));

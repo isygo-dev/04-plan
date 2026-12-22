@@ -41,6 +41,9 @@ public class MaterialDto extends AuditableIdAssignableDto<Long> {
     @Size(max = 30)
     private String unit;
 
+    @DecimalMin("0")
+    private BigDecimal unitPrice;
+
     @NotNull
     @DecimalMin("0")
     private BigDecimal initialStock;

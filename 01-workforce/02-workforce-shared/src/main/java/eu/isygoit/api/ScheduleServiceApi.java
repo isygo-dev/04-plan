@@ -119,6 +119,12 @@ public interface ScheduleServiceApi {
     @GetMapping("/{id}/explanation")
     ResponseEntity<ScheduleExplanationDto> explainJob(@PathVariable("id") Long id);
 
+    @GetMapping("/{id}/explain/line")
+    ResponseEntity<ScheduleLineSlotExplanationDto> explainLineSlot(
+            @PathVariable("id") Long id, @RequestParam("lineId") Long lineId,
+            @RequestParam("workDate") java.time.LocalDate workDate,
+            @RequestParam("shiftTemplateId") Long shiftTemplateId);
+
     @GetMapping("/mine")
     ResponseEntity<List<MyScheduleDto>> mySchedules();
 

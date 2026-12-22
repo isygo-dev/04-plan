@@ -780,6 +780,7 @@ public interface SchemaColumnConstantName extends ComSchemaColumnConstantName {
     String C_QUANTITY_THRESHOLD = "QUANTITY_THRESHOLD";
     String C_CONDITION_LABEL = "CONDITION_LABEL";
     String C_CONDITION_SATISFIED = "CONDITION_SATISFIED";
+    String C_QUALITY_CONTROL = "QUALITY_CONTROL";
     String C_MIN_LOT_SIZE = "MIN_LOT_SIZE";
     String C_SPLIT_ALLOWED = "SPLIT_ALLOWED";
     String C_INITIAL_STOCK = "INITIAL_STOCK";
@@ -795,6 +796,7 @@ public interface SchemaColumnConstantName extends ComSchemaColumnConstantName {
     String C_MATERIAL_NAME = "MATERIAL_NAME";
     String C_MATERIAL_DIRECTION = "MATERIAL_DIRECTION";
     String C_QUANTITY_PER_RUN = "QUANTITY_PER_RUN";
+    String C_UNIT_PRICE = "UNIT_PRICE";
 
     /* Workforce / APS mappings */
     String C_FROM_CLASS = "from_class";

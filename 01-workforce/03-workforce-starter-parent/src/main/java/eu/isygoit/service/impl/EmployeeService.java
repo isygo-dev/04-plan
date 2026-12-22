@@ -13,6 +13,7 @@ import eu.isygoit.model.EmployeeProfileChange;
 import eu.isygoit.model.EmployeeQualificationAssignment;
 import eu.isygoit.model.EmployeeSkillAssignment;
 import eu.isygoit.model.EmployeeTeamMembership;
+import eu.isygoit.model.Machine;
 import eu.isygoit.model.Qualification;
 import eu.isygoit.model.Site;
 import eu.isygoit.model.Skill;
@@ -21,6 +22,7 @@ import eu.isygoit.model.TeamMembership;
 import eu.isygoit.model.schema.SchemaColumnConstantName;
 import eu.isygoit.remote.kms.KmsIncrementalKeyFeignService;
 import eu.isygoit.repository.EmployeeRepository;
+import eu.isygoit.repository.MachineRepository;
 import eu.isygoit.repository.QualificationRepository;
 import eu.isygoit.repository.SiteRepository;
 import eu.isygoit.repository.SkillRepository;
@@ -62,17 +64,20 @@ public class EmployeeService
     private final SkillRepository skillRepository;
     private final QualificationRepository qualificationRepository;
     private final TeamRepository teamRepository;
+    private final MachineRepository machineRepository;
 
     public EmployeeService(EmployeeRepository employeeRepository,
                            SiteRepository siteRepository,
                            SkillRepository skillRepository,
                            QualificationRepository qualificationRepository,
-                           TeamRepository teamRepository) {
+                           TeamRepository teamRepository,
+                           MachineRepository machineRepository) {
         this.employeeRepository = employeeRepository;
         this.siteRepository = siteRepository;
         this.skillRepository = skillRepository;
         this.qualificationRepository = qualificationRepository;
         this.teamRepository = teamRepository;
+        this.machineRepository = machineRepository;
     }
 
     @Override
@@ -136,6 +141,26 @@ public class EmployeeService
                     .orElseThrow(() -> new BadRequestException("The selected site is unavailable for this tenant."));
             employee.setSite(site);
         }
+
+        Set<Long> forbiddenMachineIds = new HashSet<>();
+        List<Long> validatedForbiddenMachineIds = new ArrayList<>();
+        if (employee.getForbiddenMachineIds() != null) {
+            for (Long machineId : employee.getForbiddenMachineIds()) {
+                if (machineId == null || !forbiddenMachineIds.add(machineId) || employee.getSite() == null) {
+                    throw new BadRequestException("Each forbidden machine must be unique and belong to the employee's site.");
+                }
+                Machine machine = machineRepository.findByTenantIgnoreCaseAndId(tenant, machineId)
+                        .filter(value -> value.getSite() != null
+                                && Objects.equals(value.getSite().getId(), employee.getSite().getId()))
+                        .filter(value -> Boolean.TRUE.equals(value.getActive())
+                                || existing != null && existing.getForbiddenMachineIds() != null
+                                && existing.getForbiddenMachineIds().contains(machineId))
+                        .orElseThrow(() -> new BadRequestException(
+                                "A selected forbidden machine is unavailable for this tenant or site."));
+                validatedForbiddenMachineIds.add(machine.getId());
+            }
+        }
+        employee.setForbiddenMachineIds(validatedForbiddenMachineIds);
 
         Set<String> skillAssignments = new HashSet<>();
         List<EmployeeSkillAssignment> skills = new ArrayList<>();

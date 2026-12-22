@@ -1,12 +1,19 @@
 package eu.isygoit.ui.plan.workforce.views.schedules;
 
 import com.vaadin.flow.component.button.Button;
+import com.vaadin.flow.component.dialog.Dialog;
 import com.vaadin.flow.component.html.Div;
 import com.vaadin.flow.component.html.Span;
+import com.vaadin.flow.component.grid.Grid;
 import eu.isygoit.dto.data.ScheduleProductionGlobalDto;
+import eu.isygoit.dto.data.ScheduleProductionLineDto;
 import eu.isygoit.dto.data.ScheduleProductionMachineSlotDto;
 import eu.isygoit.dto.data.ScheduleProductionRunDto;
+import eu.isygoit.dto.data.ScheduleLineSlotExplanationDto;
 import eu.isygoit.i18n.I18n;
+import eu.isygoit.plan.feign.workforce.ScheduleFeignService;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.http.ResponseEntity;
 
 import java.time.LocalDate;
 import java.util.ArrayList;
@@ -16,15 +23,19 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 
+@Slf4j
 final class ScheduleProductionGanttChart extends Div {
 
     private record Shift(Long id, String name) {
     }
 
-    private record RowKey(Long lineId, Long projectId, String lineName, String projectName) {
+    private record RowKey(Long lineId, Long projectId, String lineName, String projectName,
+                          List<Long> machineIds, List<Long> allowedShiftIds) {
     }
 
     private final ScheduleProductionGlobalDto data;
+    private final Long scheduleId;
+    private final ScheduleFeignService schedules;
     private final List<ScheduleProductionMachineSlotDto> machineSlots;
     private final LocalDate scheduleStart;
     private final LocalDate scheduleEnd;
@@ -32,11 +43,13 @@ final class ScheduleProductionGanttChart extends Div {
             new ScheduleProductionFilterState.Filters(null, null, null, null, null);
     private Long focusedLineId;
 
-    ScheduleProductionGanttChart(ScheduleProductionGlobalDto data,
+    ScheduleProductionGanttChart(ScheduleProductionGlobalDto data, Long scheduleId, ScheduleFeignService schedules,
                                  List<ScheduleProductionMachineSlotDto> machineSlots,
                                  LocalDate scheduleStart, LocalDate scheduleEnd,
                                  ScheduleProductionFilterState filterState) {
         this.data = data;
+        this.scheduleId = scheduleId;
+        this.schedules = schedules;
         this.machineSlots = machineSlots == null ? List.of() : List.copyOf(machineSlots);
         this.scheduleStart = scheduleStart;
         this.scheduleEnd = scheduleEnd;
@@ -64,13 +77,19 @@ final class ScheduleProductionGanttChart extends Div {
             add(new Span(I18n.t("schedule.analytics.noRuns")));
             return;
         }
-        List<Shift> availableShifts = data.runs().stream()
+        Map<Long, Shift> shiftsById = new LinkedHashMap<>();
+        data.shifts().stream().filter(shift -> shift.shiftTemplateId() != null)
+                .forEach(shift -> shiftsById.put(shift.shiftTemplateId(),
+                        new Shift(shift.shiftTemplateId(), Objects.toString(shift.shiftName(),
+                                I18n.t("schedule.analytics.unknownShift")))));
+        data.runs().stream()
                 .filter(run -> inRange(run.workDate()))
-                .map(run -> new Shift(run.shiftTemplateId(), Objects.toString(run.shiftName(),
-                        I18n.t("schedule.analytics.unknownShift"))))
-                .distinct()
-                .sorted(Comparator.comparing(Shift::name, String.CASE_INSENSITIVE_ORDER))
-                .toList();
+                .filter(run -> run.shiftTemplateId() != null)
+                .forEach(run -> shiftsById.putIfAbsent(run.shiftTemplateId(),
+                        new Shift(run.shiftTemplateId(), Objects.toString(run.shiftName(),
+                                I18n.t("schedule.analytics.unknownShift")))));
+        List<Shift> availableShifts = shiftsById.values().stream()
+                .sorted(Comparator.comparing(Shift::name, String.CASE_INSENSITIVE_ORDER)).toList();
         final List<Shift> shifts = availableShifts.isEmpty()
                 ? List.of(new Shift(null, I18n.t("schedule.analytics.unknownShift"))) : availableShifts;
         int slotCount = days.size() * shifts.size();
@@ -81,10 +100,29 @@ final class ScheduleProductionGanttChart extends Div {
         addAxis(chart, days, shifts);
 
         Map<RowKey, List<ScheduleProductionRunDto>> rows = new LinkedHashMap<>();
+        data.lines().stream()
+                .filter(this::matches)
+                .filter(line -> focusedLineId == null || focusedLineId.equals(line.lineId()))
+                .sorted(Comparator.comparing(ScheduleProductionLineDto::projectName,
+                                Comparator.nullsLast(String.CASE_INSENSITIVE_ORDER))
+                        .thenComparing(ScheduleProductionLineDto::lineName,
+                                Comparator.nullsLast(String.CASE_INSENSITIVE_ORDER)))
+                .forEach(line -> {
+                    List<ScheduleProductionRunDto> lineRuns = data.runs().stream()
+                            .filter(run -> Objects.equals(run.lineId(), line.lineId()))
+                            .filter(this::matches).filter(run -> inRange(run.workDate())).toList();
+                    List<Long> machineIds = line.machineIds().isEmpty()
+                            ? lineRuns.stream().flatMap(run -> run.machineIds().stream()).distinct().toList()
+                            : line.machineIds();
+                    RowKey key = new RowKey(line.lineId(), line.projectId(), line.lineName(), line.projectName(),
+                            machineIds, line.allowedShiftIds());
+                    rows.put(key, new ArrayList<>(lineRuns));
+                });
         data.runs().stream()
                 .filter(run -> run.lineId() != null && inRange(run.workDate()))
                 .filter(this::matches)
                 .filter(run -> focusedLineId == null || focusedLineId.equals(run.lineId()))
+                .filter(run -> rows.keySet().stream().noneMatch(key -> Objects.equals(key.lineId(), run.lineId())))
                 .sorted(Comparator.comparing(ScheduleProductionRunDto::projectName,
                                 Comparator.nullsLast(String.CASE_INSENSITIVE_ORDER))
                         .thenComparing(ScheduleProductionRunDto::lineName,
@@ -93,9 +131,10 @@ final class ScheduleProductionGanttChart extends Div {
                         .thenComparing(ScheduleProductionRunDto::shiftName,
                                 Comparator.nullsLast(String.CASE_INSENSITIVE_ORDER)))
                 .forEach(run -> {
-                    RowKey key = new RowKey(run.lineId(), run.projectId(), run.lineName(), run.projectName());
-                    rows.computeIfAbsent(key, ignored -> new ArrayList<>()).add(run);
-                });
+                            RowKey key = new RowKey(run.lineId(), run.projectId(), run.lineName(), run.projectName(),
+                                    run.machineIds(), List.of());
+                            rows.computeIfAbsent(key, ignored -> new ArrayList<>()).add(run);
+                        });
         if (rows.isEmpty()) {
             chart.add(new Span(I18n.t("schedule.analytics.noRuns")));
         } else {
@@ -141,15 +180,38 @@ final class ScheduleProductionGanttChart extends Div {
         track.addClassName("schedule-production-gantt__track");
         track.getStyle().set("grid-template-columns", "repeat(" + (days.size() * shifts.size())
                 + ", minmax(3rem, 1fr))").set("--slots", String.valueOf(days.size() * shifts.size()));
-        List<Long> rowMachineIds = runs.stream().flatMap(run -> run.machineIds().stream()).distinct().toList();
+        List<Long> rowMachineIds = key.machineIds();
         for (LocalDate day : days) {
             for (int shiftIndex = 0; shiftIndex < shifts.size(); shiftIndex++) {
                 Shift shift = shifts.get(shiftIndex);
-                boolean unavailable = machineSlots.stream()
+                boolean allowedShift = key.allowedShiftIds().isEmpty()
+                        || key.allowedShiftIds().contains(shift.id());
+                boolean occupied = data.runs().stream().anyMatch(run ->
+                        Objects.equals(run.lineId(), key.lineId())
+                                && Objects.equals(run.workDate(), day)
+                                && Objects.equals(run.shiftTemplateId(), shift.id()));
+                if (!occupied && allowedShift && shift.id() != null) {
+                    Button explain = new Button(I18n.t("schedule.production.explanation.button"));
+                    explain.addClassName("schedule-production-gantt__explain");
+                    explain.setWidthFull();
+                    explain.setTooltipText(I18n.t("schedule.production.explanation.tooltip"));
+                    explain.getStyle().set("grid-column",
+                            String.valueOf(days.indexOf(day) * shifts.size() + shiftIndex + 1))
+                            .set("grid-row", "1")
+                            .set("font-size", "var(--lumo-font-size-xs)")
+                            .set("padding-inline", "var(--lumo-space-xs)");
+                    explain.addClickListener(event -> showSlotExplanation(key.lineId(), day, shift));
+                    track.add(explain);
+                }
+                List<ScheduleProductionMachineSlotDto> candidateSlots = machineSlots.stream()
                         .filter(slot -> rowMachineIds.contains(slot.machineId()))
-                        .anyMatch(slot -> day.equals(slot.workDate())
-                                && Objects.equals(shift.id(), slot.shiftTemplateId())
-                                && ("BREAKDOWN".equals(slot.status()) || "MAINTENANCE".equals(slot.status())));
+                        .filter(slot -> day.equals(slot.workDate())
+                                && Objects.equals(shift.id(), slot.shiftTemplateId())).toList();
+                boolean unavailable = allowedShift && !rowMachineIds.isEmpty()
+                        && rowMachineIds.stream().allMatch(machineId -> candidateSlots.stream()
+                        .filter(slot -> Objects.equals(machineId, slot.machineId()))
+                        .anyMatch(slot -> "BREAKDOWN".equals(slot.status())
+                                || "MAINTENANCE".equals(slot.status())));
                 if (unavailable) {
                     Span outage = new Span(" ");
                     outage.addClassName("schedule-production-gantt__outage");
@@ -183,11 +245,56 @@ final class ScheduleProductionGanttChart extends Div {
         chart.add(row);
     }
 
+    private void showSlotExplanation(Long lineId, LocalDate workDate, Shift shift) {
+        Dialog dialog = new Dialog();
+        dialog.setHeaderTitle(I18n.t("schedule.production.explanation.title"));
+        try {
+            ResponseEntity<ScheduleLineSlotExplanationDto> response = schedules.explainLineSlot(
+                    scheduleId, lineId, workDate, shift.id());
+            if (response == null || response.getBody() == null) {
+                throw new IllegalStateException("No production-slot explanation was returned.");
+            }
+            ScheduleLineSlotExplanationDto explanation = response.getBody();
+            dialog.add(new Span(explanation.summary()));
+            if (explanation.causes().isEmpty()) {
+                dialog.add(new Span(I18n.t("schedule.production.explanation.noCauses")));
+            } else {
+                Grid<ScheduleLineSlotExplanationDto.Cause> causes =
+                        new Grid<>(ScheduleLineSlotExplanationDto.Cause.class, false);
+                causes.addColumn(ScheduleLineSlotExplanationDto.Cause::code)
+                        .setHeader(I18n.t("schedule.production.explanation.code"));
+                causes.addColumn(ScheduleLineSlotExplanationDto.Cause::message)
+                        .setHeader(I18n.t("schedule.production.explanation.message"));
+                causes.addColumn(ScheduleLineSlotExplanationDto.Cause::objectLabel)
+                        .setHeader(I18n.t("schedule.production.explanation.object"));
+                causes.addColumn(ScheduleLineSlotExplanationDto.Cause::suggestedAction)
+                        .setHeader(I18n.t("schedule.production.explanation.action"));
+                causes.setItems(explanation.causes());
+                causes.addClassNames("schedule-grid", "schedule-grid--dialog");
+                dialog.add(causes);
+            }
+        } catch (RuntimeException exception) {
+            log.error("Failed to load explanation for schedule {} line {} on {} shift {}",
+                    scheduleId, lineId, workDate, shift.id(), exception);
+            dialog.add(new Span(I18n.t("schedule.production.explanation.error")));
+        }
+        dialog.getFooter().add(new Button(I18n.t("schedule.assignment.delete.cancel"), event -> dialog.close()));
+        dialog.open();
+    }
+
     private boolean matches(ScheduleProductionRunDto run) {
         return (filters.projectId() == null || filters.projectId().equals(run.projectId()))
                 && (filters.lineId() == null || filters.lineId().equals(run.lineId()))
                 && (filters.machineId() == null || run.machineIds().contains(filters.machineId()))
                 && filters.includes(run.workDate());
+    }
+
+    private boolean matches(ScheduleProductionLineDto line) {
+        return (filters.projectId() == null || filters.projectId().equals(line.projectId()))
+                && (filters.lineId() == null || filters.lineId().equals(line.lineId()))
+                && (filters.machineId() == null || line.machineIds().contains(filters.machineId())
+                || data.runs().stream().anyMatch(run -> Objects.equals(run.lineId(), line.lineId())
+                && run.machineIds().contains(filters.machineId())));
     }
 
     private boolean inRange(LocalDate date) {

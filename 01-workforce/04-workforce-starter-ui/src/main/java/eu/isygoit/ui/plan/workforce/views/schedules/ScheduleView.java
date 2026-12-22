@@ -41,6 +41,7 @@ import eu.isygoit.i18n.I18n;
 import eu.isygoit.plan.feign.aps.ApsProductionActualView;
 import eu.isygoit.plan.feign.aps.ApsProductionModelView;
 import eu.isygoit.plan.feign.aps.ApsProductionModelFeignService;
+import eu.isygoit.plan.feign.aps.ApsProductionLineDependencyFeignService;
 import eu.isygoit.plan.feign.workforce.*;
 import eu.isygoit.ui.common.component.PageHeader;
 import eu.isygoit.ui.common.notification.AppNotifications;
@@ -79,6 +80,7 @@ public class ScheduleView extends Div {
     private final OptimizationProfileFeignService optimizationProfiles;
     private final EmployeeFeignService employees;
     private final ApsProductionModelFeignService productionModels;
+    private final ApsProductionLineDependencyFeignService productionLineDependencies;
     private final Div scheduleList = WorkforceListCard.collection();
     private final Div detail = new Div();
     private List<ScheduleDto> scheduleItems = new ArrayList<>();
@@ -98,6 +100,7 @@ public class ScheduleView extends Div {
     public ScheduleView(ScheduleFeignService service, SiteFeignService sites,
                         RuleSetFeignService ruleSets, EmployeeFeignService employees,
                         ApsProductionModelFeignService productionModels,
+                        ApsProductionLineDependencyFeignService productionLineDependencies,
                         OptimizationProfileFeignService optimizationProfiles) {
         this.service = service;
         this.sites = sites;
@@ -105,6 +108,7 @@ public class ScheduleView extends Div {
         this.optimizationProfiles = optimizationProfiles;
         this.employees = employees;
         this.productionModels = productionModels;
+        this.productionLineDependencies = productionLineDependencies;
         addClassNames("management-view", "administration-view", "schedule-view");
         Button create = new Button(I18n.t("schedule.view.create"), VaadinIcon.PLUS.create(),
                 event -> createDialog().open());
@@ -271,7 +275,7 @@ public class ScheduleView extends Div {
                 tabs.add(tab("schedule.analytics.tab.machines", 0, false),
                         analytics.machines());
                 tabs.add(tab("schedule.analytics.tab.dependencies", analytics.dependencies().edges().size(), false),
-                        dependencyGraph(analytics, ganttTab, tabs));
+                        dependencyGraph(schedule.id(), analytics, ganttTab, tabs));
             }
             detail.add(tabs);
             return;
@@ -283,7 +287,7 @@ public class ScheduleView extends Div {
             tabs.add(tab("schedule.analytics.tab.machines", 0, false),
                     analytics.machines());
             tabs.add(tab("schedule.analytics.tab.dependencies", analytics.dependencies().edges().size(), false),
-                    dependencyGraph(analytics, ganttTab, tabs));
+                    dependencyGraph(schedule.id(), analytics, ganttTab, tabs));
         }
         tabs.add(tab("schedule.tab.assignments", schedule.assignments().size(), false),
                 ScheduleWidgets.panel(I18n.t("schedule.tab.assignments"), null, assignmentGrid(schedule)));
@@ -309,8 +313,8 @@ public class ScheduleView extends Div {
                     return response == null || response.getBody() == null ? null : response.getBody().value();
                 }, value -> service.saveMyGanttPreferences(new UserPreferenceDto(value)));
         return new ProductionAnalyticsViews(global, filters, filterBar,
-                new ScheduleProductionGanttChart(global, machineSlots, schedule.startDate(), schedule.endDate(),
-                        filters),
+                new ScheduleProductionGanttChart(global, schedule.id(), service, machineSlots,
+                        schedule.startDate(), schedule.endDate(), filters),
                 new ScheduleProductionMachineGrid(machineSlots, filters),
                 new ScheduleProductionEmployeeGrid(productionEmployees, filters), graph);
     }
@@ -341,7 +345,7 @@ public class ScheduleView extends Div {
         return subTabs;
     }
 
-    private Component dependencyGraph(ProductionAnalyticsViews analytics, Tab ganttTab, TabSheet tabs) {
+    private Component dependencyGraph(Long scheduleId, ProductionAnalyticsViews analytics, Tab ganttTab, TabSheet tabs) {
         return new ScheduleDependencyGraphView(analytics.dependencies(), analytics.filters(), lineId -> {
             ScheduleDependencyGraphDto.Node node = analytics.dependencies().nodes().stream()
                     .filter(value -> Objects.equals(lineId, value.lineId())).findFirst().orElse(null);
@@ -351,7 +355,24 @@ public class ScheduleView extends Div {
                     current.fromDate(), current.toDate()));
             analytics.gantt().focusLine(lineId);
             tabs.setSelectedTab(ganttTab);
-        });
+        }, (edge, satisfied) -> updateDependencyCondition(scheduleId, edge, satisfied));
+    }
+
+    private void updateDependencyCondition(Long scheduleId, ScheduleDependencyGraphDto.Edge edge,
+                                           boolean satisfied) {
+        try {
+            ResponseEntity<Void> response = productionLineDependencies.updateConditionalDependency(
+                    edge.downstreamLineId(), edge.upstreamLineId(), satisfied);
+            if (response == null || !response.getStatusCode().is2xxSuccessful()) {
+                throw new IllegalStateException("Conditional dependency update was not successful");
+            }
+            AppNotifications.success(I18n.t("schedule.analytics.dependencies.condition.updated"));
+            refresh();
+        } catch (RuntimeException exception) {
+            log.error("Failed to update conditional dependency for schedule {}", scheduleId, exception);
+            AppNotifications.error(I18n.t("schedule.analytics.dependencies.condition.error",
+                    Objects.toString(exception.getMessage(), "")));
+        }
     }
 
     /** A tab label with an optional counter (red when it counts something to act on). */
@@ -385,6 +406,12 @@ public class ScheduleView extends Div {
                 ScheduleWidgets.metaItem(VaadinIcon.COG, Objects.toString(schedule.engine(), "—")));
         if (StringUtils.hasText(schedule.planJobStatus())) {
             meta.add(ScheduleWidgets.metaItem(VaadinIcon.CLOUD, schedule.planJobStatus()));
+        }
+        if (schedule.rollingWindowIndex() != null && schedule.rollingWindowCount() != null
+                && schedule.rollingWindowCount() > 1) {
+            meta.add(ScheduleWidgets.metaItem(VaadinIcon.CALENDAR,
+                    I18n.t("schedule.rolling.progress", String.valueOf(schedule.rollingWindowIndex()),
+                            String.valueOf(schedule.rollingWindowCount()))));
         }
         Div hero = ScheduleWidgets.box("schedule-hero");
         hero.add(top, meta, ScheduleWidgets.stepper(schedule.status()));
@@ -1097,10 +1124,16 @@ public class ScheduleView extends Div {
                 order.priority(), order.requestedQuantity(), order.plannedQuantity(), order.dueDate(),
                 order.plannedFinishDate(), order.lateDays()));
         appendCsvRow(csv);
-        appendCsvRow(csv, I18n.t("schedule.export.project"), I18n.t("schedule.export.projectCost"));
+        appendCsvRow(csv, I18n.t("schedule.export.project"), I18n.t("schedule.dashboard.project.cost.work"),
+                I18n.t("schedule.dashboard.project.cost.machine"), I18n.t("schedule.dashboard.project.cost.setup"),
+                I18n.t("schedule.dashboard.project.cost.material"), I18n.t("schedule.export.projectCost"));
         if (productionGlobalForSelectedSchedule != null) {
             productionGlobalForSelectedSchedule.projects().forEach(project -> appendCsvRow(csv,
-                    project.projectName(), String.format(Locale.ROOT, "%.2f", project.estimatedCost())));
+                    project.projectName(), String.format(Locale.ROOT, "%.2f", project.estimatedWorkCost()),
+                    String.format(Locale.ROOT, "%.2f", project.estimatedMachineCost()),
+                    String.format(Locale.ROOT, "%.2f", project.estimatedSetupCost()),
+                    String.format(Locale.ROOT, "%.2f", project.estimatedMaterialCost()),
+                    String.format(Locale.ROOT, "%.2f", project.estimatedCost())));
         } else {
             appendCsvRow(csv, I18n.t("schedule.export.productionAnalyticsUnavailable"));
         }

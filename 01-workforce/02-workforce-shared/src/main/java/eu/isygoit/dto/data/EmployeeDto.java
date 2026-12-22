@@ -23,6 +23,9 @@ public class EmployeeDto extends EmployeeMinDto {
     private List<EmployeeQualificationAssignmentDto> qualifications = new ArrayList<>();
 
     @lombok.Builder.Default
+    private List<Long> forbiddenMachineIds = new ArrayList<>();
+
+    @lombok.Builder.Default
     private List<EmployeeTeamMembershipDto> teamMemberships = new ArrayList<>();
 
     @lombok.Builder.Default

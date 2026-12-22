@@ -1,7 +1,7 @@
 package eu.isygoit.service.impl;
 
-import java.time.LocalDate;
 import java.time.DateTimeException;
+import java.time.LocalDate;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -13,22 +13,30 @@ import java.util.regex.Pattern;
  *   that holds the machine resources);</li>
  *   <li>operator: {@code lineop-<lineId>-<needIndex>-<yyyy-MM-dd>-<shiftTemplateId>-<ordinal>} - one operator of the
  *   run (optional task that holds an employee and a team).</li>
+ *   <li>supervisor: {@code linesup-<lineId>-<yyyy-MM-dd>-<shiftTemplateId>} - the required supervisor of a run.</li>
  * </ul>
- * The run tag ({@link #runTag}) is the id of the run; the operators of a run carry it too, which lets the generic
- * {@code same_presence} constraint select a run only together with all its operators. The line tag
+ * The run tag ({@link #runTag}) is the id of the run; its staff carry it too, which lets the generic
+ * {@code same_presence} constraint select a run only together with all its staff. The line tag
  * ({@link #lineTag}) is carried by the runs only, so that production targets and campaign dependencies count runs.
  */
 final class ProductionTaskIds {
 
     static final String RUN_PREFIX = "run-";
     static final String OPERATOR_PREFIX = "lineop-";
+    static final String SUPERVISOR_PREFIX = "linesup-";
     private static final Pattern OPERATOR_ID =
             Pattern.compile("^lineop-(\\d+)-(\\d+)-(\\d{4}-\\d{2}-\\d{2})-(\\d+)-(\\d+)$");
+    private static final Pattern SUPERVISOR_ID =
+            Pattern.compile("^linesup-(\\d+)-(\\d{4}-\\d{2}-\\d{2})-(\\d+)$");
 
     record OperatorTask(Long lineId, int needIndex, LocalDate workDate, Long shiftTemplateId, int ordinal) {
         String runId() {
             return ProductionTaskIds.runId(lineId, workDate, shiftTemplateId);
         }
+    }
+
+    static String supervisorId(Long lineId, LocalDate day, Long shiftTemplateId) {
+        return SUPERVISOR_PREFIX + lineId + "-" + day + "-" + shiftTemplateId;
     }
 
     private ProductionTaskIds() {
@@ -40,6 +48,10 @@ final class ProductionTaskIds {
 
     static String operatorId(Long lineId, int needIndex, LocalDate day, Long shiftTemplateId, int ordinal) {
         return OPERATOR_PREFIX + lineId + "-" + needIndex + "-" + day + "-" + shiftTemplateId + "-" + ordinal;
+    }
+
+    static boolean isSupervisor(String taskId) {
+        return taskId != null && taskId.startsWith(SUPERVISOR_PREFIX);
     }
 
     /**
@@ -66,7 +78,23 @@ final class ProductionTaskIds {
     }
 
     static boolean isProduction(String taskId) {
-        return isRun(taskId) || isOperator(taskId);
+        return isRun(taskId) || isOperator(taskId) || isSupervisor(taskId);
+    }
+
+    static SupervisorTask supervisorTask(String taskId) {
+        if (taskId == null) {
+            return null;
+        }
+        Matcher matcher = SUPERVISOR_ID.matcher(taskId);
+        if (!matcher.matches()) {
+            return null;
+        }
+        try {
+            return new SupervisorTask(Long.valueOf(matcher.group(1)), LocalDate.parse(matcher.group(2)),
+                    Long.valueOf(matcher.group(3)));
+        } catch (NumberFormatException | DateTimeException exception) {
+            return null;
+        }
     }
 
     static OperatorTask operatorTask(String taskId) {
@@ -83,6 +111,12 @@ final class ProductionTaskIds {
                     Integer.parseInt(matcher.group(5)));
         } catch (NumberFormatException | DateTimeException exception) {
             return null;
+        }
+    }
+
+    record SupervisorTask(Long lineId, LocalDate workDate, Long shiftTemplateId) {
+        String runId() {
+            return ProductionTaskIds.runId(lineId, workDate, shiftTemplateId);
         }
     }
 

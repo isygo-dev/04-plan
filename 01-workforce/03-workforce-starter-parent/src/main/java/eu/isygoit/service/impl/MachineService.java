@@ -20,6 +20,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.math.BigDecimal;
 import java.util.List;
 import java.util.stream.Collectors;
 
@@ -100,6 +101,9 @@ public class MachineService extends CodeAssignableTenantService<Long, Machine, M
         }
         if (machine.getCapacity() < 1) {
             throw new BadRequestException("The machine capacity must be at least 1.");
+        }
+        if (machine.getHourlyRate() != null && machine.getHourlyRate().compareTo(BigDecimal.ZERO) < 0) {
+            throw new BadRequestException("The machine hourly rate cannot be negative.");
         }
     }
 

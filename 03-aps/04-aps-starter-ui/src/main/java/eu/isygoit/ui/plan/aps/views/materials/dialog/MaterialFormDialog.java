@@ -49,6 +49,7 @@ public final class MaterialFormDialog extends AbstractEditionDialog {
     private final TextField name = new TextField();
     private final ComboBox<MaterialKind> kind = new ComboBox<>();
     private final TextField unit = new TextField();
+    private final BigDecimalField unitPrice = new BigDecimalField();
     private final BigDecimalField initialStock = new BigDecimalField();
     private final BigDecimalField minStock = new BigDecimalField();
     private final BigDecimalField maxStock = new BigDecimalField();
@@ -114,6 +115,7 @@ public final class MaterialFormDialog extends AbstractEditionDialog {
         unit.setLabel(I18n.t("aps.material.field.unit"));
         unit.setMaxLength(30);
         unit.setRequiredIndicatorVisible(true);
+        configureQuantity(unitPrice, "aps.material.field.unitPrice");
         configureQuantity(initialStock, "aps.material.field.initialStock");
         configureQuantity(minStock, "aps.material.field.minStock");
         configureQuantity(maxStock, "aps.material.field.maxStock");
@@ -124,6 +126,7 @@ public final class MaterialFormDialog extends AbstractEditionDialog {
         active.setLabel(I18n.t("aps.material.field.active"));
         FormLayout form = ApsDialogLayout.responsiveForm();
         form.add(site, code, name, ApsFieldHelp.of(kind, I18n.t("aps.material.help.kind")), unit,
+                ApsFieldHelp.of(unitPrice, I18n.t("aps.material.help.unitPrice")),
                 ApsFieldHelp.of(initialStock, I18n.t("aps.material.help.initialStock")),
                 ApsFieldHelp.of(minStock, I18n.t("aps.material.help.minStock")),
                 ApsFieldHelp.of(maxStock, I18n.t("aps.material.help.maxStock")),
@@ -286,6 +289,7 @@ public final class MaterialFormDialog extends AbstractEditionDialog {
             active.setValue(true);
             kind.setValue(MaterialKind.RAW);
             initialStock.setValue(BigDecimal.ZERO);
+            unitPrice.setValue(null);
             lossPercent.setValue(0);
             return;
         }
@@ -298,6 +302,7 @@ public final class MaterialFormDialog extends AbstractEditionDialog {
         name.setValue(original.getName() == null ? "" : original.getName());
         kind.setValue(original.getKind());
         unit.setValue(original.getUnit() == null ? "" : original.getUnit());
+        unitPrice.setValue(original.getUnitPrice());
         initialStock.setValue(original.getInitialStock());
         minStock.setValue(original.getMinStock());
         maxStock.setValue(original.getMaxStock());
@@ -317,6 +322,7 @@ public final class MaterialFormDialog extends AbstractEditionDialog {
         dto.setName(name.getValue().trim());
         dto.setKind(kind.getValue());
         dto.setUnit(unit.getValue().trim());
+        dto.setUnitPrice(unitPrice.getValue());
         dto.setInitialStock(initialStock.getValue());
         dto.setMinStock(minStock.getValue());
         dto.setMaxStock(maxStock.getValue());
@@ -336,6 +342,10 @@ public final class MaterialFormDialog extends AbstractEditionDialog {
         if (minStock.getValue() != null && maxStock.getValue() != null
                 && minStock.getValue().compareTo(maxStock.getValue()) > 0) {
             append(I18n.t("aps.material.error.stock.range"));
+            return false;
+        }
+        if (unitPrice.getValue() != null && unitPrice.getValue().signum() < 0) {
+            append(I18n.t("aps.material.error.unitPrice"));
             return false;
         }
         if (initialStock.getValue().signum() < 0

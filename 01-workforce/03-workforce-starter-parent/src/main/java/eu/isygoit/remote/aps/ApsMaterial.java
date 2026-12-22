@@ -18,6 +18,7 @@ public class ApsMaterial {
     private String name;
     private ApsMaterialKind kind;
     private String unit;
+    private BigDecimal unitPrice;
     private BigDecimal initialStock;
     private BigDecimal minStock;
     private BigDecimal maxStock;

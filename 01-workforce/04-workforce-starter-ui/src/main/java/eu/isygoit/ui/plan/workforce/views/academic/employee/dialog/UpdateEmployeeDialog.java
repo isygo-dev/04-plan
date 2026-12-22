@@ -4,6 +4,7 @@ import eu.isygoit.api.EmployeeFacadeServiceApi;
 import eu.isygoit.dto.data.EmployeeDto;
 import eu.isygoit.i18n.I18n;
 import eu.isygoit.plan.feign.workforce.QualificationFeignService;
+import eu.isygoit.plan.feign.workforce.MachineFeignService;
 import eu.isygoit.plan.feign.workforce.SiteFeignService;
 import eu.isygoit.plan.feign.workforce.SkillFeignService;
 import eu.isygoit.plan.feign.workforce.TeamFeignService;
@@ -35,11 +36,12 @@ public class UpdateEmployeeDialog extends AbstractEmployeeFormDialog {
                                SkillFeignService skillService,
                                QualificationFeignService qualificationService,
                                TeamFeignService teamService,
+                               MachineFeignService machineService,
                                EmployeeDto original,
                                Runnable onSuccess) {
         super(I18n.t("employee.dialog.update.title", original.getFirstName() + " " + original.getLastName()),
                 onSuccess, "employee.dialog.update", parentView, service,
-                siteService, skillService, qualificationService, teamService);
+                siteService, skillService, qualificationService, teamService, machineService);
         this.original = original;
         setOkButtonText(I18n.t("employee.dialog.update.button"));
 

@@ -5,36 +5,33 @@ import eu.isygoit.annotation.InjectRepository;
 import eu.isygoit.com.rest.service.tenancy.CodeAssignableTenantService;
 import eu.isygoit.constants.TenantConstants;
 import eu.isygoit.dto.data.*;
-import eu.isygoit.dto.request.PlanningRequest;
-import eu.isygoit.dto.request.Constraint;
-import eu.isygoit.dto.request.Objective;
-import eu.isygoit.dto.request.SolverOptions;
-import eu.isygoit.dto.request.Task;
-import eu.isygoit.dto.data.PlanJobStatusDto;
-import eu.isygoit.dto.data.PlanScenarioCreateRequest;
+import eu.isygoit.dto.request.*;
 import eu.isygoit.dto.response.CapabilitiesDto;
-import eu.isygoit.dto.response.SolveResult;
 import eu.isygoit.dto.response.ScenarioComparison;
+import eu.isygoit.dto.response.SolveResult;
 import eu.isygoit.dto.response.ValidationReportDto;
 import eu.isygoit.enums.*;
 import eu.isygoit.exception.BadRequestException;
 import eu.isygoit.exception.ObjectNotFoundException;
 import eu.isygoit.model.*;
 import eu.isygoit.model.schema.SchemaColumnConstantName;
-import eu.isygoit.remote.plan.PlanJobFeignService;
 import eu.isygoit.remote.aps.ApsProductionModel;
 import eu.isygoit.remote.aps.ApsUnavailableException;
+import eu.isygoit.remote.plan.PlanJobFeignService;
 import eu.isygoit.repository.*;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.BeanUtils;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.ResponseEntity;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-import java.time.LocalDate;
-import java.time.ZoneId;
+import java.math.BigDecimal;
 import java.time.DayOfWeek;
 import java.time.Instant;
+import java.time.LocalDate;
+import java.time.LocalDateTime;
+import java.time.ZoneId;
 import java.time.temporal.ChronoUnit;
 import java.util.*;
 import java.util.regex.Matcher;
@@ -227,6 +224,7 @@ public class ScheduleService extends CodeAssignableTenantService<Long, Schedule,
                 .status(ScheduleStatus.DRAFT).engine(SolverOptions.ENGINE_CP_SAT)
                 .maxTimeSeconds(SolverOptions.DEFAULT_MAX_TIME_SECONDS).seed(SolverOptions.DEFAULT_SEED)
                 .includeProduction(Boolean.TRUE.equals(request.includeProduction()))
+                .rollingWindowsEnabled(scheduleDays(start, end) > 28)
                 .build();
         applyRuleSetBreakDefaults(schedule, ruleSet);
         return toDto(super.create(tenant, schedule), tenant);
@@ -292,6 +290,10 @@ public class ScheduleService extends CodeAssignableTenantService<Long, Schedule,
         if (options.breakMinPresentPercent() != null) {
             schedule.setBreakMinPresentPercent(options.breakMinPresentPercent());
         }
+        boolean rollingWindowsEnabled = options.rollingWindowsEnabled() == null
+                ? Boolean.TRUE.equals(schedule.getRollingWindowsEnabled()) : options.rollingWindowsEnabled();
+        schedule.setRollingWindowsEnabled(rollingWindowsEnabled
+                || scheduleDays(schedule.getStartDate(), schedule.getEndDate()) > 28);
         return toDto(schedules.save(schedule), tenant);
     }
 
@@ -335,6 +337,20 @@ public class ScheduleService extends CodeAssignableTenantService<Long, Schedule,
                 finding.getSeverity() == ScheduleFindingSeverity.BLOCKING)) {
             throw new BadRequestException("Generation is blocked by preflight findings.");
         }
+        List<RollingPlanningWindow> windows = rollingWindows(schedule);
+        if (rollingWindowsEnabled(schedule) && windows.size() > 1) {
+            schedule.setRollingWindowIndex(1);
+            schedule.setRollingWindowCount(windows.size());
+            if (schedule.getImportedJobIds() != null) {
+                schedule.getImportedJobIds().clear();
+            }
+            if (schedule.getScenarioJobIds() != null) {
+                schedule.getScenarioJobIds().clear();
+            }
+            return submitRollingWindow(tenant, schedule, windows.get(0));
+        }
+        schedule.setRollingWindowIndex(null);
+        schedule.setRollingWindowCount(null);
         var response = withFreshReference(schedule,
                 () -> planJobs.submit(buildRequest(tenant, schedule).request()));
         if (response == null || response.getBody() == null || response.getBody().getId() == null) {
@@ -362,8 +378,27 @@ public class ScheduleService extends CodeAssignableTenantService<Long, Schedule,
         }
         schedule.setPlanJobStatus(status.status().name());
         switch (status.status()) {
-            case SUCCEEDED -> schedule.setStatus(ScheduleStatus.GENERATED);
+            case SUCCEEDED -> {
+                if (isRollingGeneration(schedule)) {
+                    if (!schedule.getImportedJobIds().contains(schedule.getPlanJobId())) {
+                        importResult(tenant, id);
+                    }
+                    if (schedule.getImportedJobIds().size() < schedule.getRollingWindowCount()) {
+                        int nextWindow = schedule.getImportedJobIds().size() + 1;
+                        submitRollingWindow(tenant, schedule, rollingWindows(schedule).get(nextWindow - 1));
+                    } else {
+                        schedule.setRollingWindowIndex(schedule.getRollingWindowCount());
+                        schedule.setStatus(ScheduleStatus.GENERATED);
+                    }
+                } else {
+                    schedule.setStatus(ScheduleStatus.GENERATED);
+                }
+            }
             case FAILED, INFEASIBLE, CANCELLED -> {
+                if (isRollingGeneration(schedule)) {
+                    clearPartialRollingResults(tenant, schedule);
+                    clearRollingProgress(schedule);
+                }
                 schedule.setStatus(ScheduleStatus.DRAFT);
                 clearReoptimizationWindow(schedule);
             }
@@ -435,6 +470,9 @@ public class ScheduleService extends CodeAssignableTenantService<Long, Schedule,
         if (schedule.getAssignmentAudit() != null) {
             schedule.getAssignmentAudit().clear();
         }
+        clearRollingProgress(schedule);
+        schedule.setProductionDataVersion(null);
+        schedule.setProductionGeneratedAt(null);
         clearReoptimizationWindow(schedule);
         schedule.setStatus(ScheduleStatus.DRAFT);
         log.info("Workforce schedule {} sent back to draft", id);
@@ -453,6 +491,10 @@ public class ScheduleService extends CodeAssignableTenantService<Long, Schedule,
         }
         planJobs.cancel(schedule.getPlanJobId());
         schedule.setPlanJobStatus(IEnumJobStatusCode.Types.CANCELLED.name());
+        if (isRollingGeneration(schedule)) {
+            clearPartialRollingResults(tenant, schedule);
+            clearRollingProgress(schedule);
+        }
         schedule.setStatus(ScheduleStatus.DRAFT);
         return toDto(schedules.save(schedule), tenant);
     }
@@ -506,9 +548,21 @@ public class ScheduleService extends CodeAssignableTenantService<Long, Schedule,
                             schedule.getId(), requirement.getMachine().getId()), requirement.getMachine());
                 });
         List<Team> tenantTeams = teams.findByTenantIgnoreCase(tenant);
+        List<ScheduleAssignment> previousAssignments =
+                assignments.findByTenantIgnoreCaseAndScheduleId(tenant, schedule.getId());
+        RollingPlanningWindow rollingWindow = currentRollingImportWindow(schedule);
+        List<ScheduleLineRun> previousRuns = rollingWindow == null || lineRuns == null ? List.of()
+                : lineRuns.findByTenantIgnoreCaseAndScheduleId(tenant, schedule.getId());
+        Map<String, ScheduleAssignment> previousByTask = previousAssignments.stream()
+                .filter(value -> value.getSourceTaskId() != null)
+                .collect(Collectors.toMap(ScheduleAssignment::getSourceTaskId, value -> value,
+                        (first, ignored) -> first));
         Map<String, ScheduleAssignment> fixedByTask = new HashMap<>();
-        assignments.findByTenantIgnoreCaseAndScheduleId(tenant, schedule.getId()).stream()
-                .filter(value -> Boolean.TRUE.equals(value.getLocked()) || fixedOutsideReoptimization(schedule, value))
+        previousAssignments.stream()
+                .filter(value -> Boolean.TRUE.equals(value.getLocked()) || fixedOutsideReoptimization(schedule, value)
+                        || isRollingOverlapAssignment(rollingWindow, value))
+                .filter(value -> value.getSourceTaskId() != null)
+                .filter(value -> submittedTasks.containsKey(value.getSourceTaskId()))
                 .forEach(value -> fixedByTask.put(value.getSourceTaskId(), value));
         List<ScheduleAssignment> toImport = new ArrayList<>();
         Set<String> importedTaskIds = new HashSet<>();
@@ -659,7 +713,12 @@ public class ScheduleService extends CodeAssignableTenantService<Long, Schedule,
                 if (fixed != null) {
                     if (!Objects.equals(fixed.getEmployee().getId(), draft.employee().getId())
                             || !Objects.equals(fixed.getStartAt(), draft.start())
-                            || !Objects.equals(fixed.getEndAt(), draft.end())) {
+                            || !Objects.equals(fixed.getEndAt(), draft.end())
+                            || fixed.getMachine() == null || fixed.getTeam() == null
+                            || !Objects.equals(fixed.getMachine().getId(), draft.machine().getId())
+                            || !Objects.equals(fixed.getTeam().getId(), draft.team().getId())
+                            || fixed.getShiftTemplate() == null
+                            || !Objects.equals(fixed.getShiftTemplate().getId(), draft.shift().getId())) {
                         throw importDivergence(schedule, jobId,
                                 "Plan Core result diverged from a locked Workforce assignment.");
                     }
@@ -678,6 +737,33 @@ public class ScheduleService extends CodeAssignableTenantService<Long, Schedule,
                         .workDate(draft.workDate()).startAt(draft.start()).endAt(draft.end())
                         .sourceJobId(jobId).sourceTaskId(draft.taskId()).locked(false).build());
             }
+            for (ProductionResultImporter.SupervisorDraft draft : production.supervisors()) {
+                ScheduleAssignment fixed = fixedByTask.get(draft.taskId());
+                if (fixed != null) {
+                    if (!Objects.equals(fixed.getEmployee().getId(), draft.employee().getId())
+                            || !Objects.equals(fixed.getStartAt(), draft.start())
+                            || !Objects.equals(fixed.getEndAt(), draft.end())
+                            || fixed.getShiftTemplate() == null
+                            || !Objects.equals(fixed.getShiftTemplate().getId(), draft.shift().getId())) {
+                        throw importDivergence(schedule, jobId,
+                                "Plan Core result diverged from a locked Workforce assignment.");
+                    }
+                    continue;
+                }
+                Employee supervisor = draft.employee();
+                if (!supervisor.isEligibleForPlanning(draft.workDate()) || supervisor.getSite() == null
+                        || !Objects.equals(supervisor.getSite().getId(), schedule.getSite().getId())
+                        || !hasActiveContract(supervisor, draft.workDate(), tenantContracts)) {
+                    throw importDivergence(schedule, jobId,
+                            "Plan Core assigned an ineligible production supervisor.");
+                }
+                toImport.add(ScheduleAssignment.builder().tenant(tenant).schedule(schedule).employee(supervisor)
+                        .shiftTemplate(draft.shift()).workDate(draft.workDate()).startAt(draft.start())
+                        .endAt(draft.end()).sourceJobId(jobId).sourceTaskId(draft.taskId()).locked(false).build());
+            }
+        }
+        if (rollingWindow != null && productionModel != null) {
+            importedRuns = mergeRollingRuns(schedule, jobId, rollingWindow, previousRuns, importedRuns);
         }
         if (productionModel != null) {
             try {
@@ -701,10 +787,17 @@ public class ScheduleService extends CodeAssignableTenantService<Long, Schedule,
         if (fixedByTask.keySet().stream().anyMatch(taskId -> !importedTaskIds.contains(taskId))) {
             throw importDivergence(schedule, jobId, "Plan Core omitted a locked or out-of-window assignment.");
         }
-        List<ScheduleAssignment> assignmentsToVerify = new ArrayList<>(fixedByTask.values());
+        List<ScheduleAssignment> assignmentsToVerify = rollingWindow == null
+                ? new ArrayList<>(fixedByTask.values()) : new ArrayList<>(previousAssignments);
         assignmentsToVerify.addAll(toImport);
+        Schedule verificationSchedule = schedule;
+        if (rollingWindow != null) {
+            verificationSchedule = new Schedule();
+            BeanUtils.copyProperties(schedule, verificationSchedule);
+            verificationSchedule.setEndDate(rollingWindow.end());
+        }
         List<ScheduleVerifier.Violation> violations = withoutBreakGaps(blockingViolations(schedule,
-                verifyAssignments(tenant, schedule, assignmentsToVerify, importedRuns)));
+                verifyAssignments(tenant, verificationSchedule, assignmentsToVerify, importedRuns)));
         if (!violations.isEmpty()) {
             log.error("Independent Workforce verification rejected schedule {} and job {} with violations {}",
                     schedule.getId(), jobId, violations.stream().map(ScheduleVerifier.Violation::code).distinct().toList());
@@ -712,7 +805,9 @@ public class ScheduleService extends CodeAssignableTenantService<Long, Schedule,
                     "Independent Workforce verification rejected the Plan Core result: "
                             + violations.get(0).code() + ".");
         }
-        deleteReplaceableAssignments(tenant, schedule);
+        replaceEmployeeReplacementFindings(tenant, schedule, previousByTask, toImport,
+                eventsForSchedule(tenant, schedule));
+        deleteReplaceableAssignments(tenant, schedule, rollingWindow);
         if (lineRuns != null && (Boolean.TRUE.equals(schedule.getIncludeProduction()) || !importedRuns.isEmpty())) {
             lineRuns.deleteByTenantIgnoreCaseAndScheduleId(tenant, schedule.getId());
             lineRuns.flush();
@@ -741,11 +836,72 @@ public class ScheduleService extends CodeAssignableTenantService<Long, Schedule,
         }
         assignments.saveAll(toImport);
         schedule.getImportedJobIds().add(jobId);
+        if (rollingWindow != null && rollingWindow.number() == rollingWindow.total()
+                && schedule.getScenarioJobIds() != null) {
+            schedule.getScenarioJobIds().add(jobId);
+        }
         clearReoptimizationWindow(schedule);
         schedule.setStatus(ScheduleStatus.GENERATED);
         schedule.setPlanJobStatus(status.status().name());
         schedules.save(schedule);
         return toDto(schedule, tenant);
+    }
+
+    private void replaceEmployeeReplacementFindings(String tenant, Schedule schedule,
+                                                     Map<String, ScheduleAssignment> previousByTask,
+                                                     List<ScheduleAssignment> imported,
+                                                     List<ProductionEvent> events) {
+        List<ScheduleFinding> previousFindings = findings.findByTenantIgnoreCaseAndScheduleId(tenant, schedule.getId())
+                .stream().filter(value -> "EMPLOYEE_REPLACED".equals(value.getCode())).toList();
+        if (!previousFindings.isEmpty()) {
+            findings.deleteAll(previousFindings);
+            findings.flush();
+        }
+        ZoneId zone = ZoneId.of(schedule.getSite().getTimezone());
+        List<ScheduleFinding> replacements = new ArrayList<>();
+        for (ScheduleAssignment assignment : imported) {
+            ScheduleAssignment previous = previousByTask.get(assignment.getSourceTaskId());
+            if (previous == null || previous.getEmployee() == null || assignment.getEmployee() == null
+                    || Objects.equals(previous.getEmployee().getId(), assignment.getEmployee().getId())
+                    || previous.getStartAt() == null || previous.getEndAt() == null) {
+                continue;
+            }
+            boolean absent = events.stream()
+                    .filter(event -> event.getStatus() == ProductionEventStatus.APPLIED
+                            && event.getType() == ProductionEventType.EMPLOYEE_ABSENCE
+                            && Objects.equals(event.getEmployeeId(), previous.getEmployee().getId())
+                            && event.getStartsAt() != null && event.getEndsAt() != null)
+                    .anyMatch(event -> event.getStartsAt().isBefore(
+                                    LocalDateTime.ofInstant(previous.getEndAt(), zone))
+                            && event.getEndsAt().isAfter(LocalDateTime.ofInstant(previous.getStartAt(), zone)));
+            if (!absent) {
+                continue;
+            }
+            String absentEmployee = employeeLabel(previous.getEmployee());
+            String replacement = employeeLabel(assignment.getEmployee());
+            String shift = assignment.getShiftTemplate() == null
+                    ? "" : " (" + assignment.getShiftTemplate().getName() + ")";
+            replacements.add(ScheduleFinding.builder()
+                    .tenant(tenant)
+                    .schedule(schedule)
+                    .code("EMPLOYEE_REPLACED")
+                    .severity(ScheduleFindingSeverity.INFO)
+                    .message("Employee " + replacement + " replaced absent employee " + absentEmployee
+                            + " on " + assignment.getWorkDate() + shift + ".")
+                    .objectType("Employee")
+                    .objectId(assignment.getEmployee().getId() + ":" + assignment.getWorkDate() + ":"
+                            + Objects.toString(assignment.getSourceTaskId(), ""))
+                    .build());
+        }
+        if (!replacements.isEmpty()) {
+            findings.saveAll(replacements);
+        }
+    }
+
+    private String employeeLabel(Employee employee) {
+        String name = ((employee.getFirstName() == null ? "" : employee.getFirstName()) + " "
+                + (employee.getLastName() == null ? "" : employee.getLastName())).trim();
+        return name.isBlank() ? Objects.toString(employee.getCode(), String.valueOf(employee.getId())) : name;
     }
 
     /**
@@ -754,7 +910,20 @@ public class ScheduleService extends CodeAssignableTenantService<Long, Schedule,
      * this a new row for the same task and employee would collide with the unique key of the row being replaced.
      */
     void deleteReplaceableAssignments(String tenant, Schedule schedule) {
-        if (schedule.getReoptimizationStartDate() == null) {
+        deleteReplaceableAssignments(tenant, schedule, null);
+    }
+
+    private void deleteReplaceableAssignments(String tenant, Schedule schedule,
+                                               RollingPlanningWindow rollingWindow) {
+        if (rollingWindow != null) {
+            List<ScheduleAssignment> replaceable = assignments.findByTenantIgnoreCaseAndScheduleId(
+                    tenant, schedule.getId()).stream()
+                    .filter(value -> !Boolean.TRUE.equals(value.getLocked()))
+                    .filter(value -> value.getWorkDate() != null
+                            && !value.getWorkDate().isBefore(rollingWindow.newWorkStart()))
+                    .toList();
+            assignments.deleteAll(replaceable);
+        } else if (schedule.getReoptimizationStartDate() == null) {
             assignments.deleteByTenantIgnoreCaseAndScheduleIdAndLockedFalse(tenant, schedule.getId());
         } else {
             List<ScheduleAssignment> replaceable = assignments.findByTenantIgnoreCaseAndScheduleId(
@@ -782,6 +951,9 @@ public class ScheduleService extends CodeAssignableTenantService<Long, Schedule,
         } else {
             violations = verifyAssignments(tenant, schedule, currentAssignments);
         }
+        List<ScheduleFinding> replacementFindings = findings.findByTenantIgnoreCaseAndScheduleId(
+                        tenant, schedule.getId()).stream()
+                .filter(value -> "EMPLOYEE_REPLACED".equals(value.getCode())).toList();
         findings.deleteByTenantIgnoreCaseAndScheduleId(tenant, schedule.getId());
         List<ScheduleFinding> validationFindings = new ArrayList<>(violations.stream()
                 .map(violation -> finding(tenant, schedule, violation.code(),
@@ -796,6 +968,7 @@ public class ScheduleService extends CodeAssignableTenantService<Long, Schedule,
                             value.objectType(), value.objectId()))
                     .toList());
         }
+        validationFindings.addAll(replacementFindings);
         List<ScheduleFinding> saved = findings.saveAll(validationFindings);
         schedule.setStatus(saved.stream().noneMatch(value -> value.getSeverity() == ScheduleFindingSeverity.BLOCKING)
                 ? ScheduleStatus.VALIDATED : ScheduleStatus.GENERATED);
@@ -2305,24 +2478,297 @@ public class ScheduleService extends CodeAssignableTenantService<Long, Schedule,
     }
 
     private PlanningRequestBuilder.BuildResult buildRequest(String tenant, Schedule schedule) {
-        List<Employee> tenantEmployees = employees.findByTenantIgnoreCase(tenant);
-        List<CoverageRequirement> requirements = coverageRequirements.findByTenantIgnoreCase(tenant);
         eu.isygoit.remote.aps.ApsProductionModel productionModel = null;
         if (Boolean.TRUE.equals(schedule.getIncludeProduction())) {
             productionModel = requireProductionSnapshot(schedule);
-            schedule.setProductionMachineIds(new LinkedHashSet<>(
-                    ProductionRequestBuilder.chainMachineIds(productionModel, schedule.getSite().getId())));
             schedule.setProductionDataVersion(productionModel.getDataVersion());
             schedule.setProductionGeneratedAt(java.time.Instant.now());
+        }
+        return buildRequest(tenant, schedule,
+                assignments.findByTenantIgnoreCaseAndScheduleId(tenant, schedule.getId()), productionModel,
+                eventsForSchedule(tenant, schedule), materialReservationsForSchedule(tenant, schedule));
+    }
+
+    private PlanningRequestBuilder.BuildResult buildRequest(String tenant, Schedule schedule,
+                                                              List<ScheduleAssignment> initialAssignments,
+                                                              ApsProductionModel productionModel,
+                                                              List<ProductionEvent> events,
+                                                              List<ScheduleMaterialReservation> reservations) {
+        List<Employee> tenantEmployees = employees.findByTenantIgnoreCase(tenant);
+        List<CoverageRequirement> requirements = coverageRequirements.findByTenantIgnoreCase(tenant);
+        if (productionModel != null) {
+            schedule.setProductionMachineIds(new LinkedHashSet<>(
+                    ProductionRequestBuilder.chainMachineIds(productionModel, schedule.getSite().getId())));
         }
         return requestBuilder.build(schedule, tenantEmployees, requirements,
                 machineShiftRequirements.findByTenantIgnoreCase(tenant), teams.findByTenantIgnoreCase(tenant),
                 availabilities.findByTenantIgnoreCase(tenant), availabilityBlocks.findByTenantIgnoreCase(tenant),
                 leaveRequests.findByTenantIgnoreCase(tenant), contracts.findByTenantIgnoreCase(tenant),
                 calendarEntries.findByTenantIgnoreCase(tenant), preferences.findByTenantIgnoreCase(tenant),
-                assignments.findByTenantIgnoreCaseAndScheduleId(tenant, schedule.getId()), productionModel,
-                eventsForSchedule(tenant, schedule), materialReservationsForSchedule(tenant, schedule),
+                initialAssignments, productionModel, events, reservations,
                 machineUnavailabilitiesForSchedule(tenant, schedule));
+    }
+
+    private ScheduleDto submitRollingWindow(String tenant, Schedule schedule, RollingPlanningWindow window) {
+        var response = withFreshReference(schedule,
+                () -> planJobs.submit(buildRollingRequest(tenant, schedule, window).request()));
+        if (response == null || response.getBody() == null || response.getBody().getId() == null) {
+            throw new IllegalStateException("Plan Core accepted no job identifier.");
+        }
+        schedule.setPlanJobId(response.getBody().getId());
+        schedule.setRollingWindowIndex(window.number());
+        schedule.setRollingWindowCount(window.total());
+        schedule.setPlanJobStatus(response.getBody().getStatus() == null
+                ? "CREATED" : response.getBody().getStatus().name());
+        schedule.setStatus(ScheduleStatus.GENERATING);
+        return toDto(schedules.save(schedule), tenant);
+    }
+
+    private PlanningRequestBuilder.BuildResult buildRollingRequest(String tenant, Schedule schedule,
+                                                                     RollingPlanningWindow window) {
+        Schedule windowSchedule = new Schedule();
+        BeanUtils.copyProperties(schedule, windowSchedule);
+        windowSchedule.setStartDate(window.start());
+        windowSchedule.setEndDate(window.end());
+
+        List<ScheduleAssignment> windowAssignments = assignments
+                .findByTenantIgnoreCaseAndScheduleId(tenant, schedule.getId()).stream()
+                .filter(value -> value.getWorkDate() != null && !value.getWorkDate().isBefore(window.start())
+                        && !value.getWorkDate().isAfter(window.end()))
+                .map(value -> {
+                    ScheduleAssignment copy = new ScheduleAssignment();
+                    BeanUtils.copyProperties(value, copy);
+                    if (isRollingOverlapAssignment(window, value)) {
+                        copy.setLocked(true);
+                    }
+                    return copy;
+                }).toList();
+        ApsProductionModel productionModel = null;
+        if (Boolean.TRUE.equals(schedule.getIncludeProduction())) {
+            ApsProductionModel snapshot = requireProductionSnapshot(schedule);
+            if (schedule.getProductionDataVersion() != null
+                    && !Objects.equals(schedule.getProductionDataVersion(), snapshot.getDataVersion())) {
+                throw new BadRequestException("APS production data changed while rolling windows were being planned.");
+            }
+            schedule.setProductionDataVersion(snapshot.getDataVersion());
+            schedule.setProductionGeneratedAt(Instant.now());
+            productionModel = rollingProductionSnapshot(tenant, schedule, window, snapshot);
+        }
+        List<ScheduleMaterialReservation> reservations = materialReservationsForSchedule(tenant, windowSchedule)
+                .stream().filter(value -> value.getReservationDate() == null
+                        || !value.getReservationDate().isBefore(window.start())).toList();
+        return buildRequest(tenant, windowSchedule, windowAssignments, productionModel,
+                eventsForSchedule(tenant, windowSchedule), reservations);
+    }
+
+    private ApsProductionModel rollingProductionSnapshot(String tenant, Schedule schedule,
+                                                          RollingPlanningWindow window,
+                                                          ApsProductionModel snapshot) {
+        ApsProductionModel rolling = new ApsProductionModel();
+        BeanUtils.copyProperties(snapshot, rolling);
+        rolling.setMaterials(snapshot.getMaterials() == null ? new ArrayList<>()
+                : snapshot.getMaterials().stream().map(material -> {
+                    eu.isygoit.remote.aps.ApsMaterial copy = new eu.isygoit.remote.aps.ApsMaterial();
+                    BeanUtils.copyProperties(material, copy);
+                    return copy;
+                }).collect(Collectors.toCollection(ArrayList::new)));
+        List<MachineShiftRequirement> shiftRequirements = machineShiftRequirements.findByTenantIgnoreCase(tenant);
+        Map<Long, ShiftTemplate> shiftsById = shiftRequirements.stream()
+                .filter(value -> value.getShiftTemplate() != null && value.getShiftTemplate().getId() != null)
+                .collect(Collectors.toMap(value -> value.getShiftTemplate().getId(),
+                        MachineShiftRequirement::getShiftTemplate, (left, right) -> left));
+        ZoneId zone = schedule.getSite().getTimezone() == null ? ZoneId.of("UTC")
+                : ZoneId.of(schedule.getSite().getTimezone());
+        Map<Long, eu.isygoit.remote.aps.ApsMaterial> materialsById = rolling.getMaterials().stream()
+                .filter(Objects::nonNull).filter(value -> value.getId() != null)
+                .collect(Collectors.toMap(eu.isygoit.remote.aps.ApsMaterial::getId, value -> value,
+                        (left, right) -> left));
+        Map<Long, eu.isygoit.remote.aps.ApsProductionLine> linesById = rolling.getLines() == null ? Map.of()
+                : rolling.getLines().stream().filter(Objects::nonNull).filter(value -> value.getId() != null)
+                .collect(Collectors.toMap(eu.isygoit.remote.aps.ApsProductionLine::getId, value -> value,
+                        (left, right) -> left));
+        Map<Long, Long> openingStockUnits = new HashMap<>();
+        for (eu.isygoit.remote.aps.ApsMaterial material : rolling.getMaterials()) {
+            long opening = ProductionRequestBuilder.stockUnits(material.getInitialStock() == null
+                    ? BigDecimal.ZERO : material.getInitialStock());
+            for (var delivery : snapshot.getDeliveries() == null ? List.<eu.isygoit.remote.aps.ApsMaterialDelivery>of()
+                    : snapshot.getDeliveries()) {
+                if (delivery == null || !Objects.equals(delivery.getMaterialId(), material.getId())
+                        || delivery.getDeliveryDate() == null || delivery.getQuantity() == null
+                        || delivery.getStatus() == null) {
+                    continue;
+                }
+                Instant at = delivery.getDeliveryDate().atTime(
+                                shiftsById.get(delivery.getShiftTemplateId()) == null
+                                        ? java.time.LocalTime.MIDNIGHT
+                                        : shiftsById.get(delivery.getShiftTemplateId()).getStartTime())
+                        .atZone(zone).toInstant();
+                if (delivery.getStatus() == eu.isygoit.remote.aps.ApsMaterialDeliveryStatus.DELAYED) {
+                    at = at.plusSeconds(Math.max(0, delivery.getDelayHours() == null
+                            ? 0 : delivery.getDelayHours()) * 3600L);
+                }
+                if (delivery.getStatus() == eu.isygoit.remote.aps.ApsMaterialDeliveryStatus.RECEIVED
+                        && at.isBefore(window.start().atStartOfDay(zone).toInstant())) {
+                    opening = Math.addExact(opening, ProductionRequestBuilder.stockUnits(delivery.getQuantity()));
+                }
+            }
+            openingStockUnits.put(material.getId(), opening);
+        }
+        List<ScheduleLineRun> priorRuns = lineRuns == null ? List.of()
+                : lineRuns.findByTenantIgnoreCaseAndScheduleId(tenant, schedule.getId()).stream()
+                .filter(run -> run.getWorkDate() != null && run.getWorkDate().isBefore(window.start())).toList();
+        for (ScheduleLineRun run : priorRuns) {
+            eu.isygoit.remote.aps.ApsProductionLine line = linesById.get(run.getLineId());
+            if (line == null) {
+                continue;
+            }
+            for (var flow : line.getMaterialFlows() == null
+                    ? List.<eu.isygoit.remote.aps.ApsLineMaterialFlow>of() : line.getMaterialFlows()) {
+                if (flow == null || flow.getMaterialId() == null || flow.getQuantityPerRun() == null
+                        || flow.getDirection() == null) {
+                    continue;
+                }
+                eu.isygoit.remote.aps.ApsMaterial material = materialsById.get(flow.getMaterialId());
+                long quantity = flow.getDirection() == eu.isygoit.remote.aps.ApsLineMaterialDirection.INPUT
+                        ? ProductionRequestBuilder.stockUnits(flow.getQuantityPerRun())
+                        : ProductionRequestBuilder.netOutputUnits(flow.getQuantityPerRun(), line, material);
+                if (quantity <= 0) {
+                    continue;
+                }
+                openingStockUnits.merge(flow.getMaterialId(),
+                        flow.getDirection() == eu.isygoit.remote.aps.ApsLineMaterialDirection.INPUT
+                                ? -quantity : quantity, Math::addExact);
+            }
+        }
+        rolling.getMaterials().forEach(material -> material.setInitialStock(
+                BigDecimal.valueOf(openingStockUnits.getOrDefault(material.getId(), 0L), 4)));
+        rolling.setDeliveries(snapshot.getDeliveries() == null ? new ArrayList<>()
+                : snapshot.getDeliveries().stream().filter(Objects::nonNull)
+                .filter(delivery -> delivery.getDeliveryDate() != null)
+                .filter(delivery -> {
+                    Instant at = delivery.getDeliveryDate().atTime(
+                                    shiftsById.get(delivery.getShiftTemplateId()) == null
+                                            ? java.time.LocalTime.MIDNIGHT
+                                            : shiftsById.get(delivery.getShiftTemplateId()).getStartTime())
+                            .atZone(zone).toInstant();
+                    if (delivery.getStatus() == eu.isygoit.remote.aps.ApsMaterialDeliveryStatus.DELAYED) {
+                        at = at.plusSeconds(Math.max(0, delivery.getDelayHours() == null
+                                ? 0 : delivery.getDelayHours()) * 3600L);
+                    }
+                    return !at.isBefore(window.start().atStartOfDay(zone).toInstant());
+                }).collect(Collectors.toCollection(ArrayList::new)));
+        rolling.setActuals(snapshot.getActuals() == null ? new ArrayList<>()
+                : snapshot.getActuals().stream().filter(Objects::nonNull)
+                .filter(actual -> actual.getWorkDate() != null && !actual.getWorkDate().isAfter(window.end()))
+                .collect(Collectors.toCollection(ArrayList::new)));
+        long syntheticId = Long.MIN_VALUE;
+        for (ScheduleLineRun run : priorRuns) {
+            rolling.getActuals().add(new eu.isygoit.remote.aps.ApsProductionActual(syntheticId++,
+                    run.getLineId(), run.getWorkDate(), run.getShiftTemplate() == null
+                    ? null : run.getShiftTemplate().getId(), run.getShiftTemplate() == null
+                    ? null : run.getShiftTemplate().getName(), run.getPlannedQuantity(), 0L));
+        }
+        return rolling;
+    }
+
+    private List<RollingPlanningWindow> rollingWindows(Schedule schedule) {
+        return RollingPlanningWindow.split(schedule.getStartDate(), schedule.getEndDate());
+    }
+
+    private static boolean isRollingGeneration(Schedule schedule) {
+        return schedule.getRollingWindowCount() != null && schedule.getRollingWindowCount() > 1
+                && schedule.getImportedJobIds() != null
+                && schedule.getImportedJobIds().size() < schedule.getRollingWindowCount();
+    }
+
+    private RollingPlanningWindow currentRollingImportWindow(Schedule schedule) {
+        if (!isRollingGeneration(schedule)) {
+            return null;
+        }
+        List<RollingPlanningWindow> windows = rollingWindows(schedule);
+        Integer index = schedule.getRollingWindowIndex();
+        int expectedIndex = schedule.getImportedJobIds().size() + 1;
+        if (index == null || index != expectedIndex || index < 1 || index > windows.size()) {
+            throw new IllegalStateException("Rolling-window progress does not match the imported results.");
+        }
+        return windows.get(index - 1);
+    }
+
+    private static boolean isRollingOverlapAssignment(RollingPlanningWindow window,
+                                                       ScheduleAssignment assignment) {
+        return window != null && window.number() > 1 && assignment.getWorkDate() != null
+                && !assignment.getWorkDate().isBefore(window.start())
+                && !assignment.getWorkDate().isAfter(window.overlapEnd());
+    }
+
+    private record LineRunKey(Long lineId, LocalDate workDate, Long shiftTemplateId) {
+        private static LineRunKey of(ScheduleLineRun run) {
+            return new LineRunKey(run.getLineId(), run.getWorkDate(),
+                    run.getShiftTemplate() == null ? null : run.getShiftTemplate().getId());
+        }
+    }
+
+    private List<ScheduleLineRun> mergeRollingRuns(Schedule schedule, Long jobId,
+                                                    RollingPlanningWindow window,
+                                                    List<ScheduleLineRun> previousRuns,
+                                                    List<ScheduleLineRun> windowRuns) {
+        Map<LineRunKey, ScheduleLineRun> previousByKey = previousRuns.stream()
+                .collect(Collectors.toMap(LineRunKey::of, value -> value, (first, ignored) -> first));
+        Map<LineRunKey, ScheduleLineRun> currentByKey = windowRuns.stream()
+                .collect(Collectors.toMap(LineRunKey::of, value -> value, (first, ignored) -> first));
+        for (ScheduleLineRun previous : previousRuns) {
+            if (previous.getWorkDate() != null && !previous.getWorkDate().isBefore(window.start())
+                    && !previous.getWorkDate().isAfter(window.overlapEnd())) {
+                ScheduleLineRun current = currentByKey.get(LineRunKey.of(previous));
+                if (current == null || !Objects.equals(previous.getPlannedQuantity(), current.getPlannedQuantity())
+                        || !Objects.equals(previous.getGuaranteedQuantity(), current.getGuaranteedQuantity())) {
+                    throw importDivergence(schedule, jobId,
+                            "Plan Core changed or omitted a production run in the rolling-window overlap.");
+                }
+            }
+        }
+        List<ScheduleLineRun> merged = new ArrayList<>(previousRuns);
+        for (ScheduleLineRun current : windowRuns) {
+            ScheduleLineRun previous = previousByKey.get(LineRunKey.of(current));
+            if (previous == null) {
+                merged.add(current);
+            } else if (!Objects.equals(previous.getPlannedQuantity(), current.getPlannedQuantity())
+                    || !Objects.equals(previous.getGuaranteedQuantity(), current.getGuaranteedQuantity())) {
+                throw importDivergence(schedule, jobId,
+                        "Plan Core changed a production run that was already imported.");
+            }
+        }
+        return merged;
+    }
+
+    private void clearPartialRollingResults(String tenant, Schedule schedule) {
+        assignments.deleteByTenantIgnoreCaseAndScheduleId(tenant, schedule.getId());
+        if (lineRuns != null) {
+            lineRuns.deleteByTenantIgnoreCaseAndScheduleId(tenant, schedule.getId());
+        }
+        if (orderAllocations != null) {
+            orderAllocations.deleteByTenantIgnoreCaseAndScheduleId(tenant, schedule.getId());
+        }
+        if (scheduleProductionLineSnapshotRepository != null) {
+            scheduleProductionLineSnapshotRepository.deleteByTenantIgnoreCaseAndScheduleId(tenant, schedule.getId());
+        }
+        if (scheduleProductionActualSnapshotRepository != null) {
+            scheduleProductionActualSnapshotRepository.deleteByTenantIgnoreCaseAndScheduleId(tenant, schedule.getId());
+        }
+        schedule.setProductionDataVersion(null);
+        schedule.setProductionGeneratedAt(null);
+        findings.deleteByTenantIgnoreCaseAndScheduleId(tenant, schedule.getId());
+        if (schedule.getImportedJobIds() != null) {
+            schedule.getImportedJobIds().clear();
+        }
+        if (schedule.getScenarioJobIds() != null) {
+            schedule.getScenarioJobIds().clear();
+        }
+    }
+
+    private static void clearRollingProgress(Schedule schedule) {
+        schedule.setRollingWindowIndex(null);
+        schedule.setRollingWindowCount(null);
     }
 
     private List<MachineUnavailability> machineUnavailabilitiesForSchedule(String tenant, Schedule schedule) {
@@ -2568,7 +3014,18 @@ public class ScheduleService extends CodeAssignableTenantService<Long, Schedule,
                 Boolean.TRUE.equals(schedule.getIncludeProduction()), productionRunDtos,
                 productionOrderAllocationDtos, productionActualDtos,
                 schedule.getOptimizationProfile() == null ? null : schedule.getOptimizationProfile().getId(),
-                schedule.getOptimizationProfile() == null ? null : schedule.getOptimizationProfile().getName());
+                schedule.getOptimizationProfile() == null ? null : schedule.getOptimizationProfile().getName(),
+                rollingWindowsEnabled(schedule), schedule.getRollingWindowIndex(), schedule.getRollingWindowCount());
+    }
+
+    private static boolean rollingWindowsEnabled(Schedule schedule) {
+        return Boolean.TRUE.equals(schedule.getRollingWindowsEnabled())
+                || scheduleDays(schedule.getStartDate(), schedule.getEndDate()) > 28;
+    }
+
+    private static long scheduleDays(LocalDate start, LocalDate end) {
+        return start == null || end == null || end.isBefore(start) ? 0
+                : ChronoUnit.DAYS.between(start, end) + 1;
     }
 
     private List<ScheduleProductionLineSnapshot> snapshotProductionLines(
@@ -2774,12 +3231,6 @@ public class ScheduleService extends CodeAssignableTenantService<Long, Schedule,
                 productionLineNames, productionOrderNames);
     }
 
-    private String employeeLabel(Employee employee) {
-        String name = (Objects.toString(employee.getFirstName(), "") + " "
-                + Objects.toString(employee.getLastName(), "")).trim();
-        return employee.getCode() == null || employee.getCode().isBlank() ? name
-                : (name.isEmpty() ? employee.getCode() : name + " (" + employee.getCode() + ")");
-    }
 
     private String joinLabel(String... parts) {
         return Arrays.stream(parts).filter(value -> value != null && !value.isBlank())

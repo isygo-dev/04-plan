@@ -89,6 +89,24 @@ public class ProductionLineService extends CodeAssignableTenantService<Long, Pro
         return saved;
     }
 
+    @Override
+    public void updateConditionalDependency(String tenant, Long downstreamLineId, Long upstreamLineId,
+                                            boolean satisfied) {
+        ProductionLine downstream = repository().findByTenantIgnoreCaseAndId(tenant, downstreamLineId)
+                .orElseThrow(() -> new ObjectNotFoundException(
+                        "Production line not found with id: " + downstreamLineId));
+        LineDependency dependency = downstream.getDependencies() == null ? null
+                : downstream.getDependencies().stream()
+                .filter(value -> Objects.equals(value.getUpstreamLineId(), upstreamLineId))
+                .filter(value -> value.getType() == LineDependencyType.CONDITIONAL)
+                .findFirst().orElse(null);
+        if (dependency == null) {
+            throw new BadRequestException("The selected conditional dependency does not exist.");
+        }
+        dependency.setConditionSatisfied(satisfied);
+        repository().save(downstream);
+    }
+
     /**
      * Validates the line, resolves its references and refreshes the captured labels.
      */
@@ -96,6 +114,7 @@ public class ProductionLineService extends CodeAssignableTenantService<Long, Pro
         if (line == null) {
             throw new BadRequestException("A production line is required.");
         }
+        line.setQualityControl(Boolean.TRUE.equals(line.getQualityControl()));
         applyProject(tenant, line);
         applyIdentity(tenant, line);
         applyTarget(line);

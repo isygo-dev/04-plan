@@ -27,6 +27,17 @@ final class ScheduleProductionEmployeeGrid extends Div {
                 .setHeader(I18n.t("schedule.analytics.lines"));
         grid.addColumn(ScheduleProductionEmployeeDto::projectName)
                 .setHeader(I18n.t("schedule.analytics.project"));
+        grid.addComponentColumn(value -> {
+            if (!value.transferred()) {
+                return new Span();
+            }
+            Span badge = new Span(I18n.t("schedule.analytics.employee.transferred"));
+            badge.addClassName("schedule-production-employees__transferred");
+            badge.getElement().setAttribute("title", I18n.t("schedule.analytics.employee.transferred.tooltip") + ": "
+                    + Objects.toString(value.transferFromProject(), "—") + " → "
+                    + Objects.toString(value.transferToProject(), "—"));
+            return badge;
+        }).setHeader(I18n.t("schedule.analytics.employee.transferred"));
         grid.addColumn(ScheduleProductionEmployeeDto::machineName)
                 .setHeader(I18n.t("schedule.analytics.machine"));
         grid.addColumn(ScheduleProductionEmployeeDto::workDate)

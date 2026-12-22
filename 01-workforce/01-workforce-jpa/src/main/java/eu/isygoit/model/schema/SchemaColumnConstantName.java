@@ -829,6 +829,9 @@ public interface SchemaColumnConstantName extends ComSchemaColumnConstantName {
     String C_BREAK_MIN_PRESENT_PERCENT = "break_min_present_percent";
     String C_ALLOW_UNCOVERED_NEEDS = "allow_uncovered_needs";
     String C_INCLUDE_PRODUCTION = "include_production";
+    String C_ROLLING_WINDOWS_ENABLED = "rolling_windows_enabled";
+    String C_ROLLING_WINDOW_INDEX = "rolling_window_index";
+    String C_ROLLING_WINDOW_COUNT = "rolling_window_count";
     String C_REOPTIMIZATION_START_DATE = "reoptimization_start_date";
     String C_REOPTIMIZATION_END_DATE = "reoptimization_end_date";
     String C_REOPTIMIZATION_EMPLOYEE_ID = "reoptimization_employee_id";

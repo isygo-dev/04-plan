@@ -304,6 +304,7 @@ public class PlanningRequestBuilder {
         }
         List<Map<String, String>> forbiddenTeamEmployeePairs = new ArrayList<>();
         List<Map<String, String>> forbiddenMachineTaskPairs = new ArrayList<>();
+        List<Map<String, String>> forbiddenEmployeeMachinePairs = new ArrayList<>();
         List<MachineOperationWindow> operationWindows = new ArrayList<>();
         Set<String> addedTeamResourceIds = new HashSet<>();
         for (MachineShiftRequirement requirement : sortedMachineRequirements) {
@@ -457,6 +458,28 @@ public class PlanningRequestBuilder {
                     IEnumEnforcement.Types.STRICTLY_REQUIRED, ConstraintScope.all(),
                     Map.of("kind", "TASK_TASK", "relation", "TIME_OVERLAP",
                             "pairs", forbiddenMachineTaskPairs.stream().distinct().toList()),
+                    null, 0, null));
+        }
+        for (Employee employee : sortedEmployees) {
+            if (employee.getId() == null || employee.getForbiddenMachineIds() == null) {
+                continue;
+            }
+            String employeeResourceId = resourceIds.get(employee.getId());
+            if (employeeResourceId == null) {
+                continue;
+            }
+            for (Long machineId : employee.getForbiddenMachineIds()) {
+                String machineResourceId = machineResourceIds.get(machineId);
+                if (machineResourceId != null) {
+                    forbiddenEmployeeMachinePairs.add(Map.of("a", employeeResourceId, "b", machineResourceId));
+                }
+            }
+        }
+        if (!forbiddenEmployeeMachinePairs.isEmpty()) {
+            constraints.add(new Constraint("workforce-forbidden-employee-machine", "forbidden_pair",
+                    IEnumEnforcement.Types.STRICTLY_REQUIRED, ConstraintScope.all(),
+                    Map.of("kind", "RESOURCE_RESOURCE", "relation", "OVERLAPPING_TASKS",
+                            "pairs", forbiddenEmployeeMachinePairs.stream().distinct().toList()),
                     null, 0, null));
         }
         addContractHourLimits(constraints, sortedEmployees, contracts, resourceIds, schedule, warnings);

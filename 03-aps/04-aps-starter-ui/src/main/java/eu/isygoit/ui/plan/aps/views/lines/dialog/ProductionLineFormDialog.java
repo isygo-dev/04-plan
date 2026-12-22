@@ -63,6 +63,7 @@ public final class ProductionLineFormDialog extends AbstractEditionDialog {
     private final IntegerField target = new IntegerField();
     private final ComboBox<TargetPeriod> targetPeriod = new ComboBox<>();
     private final IntegerField yieldPercent = new IntegerField();
+    private final Checkbox qualityControl = new Checkbox();
     private final Checkbox active = new Checkbox();
     private final LineNeedsEditor needs = new LineNeedsEditor();
     private final LineDependenciesEditor dependencies = new LineDependenciesEditor();
@@ -140,6 +141,7 @@ public final class ProductionLineFormDialog extends AbstractEditionDialog {
         yieldPercent.setMin(1);
         yieldPercent.setMax(100);
         yieldPercent.setStepButtonsVisible(true);
+        qualityControl.setLabel(I18n.t("aps.line.field.qualityControl"));
         active.setLabel(I18n.t("aps.line.field.active"));
         shifts.setLabel(I18n.t("aps.line.field.shifts"));
         shifts.setItemLabelGenerator(value -> value.getName());
@@ -161,7 +163,7 @@ public final class ProductionLineFormDialog extends AbstractEditionDialog {
                 ApsFieldHelp.of(rate, I18n.t("aps.line.help.rate")),
                 ApsFieldHelp.of(target, I18n.t("aps.line.help.target")),
                 targetPeriod,
-                ApsFieldHelp.of(yieldPercent, I18n.t("aps.line.help.yield")), active);
+                ApsFieldHelp.of(yieldPercent, I18n.t("aps.line.help.yield")), qualityControl, active);
         return form;
     }
 
@@ -236,6 +238,7 @@ public final class ProductionLineFormDialog extends AbstractEditionDialog {
         if (original == null) {
             active.setValue(true);
             yieldPercent.setValue(100);
+            qualityControl.setValue(false);
             return;
         }
         if (referencesLoaded && original.getProject() != null) {
@@ -251,6 +254,7 @@ public final class ProductionLineFormDialog extends AbstractEditionDialog {
         target.setValue(original.getTargetQuantity() == null ? null : original.getTargetQuantity().intValue());
         targetPeriod.setValue(original.getTargetPeriod());
         yieldPercent.setValue(original.getYieldPercent() == null ? 100 : original.getYieldPercent());
+        qualityControl.setValue(Boolean.TRUE.equals(original.getQualityControl()));
         active.setValue(Boolean.TRUE.equals(original.getActive()));
         needs.setValue(original.getMachineNeeds(), original.getNeedMachines());
         dependencies.setValue(original.getDependencies());
@@ -284,6 +288,7 @@ public final class ProductionLineFormDialog extends AbstractEditionDialog {
         dto.setTargetQuantity(target.getValue() == null ? null : target.getValue().longValue());
         dto.setTargetPeriod(targetPeriod.getValue());
         dto.setYieldPercent(yieldPercent.getValue() == null ? 100 : yieldPercent.getValue());
+        dto.setQualityControl(qualityControl.getValue());
         dto.setSetupClass(blankToNull(setupClass.getValue()));
         SkillDto skill = supervisorSkill.getValue();
         dto.setSupervisorSkillId(skill == null ? null : skill.getId());

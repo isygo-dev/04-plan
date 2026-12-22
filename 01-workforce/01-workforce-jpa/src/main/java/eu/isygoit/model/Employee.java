@@ -125,6 +125,14 @@ public class Employee extends AuditableEntity<Long>
 
     @lombok.Builder.Default
     @ElementCollection
+    @CollectionTable(name = SchemaTableConstantName.T_EMPLOYEE_FORBIDDEN_MACHINE,
+            joinColumns = @JoinColumn(name = SchemaColumnConstantName.C_EMPLOYEE_ID,
+                    foreignKey = @ForeignKey(name = SchemaFkConstantName.FK_EMPLOYEE_FORBIDDEN_MACHINE_REF_EMPLOYEE)))
+    @Column(name = SchemaColumnConstantName.C_MACHINE_ID, nullable = false)
+    private List<Long> forbiddenMachineIds = new ArrayList<>();
+
+    @lombok.Builder.Default
+    @ElementCollection
     @CollectionTable(name = SchemaTableConstantName.T_EMPLOYEE_PROFILE_HISTORY,
             joinColumns = @JoinColumn(name = SchemaColumnConstantName.C_EMPLOYEE_ID,
                     foreignKey = @ForeignKey(name = SchemaFkConstantName.FK_EMPLOYEE_HISTORY_REF_EMPLOYEE)))
@@ -195,4 +203,3 @@ public class Employee extends AuditableEntity<Long>
                 && (exitDate == null || !planningDate.isAfter(exitDate));
     }
 }
-

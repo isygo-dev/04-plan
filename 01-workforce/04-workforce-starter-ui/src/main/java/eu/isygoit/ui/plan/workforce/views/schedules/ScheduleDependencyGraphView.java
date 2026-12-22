@@ -1,6 +1,7 @@
 package eu.isygoit.ui.plan.workforce.views.schedules;
 
 import com.vaadin.flow.component.button.Button;
+import com.vaadin.flow.component.confirmdialog.ConfirmDialog;
 import com.vaadin.flow.component.dialog.Dialog;
 import com.vaadin.flow.component.html.Div;
 import com.vaadin.flow.component.html.H3;
@@ -15,6 +16,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.function.BiConsumer;
 import java.util.function.Consumer;
 import java.util.stream.Collectors;
 
@@ -22,13 +24,16 @@ final class ScheduleDependencyGraphView extends Div {
 
     private final ScheduleDependencyGraphDto graph;
     private final Consumer<Long> onSelectLine;
+    private final BiConsumer<ScheduleDependencyGraphDto.Edge, Boolean> onSetCondition;
     private ScheduleProductionFilterState.Filters filters =
             new ScheduleProductionFilterState.Filters(null, null, null, null, null);
 
     ScheduleDependencyGraphView(ScheduleDependencyGraphDto graph, ScheduleProductionFilterState filterState,
-                                Consumer<Long> onSelectLine) {
+                                Consumer<Long> onSelectLine,
+                                BiConsumer<ScheduleDependencyGraphDto.Edge, Boolean> onSetCondition) {
         this.graph = graph;
         this.onSelectLine = onSelectLine;
+        this.onSetCondition = onSetCondition;
         addClassName("schedule-dependency-graph");
         filters = filterState.get();
         filterState.addListener(value -> {
@@ -127,10 +132,30 @@ final class ScheduleDependencyGraphView extends Div {
         Span details = new Span(Objects.toString(edge.label(), edge.type())
                 + (edge.violated() ? " · " + I18n.t("schedule.analytics.dependencies.violated") : ""));
         row.add(relationship, details);
+        if (edge.conditional()) {
+            Button toggle = new Button(I18n.t(edge.conditionSatisfied()
+                    ? "schedule.analytics.dependencies.condition.reopen"
+                    : "schedule.analytics.dependencies.condition.satisfy"),
+                    event -> confirmConditionChange(edge));
+            row.add(toggle);
+        }
         if (edge.violated()) {
             row.addClassName("schedule-dependency-graph__edge--violated");
         }
         return row;
+    }
+
+    private void confirmConditionChange(ScheduleDependencyGraphDto.Edge edge) {
+        boolean satisfied = !edge.conditionSatisfied();
+        ConfirmDialog dialog = new ConfirmDialog();
+        dialog.setHeader(I18n.t("schedule.analytics.dependencies.condition.title"));
+        dialog.setText(I18n.t(satisfied
+                ? "schedule.analytics.dependencies.condition.confirmSatisfy"
+                : "schedule.analytics.dependencies.condition.confirmReopen"));
+        dialog.setCancelable(true);
+        dialog.setConfirmText(I18n.t("schedule.analytics.dependencies.condition.confirm"));
+        dialog.addConfirmListener(event -> onSetCondition.accept(edge, satisfied));
+        dialog.open();
     }
 
     private static String nodeLabel(ScheduleDependencyGraphDto.Node node) {

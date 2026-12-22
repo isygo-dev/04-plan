@@ -21,14 +21,14 @@ import java.util.stream.Collectors;
 /**
  * Adds the production lines of the APS service to a Plan Core request (production plan, lot L3). For every production
  * line and every shift of the schedule where the line can run, it creates an optional <b>run</b> task that holds the
- * machines of the line and optional <b>operator</b> tasks that hold the employees and their team; the generic
- * {@code same_presence} constraint selects a run only together with all its operators. Dependencies between lines
- * become precedences between runs, production targets and customer orders become relaxable {@code cumulative_target}
- * constraints, and the solver is asked to maximise the value of the selected runs.
+ * machines of the line and optional <b>operator</b> tasks that hold the employees and their team, plus an optional
+ * required supervisor task; the generic {@code same_presence} constraint selects a run only together with all its
+ * staff. Dependencies between lines become precedences between runs, production targets and customer orders become
+ * relaxable {@code cumulative_target} constraints, and the solver is asked to maximise the value of the selected runs.
  * <p>
- * The employee, team and shift eligibility rules are those of the classic machine needs: this class calls the helpers
- * of {@link PlanningRequestBuilder}. Everything that cannot be planned is reported as a warning code
- * ({@code LINE_SHIFT_NOT_OPERABLE}, {@code LINE_NO_QUALIFIED_OPERATOR}, ...) that the preflight turns into a finding.
+ * Line operators use the classic machine-need eligibility rules. Supervisors must also have an active contract, the
+ * required skill level for the full shift and mandatory availability. Everything that cannot be planned is reported
+ * as a warning code that the preflight turns into a finding.
  * Not thread-safe: one instance builds one request.
  */
 final class ProductionRequestBuilder {
@@ -58,8 +58,101 @@ final class ProductionRequestBuilder {
                             List<String> employeeIds, List<Team> validTeams) {
     }
 
-    private record Plan(ApsProductionLine line, Slot slot, List<NeedPlan> needs, long quantity,
-                        int durationTicks) {
+    private Plan plan(Input in, ApsProductionLine line, Slot slot, long quantity) {
+        if (lineUnavailable(in, line.getId(), slot)) {
+            once(in, "LINE_EVENT_UNAVAILABLE:" + line.getId() + ":" + slot.day());
+            return null;
+        }
+        List<NeedPlan> needPlans = new ArrayList<>();
+        int index = 0;
+        for (ApsLineMachineNeed need : line.getMachineNeeds()) {
+            index++;
+            List<Long> candidateIds = new ArrayList<>();
+            Map<Long, Machine> machines = new HashMap<>();
+            MachineShiftRequirement profile = null;
+            for (ApsLineNeedMachine row : line.getNeedMachines() == null ? List.<ApsLineNeedMachine>of()
+                    : line.getNeedMachines()) {
+                if (row.getNeedLabel() == null || !row.getNeedLabel().equalsIgnoreCase(need.getLabel())
+                        || candidateIds.contains(row.getMachineId())) {
+                    continue;
+                }
+                MachineShiftRequirement requirement = requirementFor(in, row.getMachineId(), slot);
+                if (requirement == null || machineUnavailable(in, row.getMachineId(), slot)) {
+                    continue;
+                }
+                if (profile != null && !sameProfile(profile, requirement)) {
+                    once(in, "ALTERNATIVE_MACHINES_PROFILE_MISMATCH:" + line.getId() + ":" + need.getLabel());
+                    return null;
+                }
+                profile = profile == null ? requirement : profile;
+                candidateIds.add(row.getMachineId());
+                machines.put(row.getMachineId(), requirement.getMachine());
+            }
+            if (profile == null || need.getMachineCount() == null || candidateIds.size() < need.getMachineCount()) {
+                once(in, "LINE_SHIFT_NOT_OPERABLE:" + line.getId() + ":" + slot.day() + ":" + slot.shift().getId());
+                return null;
+            }
+            int operators = profile.getOperatorCount() * need.getMachineCount();
+            MachineShiftRequirement operatorProfile = profile;
+            List<Team> validTeams = in.teams().stream()
+                    .filter(team -> helpers.teamHasEligibleMember(team, in.employees(), slot.day(), slot.lastDate(),
+                            in.contracts(), operatorProfile, slot.start(), slot.end(), in.zone(),
+                            in.availabilities(), in.blocks()))
+                    .toList();
+            List<String> eligible = in.employees().stream()
+                    .filter(employee -> helpers.eligibleForShift(employee, slot.day(), slot.lastDate(),
+                            in.contracts()))
+                    .filter(employee -> helpers.qualifies(employee, operatorProfile, slot.start(), slot.end(),
+                            in.zone()))
+                    .filter(employee -> EmployeeAvailabilityPolicy.mandatoryAvailabilityCovers(employee, slot.start(),
+                            slot.end(), in.availabilities(), in.blocks(), in.zone()))
+                    .filter(employee -> validTeams.stream().anyMatch(team -> helpers.isTeamMemberForShift(team,
+                            employee, slot.day(), slot.lastDate())))
+                    .map(employee -> in.employeeResourceIds().get(employee.getId()))
+                    .filter(Objects::nonNull).toList();
+            if (validTeams.isEmpty() || eligible.size() < operators) {
+                once(in, "LINE_NO_QUALIFIED_OPERATOR:" + line.getId());
+                return null;
+            }
+            needPlans.add(new NeedPlan(index, need, List.copyOf(candidateIds), machines, profile, operators,
+                    eligible, validTeams));
+        }
+        List<String> supervisorEmployeeIds = List.of();
+        if (line.getSupervisorSkillId() != null) {
+            Integer minimumLevel = line.getSupervisorMinLevel();
+            if (minimumLevel == null || minimumLevel < 1 || minimumLevel > 5) {
+                once(in, "LINE_NO_QUALIFIED_SUPERVISOR:" + line.getId());
+                return null;
+            }
+            supervisorEmployeeIds = in.employees().stream()
+                    .filter(employee -> helpers.eligibleForShift(employee, slot.day(), slot.lastDate(),
+                            in.contracts()))
+                    .filter(employee -> helpers.hasSkill(employee, line.getSupervisorSkillId(), minimumLevel,
+                            slot.day(), slot.lastDate()))
+                    .filter(employee -> EmployeeAvailabilityPolicy.mandatoryAvailabilityCovers(employee, slot.start(),
+                            slot.end(), in.availabilities(), in.blocks(), in.zone()))
+                    .map(employee -> in.employeeResourceIds().get(employee.getId()))
+                    .filter(Objects::nonNull).distinct().sorted().toList();
+            if (supervisorEmployeeIds.isEmpty()) {
+                once(in, "LINE_NO_QUALIFIED_SUPERVISOR:" + line.getId());
+                return null;
+            }
+        }
+        int setupTicks = maximumIncomingSetupTicks(in, line.getSetupClass());
+        int durationTicks = slot.ticks() - setupTicks;
+        if (durationTicks <= 0) {
+            once(in, "SETUP_EXCEEDS_SHIFT:" + line.getId() + ":" + slot.day() + ":" + slot.shift().getId());
+            return null;
+        }
+        long adjustedQuantity = java.math.BigDecimal.valueOf(quantity)
+                .multiply(java.math.BigDecimal.valueOf(durationTicks))
+                .divide(java.math.BigDecimal.valueOf(slot.ticks()), 0, java.math.RoundingMode.DOWN)
+                .longValueExact();
+        if (adjustedQuantity <= 0) {
+            once(in, "SETUP_LEAVES_NO_OUTPUT:" + line.getId() + ":" + slot.day() + ":" + slot.shift().getId());
+            return null;
+        }
+        return new Plan(line, slot, needPlans, supervisorEmployeeIds, adjustedQuantity, durationTicks);
     }
 
     private final PlanningRequestBuilder helpers;
@@ -191,80 +284,121 @@ final class ProductionRequestBuilder {
         return (long) Math.floor(line.getRatePerShift() * (slowest / 100.0) * (yield / 100.0));
     }
 
-    private Plan plan(Input in, ApsProductionLine line, Slot slot, long quantity) {
-        if (lineUnavailable(in, line.getId(), slot)) {
-            once(in, "LINE_EVENT_UNAVAILABLE:" + line.getId() + ":" + slot.day());
-            return null;
+    private void emitRun(Input in, Plan plan, Map<Long, TreeMap<Integer, Plan>> plans, List<Slot> slots,
+                         int operatorsAtSlot) {
+        Schedule schedule = in.schedule();
+        ApsProductionLine line = plan.line();
+        Slot slot = plan.slot();
+        Long shiftId = slot.shift().getId();
+        String runId = ProductionTaskIds.runId(line.getId(), slot.day(), shiftId);
+        if (!in.taskIds().add(runId)) {
+            throw new IllegalStateException("Duplicate deterministic production task id.");
         }
-        List<NeedPlan> needPlans = new ArrayList<>();
-        int index = 0;
-        for (ApsLineMachineNeed need : line.getMachineNeeds()) {
-            index++;
-            List<Long> candidateIds = new ArrayList<>();
-            Map<Long, Machine> machines = new HashMap<>();
-            MachineShiftRequirement profile = null;
-            for (ApsLineNeedMachine row : line.getNeedMachines() == null ? List.<ApsLineNeedMachine>of()
-                    : line.getNeedMachines()) {
-                if (row.getNeedLabel() == null || !row.getNeedLabel().equalsIgnoreCase(need.getLabel())
-                        || candidateIds.contains(row.getMachineId())) {
+        List<ResourceRequirement> runRequirements = new ArrayList<>();
+        for (NeedPlan need : plan.needs()) {
+            List<String> machineResources = new ArrayList<>();
+            for (Long machineId : need.machineIds()) {
+                machineResources.add(ensureMachineResource(in, machineId, need.machines().get(machineId)));
+            }
+            runRequirements.add(new ResourceRequirement(ProductionTaskIds.machineRole(need.index()),
+                    new ResourceSelector(machineResources, null, null, null, null, null),
+                    need.need().getMachineCount(), 1));
+        }
+        List<PrecedenceRef> predecessors = new ArrayList<>();
+        if (line.getDependencies() != null) {
+            for (ApsLineDependency dependency : line.getDependencies()) {
+                int offset = switch (dependency.getType()) {
+                    case SIMULTANEOUS -> 0;
+                    case TEMPORAL -> dependency.getShiftOffset() == null ? 1 : dependency.getShiftOffset();
+                    default -> -1;
+                };
+                if (offset < 0) {
                     continue;
                 }
-                MachineShiftRequirement requirement = requirementFor(in, row.getMachineId(), slot);
-                if (requirement == null || machineUnavailable(in, row.getMachineId(), slot)) {
+                Plan upstream = plans.getOrDefault(dependency.getUpstreamLineId(), new TreeMap<>())
+                        .get(slot.index() - offset);
+                if (upstream == null) {
                     continue;
                 }
-                if (profile != null && !sameProfile(profile, requirement)) {
-                    once(in, "ALTERNATIVE_MACHINES_PROFILE_MISMATCH:" + line.getId() + ":" + need.getLabel());
-                    return null;
+                long lag = ChronoUnit.SECONDS.between(upstream.slot().start(), slot.start()) / 60;
+                predecessors.add(new PrecedenceRef(ProductionTaskIds.runId(upstream.line().getId(),
+                        upstream.slot().day(), upstream.slot().shift().getId()),
+                        PrecedenceRef.Type.START_START, (int) lag, null, PrecedenceRef.Presence.IMPLIES));
+            }
+        }
+        Set<String> runTags = new TreeSet<>(Set.of(ProductionTaskIds.lineTag(line.getId()), runId));
+        if (line.getProject() != null && line.getProject().getId() != null) {
+            runTags.add(ProductionTaskIds.projectTag(line.getProject().getId()));
+        }
+        Map<String, Object> attributes = new LinkedHashMap<>();
+        attributes.put("kind", "RUN");
+        attributes.put("lineId", line.getId());
+        attributes.put("lineCode", line.getCode() == null ? "" : line.getCode());
+        attributes.put("lineName", line.getName() == null ? "" : line.getName());
+        attributes.put("projectId", line.getProject() == null ? 0L : line.getProject().getId());
+        attributes.put("workDate", slot.day().toString());
+        attributes.put("shiftTemplateId", shiftId);
+        attributes.put("guaranteedQuantity", plan.quantity());
+        attributes.put("operatorsPerRun", plan.needs().stream().mapToInt(NeedPlan::operators).sum()
+                + (line.getSupervisorSkillId() == null ? 0 : 1));
+        long prize = plan.quantity() * prizeWeight(priorityOf(line));
+        in.tasks().add(new Task(runId, "line-run", line.getName(), plan.durationTicks(), null, 1,
+                prizeWeight(priorityOf(line)), false, prize, runRequirements, slot.start(), slot.end(),
+                productionDueDate(in, line), null,
+                null, predecessors, PlanningRequestBuilder.normalizeSetupClass(line.getSetupClass()), runTags,
+                preferredMachinePreferences(in, plan), attributes, List.of()));
+
+        List<TaskBreak> breaks = PlanningRequestBuilder.taskBreaks(schedule, slot.shift());
+        if (line.getSupervisorSkillId() != null) {
+            String supervisorId = ProductionTaskIds.supervisorId(line.getId(), slot.day(), shiftId);
+            if (!in.taskIds().add(supervisorId)) {
+                throw new IllegalStateException("Duplicate deterministic production task id.");
+            }
+            Map<String, Object> supervisorAttributes = new LinkedHashMap<>();
+            supervisorAttributes.put("kind", "SUPERVISOR");
+            supervisorAttributes.put("runId", runId);
+            supervisorAttributes.put("lineId", line.getId());
+            supervisorAttributes.put("skillId", line.getSupervisorSkillId());
+            supervisorAttributes.put("minimumLevel", line.getSupervisorMinLevel());
+            supervisorAttributes.put("workDate", slot.day().toString());
+            supervisorAttributes.put("shiftTemplateId", shiftId);
+            in.tasks().add(new Task(supervisorId, "line-supervisor", null, slot.ticks(), null, 1, 0,
+                    false, 0L,
+                    List.of(new ResourceRequirement("employee",
+                            new ResourceSelector(plan.supervisorEmployeeIds(), null, null, null, null, null), 1, 1)),
+                    slot.start(), slot.end(), null, null, null, null, null, Set.of(runId),
+                    preferences(in, plan.supervisorEmployeeIds(), slot), supervisorAttributes, breaks));
+        }
+        for (NeedPlan need : plan.needs()) {
+            List<String> teamIds = new ArrayList<>();
+            for (Team team : need.validTeams()) {
+                teamIds.add(ensureTeamResource(in, team, slot, operatorsAtSlot));
+            }
+            for (int ordinal = 0; ordinal < need.operators(); ordinal++) {
+                String operatorId = ProductionTaskIds.operatorId(line.getId(), need.index(), slot.day(), shiftId,
+                        ordinal);
+                if (!in.taskIds().add(operatorId)) {
+                    throw new IllegalStateException("Duplicate deterministic production task id.");
                 }
-                profile = profile == null ? requirement : profile;
-                candidateIds.add(row.getMachineId());
-                machines.put(row.getMachineId(), requirement.getMachine());
+                List<Preference> preferences = preferences(in, need.employeeIds(), slot);
+                Map<String, Object> operatorAttributes = new LinkedHashMap<>();
+                operatorAttributes.put("kind", "OPERATOR");
+                operatorAttributes.put("runId", runId);
+                operatorAttributes.put("lineId", line.getId());
+                operatorAttributes.put("needIndex", need.index());
+                operatorAttributes.put("operatorsPerMachine", need.profile().getOperatorCount());
+                operatorAttributes.put("workDate", slot.day().toString());
+                operatorAttributes.put("shiftTemplateId", shiftId);
+                operatorAttributes.put("ordinal", ordinal);
+                in.tasks().add(new Task(operatorId, "line-operator", null, slot.ticks(), null, 1, 0, false, 0L,
+                        List.of(new ResourceRequirement("employee",
+                                        new ResourceSelector(need.employeeIds(), null, null, null, null, null), 1, 1),
+                                new ResourceRequirement("team",
+                                        new ResourceSelector(teamIds, null, null, null, null, null), 1, 1)),
+                        slot.start(), slot.end(), null, null, null, null, null, Set.of(runId), preferences,
+                        operatorAttributes, breaks));
             }
-            if (profile == null || need.getMachineCount() == null || candidateIds.size() < need.getMachineCount()) {
-                once(in, "LINE_SHIFT_NOT_OPERABLE:" + line.getId() + ":" + slot.day() + ":" + slot.shift().getId());
-                return null;
-            }
-            int operators = profile.getOperatorCount() * need.getMachineCount();
-            MachineShiftRequirement operatorProfile = profile;
-            List<Team> validTeams = in.teams().stream()
-                    .filter(team -> helpers.teamHasEligibleMember(team, in.employees(), slot.day(), slot.lastDate(),
-                            in.contracts(), operatorProfile, slot.start(), slot.end(), in.zone(),
-                            in.availabilities(), in.blocks()))
-                    .toList();
-            List<String> eligible = in.employees().stream()
-                    .filter(employee -> helpers.eligibleForShift(employee, slot.day(), slot.lastDate(),
-                            in.contracts()))
-                    .filter(employee -> helpers.qualifies(employee, operatorProfile, slot.start(), slot.end(),
-                            in.zone()))
-                    .filter(employee -> EmployeeAvailabilityPolicy.mandatoryAvailabilityCovers(employee, slot.start(),
-                            slot.end(), in.availabilities(), in.blocks(), in.zone()))
-                    .filter(employee -> validTeams.stream().anyMatch(team -> helpers.isTeamMemberForShift(team,
-                            employee, slot.day(), slot.lastDate())))
-                    .map(employee -> in.employeeResourceIds().get(employee.getId()))
-                    .filter(Objects::nonNull).toList();
-            if (validTeams.isEmpty() || eligible.size() < operators) {
-                once(in, "LINE_NO_QUALIFIED_OPERATOR:" + line.getId());
-                return null;
-            }
-            needPlans.add(new NeedPlan(index, need, List.copyOf(candidateIds), machines, profile, operators,
-                    eligible, validTeams));
         }
-        int setupTicks = maximumIncomingSetupTicks(in, line.getSetupClass());
-        int durationTicks = slot.ticks() - setupTicks;
-        if (durationTicks <= 0) {
-            once(in, "SETUP_EXCEEDS_SHIFT:" + line.getId() + ":" + slot.day() + ":" + slot.shift().getId());
-            return null;
-        }
-        long adjustedQuantity = java.math.BigDecimal.valueOf(quantity)
-                .multiply(java.math.BigDecimal.valueOf(durationTicks))
-                .divide(java.math.BigDecimal.valueOf(slot.ticks()), 0, java.math.RoundingMode.DOWN)
-                .longValueExact();
-        if (adjustedQuantity <= 0) {
-            once(in, "SETUP_LEAVES_NO_OUTPUT:" + line.getId() + ":" + slot.day() + ":" + slot.shift().getId());
-            return null;
-        }
-        return new Plan(line, slot, needPlans, adjustedQuantity, durationTicks);
     }
 
     private static int maximumIncomingSetupTicks(Input in, String setupClass) {
@@ -646,111 +780,19 @@ final class ProductionRequestBuilder {
         return materials.stream().filter(value -> Objects.equals(value.getId(), materialId)).findFirst().orElse(null);
     }
 
-    private static long stockUnits(BigDecimal quantity) {
+    static long stockUnits(BigDecimal quantity) {
         return quantity.movePointRight(4).setScale(0, RoundingMode.UNNECESSARY).longValueExact();
     }
 
-    private static long netOutputUnits(BigDecimal quantity, ApsProductionLine line, ApsMaterial material) {
+    static long netOutputUnits(BigDecimal quantity, ApsProductionLine line, ApsMaterial material) {
         int yield = line.getYieldPercent() == null ? 100 : line.getYieldPercent();
         int loss = material == null || material.getLossPercent() == null ? 0 : material.getLossPercent();
         return quantity.multiply(BigDecimal.valueOf((long) yield * (100 - loss)))
                 .setScale(0, RoundingMode.DOWN).longValueExact();
     }
 
-    private void emitRun(Input in, Plan plan, Map<Long, TreeMap<Integer, Plan>> plans, List<Slot> slots,
-                         int operatorsAtSlot) {
-        Schedule schedule = in.schedule();
-        ApsProductionLine line = plan.line();
-        Slot slot = plan.slot();
-        Long shiftId = slot.shift().getId();
-        String runId = ProductionTaskIds.runId(line.getId(), slot.day(), shiftId);
-        if (!in.taskIds().add(runId)) {
-            throw new IllegalStateException("Duplicate deterministic production task id.");
-        }
-        List<ResourceRequirement> runRequirements = new ArrayList<>();
-        for (NeedPlan need : plan.needs()) {
-            List<String> machineResources = new ArrayList<>();
-            for (Long machineId : need.machineIds()) {
-                machineResources.add(ensureMachineResource(in, machineId, need.machines().get(machineId)));
-            }
-            runRequirements.add(new ResourceRequirement(ProductionTaskIds.machineRole(need.index()),
-                    new ResourceSelector(machineResources, null, null, null, null, null),
-                    need.need().getMachineCount(), 1));
-        }
-        List<PrecedenceRef> predecessors = new ArrayList<>();
-        if (line.getDependencies() != null) {
-            for (ApsLineDependency dependency : line.getDependencies()) {
-                int offset = switch (dependency.getType()) {
-                    case SIMULTANEOUS -> 0;
-                    case TEMPORAL -> dependency.getShiftOffset() == null ? 1 : dependency.getShiftOffset();
-                    default -> -1;
-                };
-                if (offset < 0) {
-                    continue;
-                }
-                Plan upstream = plans.getOrDefault(dependency.getUpstreamLineId(), new TreeMap<>())
-                        .get(slot.index() - offset);
-                if (upstream == null) {
-                    continue;
-                }
-                long lag = ChronoUnit.SECONDS.between(upstream.slot().start(), slot.start()) / 60;
-                predecessors.add(new PrecedenceRef(ProductionTaskIds.runId(upstream.line().getId(),
-                        upstream.slot().day(), upstream.slot().shift().getId()),
-                        PrecedenceRef.Type.START_START, (int) lag, null, PrecedenceRef.Presence.IMPLIES));
-            }
-        }
-        Set<String> runTags = new TreeSet<>(Set.of(ProductionTaskIds.lineTag(line.getId()), runId));
-        if (line.getProject() != null && line.getProject().getId() != null) {
-            runTags.add(ProductionTaskIds.projectTag(line.getProject().getId()));
-        }
-        Map<String, Object> attributes = new LinkedHashMap<>();
-        attributes.put("kind", "RUN");
-        attributes.put("lineId", line.getId());
-        attributes.put("lineCode", line.getCode() == null ? "" : line.getCode());
-        attributes.put("lineName", line.getName() == null ? "" : line.getName());
-        attributes.put("projectId", line.getProject() == null ? 0L : line.getProject().getId());
-        attributes.put("workDate", slot.day().toString());
-        attributes.put("shiftTemplateId", shiftId);
-        attributes.put("guaranteedQuantity", plan.quantity());
-        attributes.put("operatorsPerRun", plan.needs().stream().mapToInt(NeedPlan::operators).sum());
-        long prize = plan.quantity() * prizeWeight(priorityOf(line));
-        in.tasks().add(new Task(runId, "line-run", line.getName(), plan.durationTicks(), null, 1,
-                prizeWeight(priorityOf(line)), false, prize, runRequirements, slot.start(), slot.end(),
-                productionDueDate(in, line), null,
-                null, predecessors, PlanningRequestBuilder.normalizeSetupClass(line.getSetupClass()), runTags,
-                preferredMachinePreferences(in, plan), attributes, List.of()));
-
-        List<TaskBreak> breaks = PlanningRequestBuilder.taskBreaks(schedule, slot.shift());
-        for (NeedPlan need : plan.needs()) {
-            List<String> teamIds = new ArrayList<>();
-            for (Team team : need.validTeams()) {
-                teamIds.add(ensureTeamResource(in, team, slot, operatorsAtSlot));
-            }
-            for (int ordinal = 0; ordinal < need.operators(); ordinal++) {
-                String operatorId = ProductionTaskIds.operatorId(line.getId(), need.index(), slot.day(), shiftId,
-                        ordinal);
-                if (!in.taskIds().add(operatorId)) {
-                    throw new IllegalStateException("Duplicate deterministic production task id.");
-                }
-                List<Preference> preferences = preferences(in, need.employeeIds(), slot);
-                Map<String, Object> operatorAttributes = new LinkedHashMap<>();
-                operatorAttributes.put("kind", "OPERATOR");
-                operatorAttributes.put("runId", runId);
-                operatorAttributes.put("lineId", line.getId());
-                operatorAttributes.put("needIndex", need.index());
-                operatorAttributes.put("operatorsPerMachine", need.profile().getOperatorCount());
-                operatorAttributes.put("workDate", slot.day().toString());
-                operatorAttributes.put("shiftTemplateId", shiftId);
-                operatorAttributes.put("ordinal", ordinal);
-                in.tasks().add(new Task(operatorId, "line-operator", null, slot.ticks(), null, 1, 0, false, 0L,
-                        List.of(new ResourceRequirement("employee",
-                                        new ResourceSelector(need.employeeIds(), null, null, null, null, null), 1, 1),
-                                new ResourceRequirement("team",
-                                        new ResourceSelector(teamIds, null, null, null, null, null), 1, 1)),
-                        slot.start(), slot.end(), null, null, null, null, null, Set.of(runId), preferences,
-                        operatorAttributes, breaks));
-            }
-        }
+    private record Plan(ApsProductionLine line, Slot slot, List<NeedPlan> needs, List<String> supervisorEmployeeIds,
+                        long quantity, int durationTicks) {
     }
 
     private List<Preference> preferredMachinePreferences(Input in, Plan plan) {

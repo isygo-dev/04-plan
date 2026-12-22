@@ -5,8 +5,10 @@ import eu.isygoit.com.rest.service.tenancy.CrudTenantService;
 import eu.isygoit.exception.BadRequestException;
 import eu.isygoit.exception.ObjectNotFoundException;
 import eu.isygoit.model.LineShift;
+import eu.isygoit.model.LineDependency;
 import eu.isygoit.model.ProductionActual;
 import eu.isygoit.model.ProductionLine;
+import eu.isygoit.enums.LineDependencyType;
 import eu.isygoit.repository.ProductionActualRepository;
 import eu.isygoit.repository.ProductionLineRepository;
 import eu.isygoit.service.IProductionActualService;
@@ -34,7 +36,9 @@ public class ProductionActualService
     public ProductionActual create(String tenant, ProductionActual actual) {
         prepare(tenant, actual);
         ensureUnique(tenant, actual);
-        return super.create(tenant, actual);
+        ProductionActual saved = super.create(tenant, actual);
+        openConditionalDependencies(tenant, saved.getLine());
+        return saved;
     }
 
     @Override
@@ -84,5 +88,28 @@ public class ProductionActualService
                     throw new BadRequestException(
                             "A production actual already exists for this line, date and shift.");
                 });
+    }
+
+    private void openConditionalDependencies(String tenant, ProductionLine controlLine) {
+        if (!Boolean.TRUE.equals(controlLine.getQualityControl())) {
+            return;
+        }
+        for (ProductionLine downstream : lines.findByTenantIgnoreCaseAndSiteId(tenant, controlLine.getSiteId())) {
+            if (downstream.getDependencies() == null) {
+                continue;
+            }
+            boolean changed = false;
+            for (LineDependency dependency : downstream.getDependencies()) {
+                if (dependency.getType() == LineDependencyType.CONDITIONAL
+                        && Objects.equals(dependency.getUpstreamLineId(), controlLine.getId())
+                        && !Boolean.TRUE.equals(dependency.getConditionSatisfied())) {
+                    dependency.setConditionSatisfied(true);
+                    changed = true;
+                }
+            }
+            if (changed) {
+                lines.save(downstream);
+            }
+        }
     }
 }

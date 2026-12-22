@@ -13,6 +13,7 @@ import eu.isygoit.dto.data.EmployeeMinDto;
 import eu.isygoit.enums.IEnumEmployeeStatus;
 import eu.isygoit.i18n.I18n;
 import eu.isygoit.plan.feign.workforce.QualificationFeignService;
+import eu.isygoit.plan.feign.workforce.MachineFeignService;
 import eu.isygoit.plan.feign.workforce.SiteFeignService;
 import eu.isygoit.plan.feign.workforce.SkillFeignService;
 import eu.isygoit.plan.feign.workforce.TeamFeignService;
@@ -52,16 +53,18 @@ public class EmployeeView extends AbstractPaginatedView<EmployeeMinDto> {
     private final SkillFeignService skillService;
     private final QualificationFeignService qualificationService;
     private final TeamFeignService teamService;
+    private final MachineFeignService machineService;
 
     @Autowired
     public EmployeeView(EmployeeFacadeServiceApi service, SiteFeignService siteService,
                         SkillFeignService skillService, QualificationFeignService qualificationService,
-                        TeamFeignService teamService) {
+                        TeamFeignService teamService, MachineFeignService machineService) {
         this.service = service;
         this.siteService = siteService;
         this.skillService = skillService;
         this.qualificationService = qualificationService;
         this.teamService = teamService;
+        this.machineService = machineService;
 
         initPaginatedView();   // ← template method
     }
@@ -174,7 +177,7 @@ public class EmployeeView extends AbstractPaginatedView<EmployeeMinDto> {
     @Override
     protected void openCreateDialog() {
         new CreateEmployeeDialog(this, service, siteService, skillService, qualificationService,
-                teamService, this::refresh).open();
+                teamService, machineService, this::refresh).open();
     }
 
     // ══════════════════════════════════════════════════════════════
@@ -278,7 +281,7 @@ public class EmployeeView extends AbstractPaginatedView<EmployeeMinDto> {
 
     public void openUpdateDialog(EmployeeMinDto dto) {
         new UpdateEmployeeDialog(this, service, siteService, skillService, qualificationService,
-                teamService, fetchFull(dto), this::refresh).open();
+                teamService, machineService, fetchFull(dto), this::refresh).open();
     }
 
 

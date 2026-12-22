@@ -151,6 +151,11 @@ public class ProductionLine extends AuditableEntity<Long> implements ITenantAssi
     private Integer supervisorMinLevel;
 
     @Builder.Default
+    @ColumnDefault("false")
+    @Column(name = SchemaColumnConstantName.C_QUALITY_CONTROL, nullable = false)
+    private Boolean qualityControl = false;
+
+    @Builder.Default
     @ElementCollection
     @CollectionTable(
             name = SchemaTableConstantName.T_PRODUCTION_LINE_SHIFT,
@@ -213,4 +218,3 @@ public class ProductionLine extends AuditableEntity<Long> implements ITenantAssi
     @Column(name = SchemaColumnConstantName.C_ACTIVE, nullable = false)
     private Boolean active = true;
 }
-

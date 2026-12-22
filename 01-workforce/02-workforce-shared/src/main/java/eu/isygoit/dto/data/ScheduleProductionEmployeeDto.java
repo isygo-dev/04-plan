@@ -6,5 +6,6 @@ public record ScheduleProductionEmployeeDto(Long employeeId, String employeeCode
                                             Long lineId, String lineName, Long projectId, String projectName, Long machineId,
                                             String machineName, LocalDate workDate, Long shiftTemplateId,
                                             String shiftName, long assignmentCount, double plannedHours,
-                                            double overtimeHours, double estimatedCost) {
+                                            double overtimeHours, double estimatedCost, boolean transferred,
+                                            String transferFromProject, String transferToProject) {
 }

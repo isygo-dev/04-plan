@@ -188,6 +188,7 @@ public interface SchemaTableConstantName extends ComSchemaTableConstantName {
     String T_EMPLOYEE_LINKED_FILE = "T_EMPLOYEE_LINKED_FILE";
     String T_EMPLOYEE_SKILL = "T_EMPLOYEE_SKILL";
     String T_EMPLOYEE_QUALIFICATION = "T_EMPLOYEE_QUALIFICATION";
+    String T_EMPLOYEE_FORBIDDEN_MACHINE = "T_EMPLOYEE_FORBIDDEN_MACHINE";
     String T_EMPLOYEE_PROFILE_HISTORY = "T_EMPLOYEE_PROFILE_HISTORY";
 
     /* ================================================================

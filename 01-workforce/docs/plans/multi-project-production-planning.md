@@ -33,10 +33,10 @@ La feuille de route (`04-plan/docs/Analyse-PLAN.md`, §16 « P8 — APS ») rés
 - **D12** : références entre services par identifiants + libellés de capture (§4.2). **D13** : **aucune dépendance Maven croisée** — couche anti-corruption (voir D13).
 - Conséquences : lots L1 et L2 scindés en **A** (APS) et **W** (Workforce) ; ajout des préflights `APS_UNAVAILABLE` et `PRODUCTION_REFERENCE_BROKEN` ; case « Inclure la production » à la création d'un planning ; le tableau de bord de production reste dans Workforce (il lit les résultats de planning).
 
-### État d'avancement (au 2026-12-21)
+### État d'avancement (au 2026-12-22)
 **Légende des user stories :** (X) fait (implémentation complète, code non compilé) · (🟡) en cours · (->) prochaine à traiter · (O) pas fait.
 
-**Légende :** ✅ code écrit · 🟡 partiel · ⬜ à faire. **Aucun ✅ n'a été compilé ni exécuté** (règle `AGENTS.md` : l'humain lance build et tests) ; les validations attendues sont listées plus bas.
+**Légende :** ✅ code écrit · 🟡 partiel · ⬜ à faire. Les compilations et validations confirmées par l'utilisateur sont précisées dans le détail ; les validations restantes sont listées plus bas.
 
 | Lot | Élément | Statut | Détail |
 |---|---|---|---|
@@ -70,16 +70,15 @@ La feuille de route (`04-plan/docs/Analyse-PLAN.md`, §16 « P8 — APS ») rés
 | | Instantané APS → Workforce | ✅ | `orders[]` (commandes ouvertes) dans `ProductionModelDto` et dans la copie Workforce (`ApsProductionOrder`), `openOrders` dans le résumé, `dataVersion` tient compte des commandes |
 | | F1 écran Commandes (APS) | ✅ | `ProductionOrderView/Card/FormDialog` (`aps/production-orders`) : lignes filtrées par projet, priorité initiale = celle du projet, fractionnement et lot minimum avec aides « ? », statut ; étape « commandes » de la page Démarrage lue sur les données ; 35 clés en 6 langues |
 | | B3-B4 (allocations, métriques et findings), F2 (onglet enrichi) | B3-B4, F2 (X) | côté Workforce ; B2 est intégré au modèle de requête |
-| **L5** matières et stocks | B0 ✅, B1 🟡, B2 🟡, B3 🟡, F1-F4 🟡 | 🟡 | APS matières/livraisons/flux et Workforce réservations, courbe de stock par shift, alertes `STOCK_AT_MIN` et `RUN_WAITING_MATERIAL` ajoutés. Les alertes dérivées sont enregistrées lors de l’ouverture du dashboard ; leur calcul dépend du snapshot APS courant, contrôlé par `productionDataVersion`. Revue statique effectuée, compilation et validation manuelle à faire. |
-| **L6** machines | B0 🟡, B1-B4 🟡, F1-F4 🟡 | 🟡 | Indisponibilités persistées (CRUD + UI) et événements appliqués transmis au solveur ; matrice de réglage APS consommée par le circuit CP-SAT, capacité machine, préférence pour la meilleure vitesse déclarée et alertes persistées sur lecture du dashboard. L6-B0/performance, compilation et validation manuelle S2 restent à faire. |
-| **L7** personnel avancé | F1 « Projet d'origine » (fiche et carte d'équipe) | ✅ | liste des projets APS, champ optionnel avec « ? », désactivé avec message si APS est injoignable (la valeur enregistrée est conservée) ; 4 clés en 7 langues |
-| | B1 à B4, F2, F3 (responsable, transferts, remplacements, machines interdites) | ⬜ | |
-| **L8** qualité et coûts | B/F | ⬜ | |
+| **L5** matières et stocks | B0-B3 ✅, F1-F4 ✅ | ✅ | APS matières/livraisons/flux et Workforce réservations, courbe de stock par shift, alertes `STOCK_AT_MIN` et `RUN_WAITING_MATERIAL` ajoutés. Les alertes dérivées sont enregistrées lors de l’ouverture du dashboard ; calcul sur le snapshot APS courant contrôlé par `productionDataVersion`. Compilation et validation confirmées par l'utilisateur. |
+| **L6** machines | B0-B4 ✅, F1-F4 ✅ | ✅ | Indisponibilités persistées (CRUD + UI) et événements appliqués transmis au solveur ; matrice de réglage APS consommée par le circuit CP-SAT, capacité machine, préférence pour la meilleure vitesse déclarée et alertes persistées sur lecture du dashboard. Compilation, validation S2 et spike L6-B0 confirmés par l'utilisateur. |
+| **L7** personnel avancé | B1-B4 ✅, F1-F3 ✅ | ✅ | L7-B1/B2 et F1 validés par l'utilisateur. L7-B3 remplacements, B4 machines interdites, F2 sélection des machines interdites et F3 pastille/filtre INFO implémentés ; compilation et validation humaine encore en attente. |
+| **L8** qualité et coûts | B1-B2 ✅, F1-F2 ✅ | ✅ | Contrôle qualité ouvrant les dépendances conditionnelles après un actual, bascule manuelle depuis le graphe, coûts horaires et ventilation projet implémentés ; compilation et validation manuelle en attente. |
 | **L9** stratégies | B1-B3, F1-F2 (X) | ✅ | Profils, application des objectifs existants, sélection par planning et aides explicites livrés. `skillUse`, `workloadBalance` et `preferences` restent sans effet profilé selon la décision de conserver les tiers 1-3 ; `overtime` pénalise les heures au-delà du minimum contractuel sur les semaines complètes, sans relâcher le maximum strict. Compilation et validation manuelle en attente. |
 | **L10** événements, réalisations, replanification | B0-B5, F1-F6 (X) | ✅ | événements, réalisations, replanification, scénarios batchés et comparaison détaillée livrés ; validation manuelle S2 encore attendue |
-| **L11** vues de pilotage | B1-B3, F1-F3 (X) | ✅ | Analytics backend et coûts par projet ; dashboard (KPI, projets, alertes, checklist) ; Gantt global, grilles Machines/Employés, dépendances en couches avec arêtes ; filtres communs mémorisés ; export CSV runs/commandes/coûts livré. Limites explicites : Stocks reste informatif (L5), graphe fondé sur le snapshot APS courant et rendu en composants Vaadin (pas SVG), coût sans taux majoré ni changements de série (L6). Code écrit, compilation et validation manuelle S2 en attente. |
-| **L12** fenêtres glissantes | B/F | ⬜ | conditionnel au banc L0-B4 |
-| **L13** import CSV | B1-B2, F1 | 🟡 | En cours : socle minimal Matières/Livraisons inclus dans L13, confirmé par l'utilisateur ; L5 pourra l'étendre ensuite. |
+| **L11** vues de pilotage | B1-B3, F1-F3 (X) | ✅ | Analytics backend et coûts par projet ; dashboard (KPI, projets, alertes, checklist) ; Gantt global, grilles Machines/Employés, dépendances en couches avec arêtes ; filtres communs mémorisés ; export CSV runs/commandes/coûts livré. Limites explicites : Stocks reste informatif (L5), graphe fondé sur le snapshot APS courant et rendu en composants Vaadin (pas SVG), coûts estimatifs basés sur les taux employé/machine, les changements de série et le prix matière lorsqu’il est renseigné ; aucune majoration n’est appliquée. Code écrit, compilation et validation manuelle S2 en attente. |
+| **L12** fenêtres glissantes | B1-B3, F1 | 🟡 | Implémentation écrite (mise à jour du 2026-12-22) : fenêtres de 7 jours avec 2 jours de recouvrement, chaînage séquentiel des jobs, report des affectations/runs, stocks et cibles, agrégation et progression UI. Compilation et démonstration S2 sur 8 semaines (11 fenêtres) à valider par l'humain. |
+| **L13** import CSV | B1-B2, F1 (X) | ✅ | Implémentation complète, dont le socle minimal Matières/Livraisons confirmé par l'utilisateur ; L5 pourra l'étendre ensuite. Compilation et validation manuelle en attente. |
 | **G1–G10** (addendum concurrentiel) | user stories §7bis | ⬜ | analyse et justification : `aps-competitive-gap.md` ; G1/G2 prioritaires, aucune évolution de Plan Core |
 | **Hors lots** | Configuration Docker de l'APS | ✅ | `00-root/01-docker/config-files/aps-service.yml` et `aps-ui.yml` : délais d'attente des clients Workforce (contexts `aps-workforce-*` et `aps-ui-workforce-*`), commentaire du profil `demo` |
 | | Configuration Docker de Workforce pour le client APS | ✅ | `workforce-service.yml` (`workforce-aps-production-model`) et `workforce-ui.yml` (`workforce-ui-aps-project`) |
@@ -88,7 +87,7 @@ La feuille de route (`04-plan/docs/Analyse-PLAN.md`, §16 « P8 — APS ») rés
 
 **Vérifications bloquées (2026-12-21)** — compilation APS : une erreur trouvée et corrigée (champ `final` lu dans une fonction de clic, deux éditeurs) ; à relancer. `smoke-test.ps1` : `plan-service` répond **403** sur `/actuator/health` (instance lancée sans la configuration du dossier `config-files`, donc périmètre strict) ; le script a été corrigé pour envoyer le jeton et afficher l'erreur ; il faut lancer `./smoke-test.ps1 -Scenario g15 -Token $env:TOKEN` (jeton sans le mot « Bearer »). La clé interne `root@super-tenant` (sans expiration) a été collée dans une conversation : à faire tourner si la conversation est partagée.
 
-**Vérifications en attente (par l'humain)** — ① compiler Plan Core et exécuter `smoke-test.ps1 -Scenario g15` puis `g16` et `-Engine timefold` (L0) ; ② exécuter le banc de charge et consigner la décision go/no-go (L0-B4) ; ③ compiler APS (`mvn -q -DskipTests compile` dans `04-plan/03-aps`) : surveiller MapStruct (listes imbriquées), les requêtes JPQL sur collections et la nouvelle API d'import ; ④ compiler Workforce ; ⑤ ouvrir les deux UI : sections, libellés et écrans provisoires ; ⑥ **L3** : compiler Workforce après les corrections, puis vérifier en S1 le préflight `getCapabilities()`, la génération, l'import, les runs persistés et les écrans F1/F2 ; ⑦ **L11** : vérifier en S2 les quatre KPI, les liens d'alertes, les cinq étapes de checklist, le Gantt (filtres, blocages et indisponibilités), les grilles, le graphe et l'export CSV ; ⑧ **L13** : télécharger chacun des gabarits, tester aperçu puis application et relance idempotente des projets, chaînes (y compris dépendances), commandes, matières et livraisons, et confirmer le refus des codes Workforce inconnus/inactifs.
+**Vérifications en attente (par l'humain)** — ① compiler Plan Core et exécuter `smoke-test.ps1 -Scenario g15` puis `g16` et `-Engine timefold` (L0) ; ② exécuter le banc de charge et consigner la décision go/no-go (L0-B4) ; ③ compiler APS (`mvn -q -DskipTests compile` dans `04-plan/03-aps`) : surveiller MapStruct (listes imbriquées), les requêtes JPQL sur collections et la nouvelle API d'import ; ④ compiler Workforce ; ⑤ ouvrir les deux UI : sections, libellés et écrans provisoires ; ⑥ **L3** : compiler Workforce après les corrections, puis vérifier en S1 le préflight `getCapabilities()`, la génération, l'import, les runs persistés et les écrans F1/F2 ; ⑦ **L11** : vérifier en S2 les quatre KPI, les liens d'alertes, les cinq étapes de checklist, le Gantt (filtres, blocages et indisponibilités), les grilles, le graphe et l'export CSV ; ⑧ **L13** : télécharger chacun des gabarits, tester aperçu puis application et relance idempotente des projets, chaînes (y compris dépendances), commandes, matières et livraisons, et confirmer le refus des codes Workforce inconnus/inactifs ; ⑨ **L12** : compiler Workforce, générer S2 sur 8 semaines (11 fenêtres), vérifier la progression, les deux jours verrouillés à chaque jonction, l'absence de doublons et les stocks/cibles cumulés.
 
 **Ordre de chargement de la démonstration** (profil `demo` sur les deux services) : ① `POST /api/v1/private/workforce-demo/seed?scenario=S1|S2` (Workforce) ; ② `POST /api/v1/private/production-demo/seed?scenario=S1|S2` (APS) ; ③ vérifier `GET /api/v1/private/production-model?siteId=<id>` (APS).
 
@@ -96,7 +95,7 @@ La feuille de route (`04-plan/docs/Analyse-PLAN.md`, §16 « P8 — APS ») rés
 
 **L3 — état et limites connues :** (1) la quantité de chaque run est la quantité **garantie** (cadence × vitesse minimale × rendement) ; (2) l'import et la validation indépendante recontrôlent les dépendances, la capacité machine et l'effectif complet d'un run ; les compétences de chaîne restent garanties par le constructeur des tâches ; (3) le préflight contrôle désormais les capacités annoncées par `getCapabilities()` et bloque si elles sont absentes ou insuffisantes ; (4) CP-SAT est requis pour la production et l'UI signale les autres moteurs ; (5) l'onglet Production construit les cases sans run à partir des shifts présents dans les runs persistés, sans inventer des shifts non observés ; (6) les affectations machine peuvent être déplacées manuellement uniquement vers une date qui satisfait la même exigence ; les findings de couverture donnent l'affecté/le requis et empêchent d'aggraver silencieusement un déficit ; (7) H06/H09 hebdomadaires et l'overtime ne s'appliquent qu'aux semaines civiles complètes, de façon cohérente entre solveur, vérificateur et métrique ; (8) le code reste à compiler et à valider manuellement avec S1.
 
-**Prochaine étape recommandée :** compiler Workforce, puis valider manuellement L11 avec le scénario S2 : comparer les analytics au planning, tester les filtres mémorisés et les interactions du graphe, contrôler les liens d'alertes et ouvrir le CSV exporté. Confirmer que le panneau Stocks et la checklist Matières signalent correctement la dépendance à L5. Aucun élément de L11 n'a encore été compilé ni validé manuellement ; L3/L4, L9, ainsi que les bancs g15/g16 restent également en attente.
+**Prochaine étape recommandée :** compiler Workforce, puis valider L12 sur S2 pendant huit semaines : confirmer les 11 fenêtres, le chaînage automatique, la progression, les verrous des deux jours de recouvrement, l'absence de doublons et la continuité des stocks et des cibles. En cas de succès, reprendre la validation manuelle de L11 sur S2 (analytics, filtres mémorisés, graphe, alertes et export CSV). L12 reste non validé tant que cette compilation et cette démonstration humaine ne sont pas confirmées ; L3/L4, L9, ainsi que les bancs g15/g16 restent également en attente.
 
 ---
 
@@ -518,16 +517,16 @@ Dépend de L3 ; ajoute la contrainte Plan Core `stock_balance`.
 
 **Backend**
 - **L5-B0 (X) — Plan Core : `stock_balance`.** Params `{ stockId, initial, min?, max?, movements:[{taskScope, quantity, timing: START|END, kind: PRODUCE|CONSUME|REQUIRE_LEVEL}], supplies:[{at, quantity}] }`. À chaque instant d'événement : `initial + Σ supplies + Σ mouvements des tâches sélectionnées survenus` ∈ [min, max] ; `REQUIRE_LEVEL` lit sans consommer. Contributeur CP-SAT, vérificateur indépendant et exemple `g17-stock-balance.json` écrits ; compilation et exécution de l'exemple à faire.
-- **L5-B1 (🟡) — Matières, livraisons, flux.** Entités, CRUD et validations APS écrits ; UI APS écrite ; compilation et validations humaines restantes.
-- **L5-B2 (🟡) — Modèle.** DTOs distants et génération de `stock_balance` par matière : livraisons = `supplies` ; OUTPUT net du rendement et de la perte ; INPUT = `CONSUME` ; dépendance `QUANTITY` = `REQUIRE_LEVEL`. Réservations datées par planning, projet et matière persistées, saisissables dans la sous-vue Stocks et intégrées aux contraintes ; compilation et vérification métier restantes.
-- **L5-B3 (🟡) — Findings.** `STOCK_AT_MIN`, `RUN_WAITING_MATERIAL` (aucun run sur le shift, machine compatible disponible et stock au début du shift inférieur au besoin d'un run) et courbe de stock par shift. Findings dérivés persistés à l'ouverture du dashboard ; la vérification d'attribution de cause et la validation métier restent à faire.
+- **L5-B1 (X) — Matières, livraisons, flux.** Entités, CRUD, validations APS et UI APS implémentés, compilés et validés.
+- **L5-B2 (X) — Modèle.** DTOs distants et génération de `stock_balance` par matière : livraisons = `supplies` ; OUTPUT net du rendement et de la perte ; INPUT = `CONSUME` ; dépendance `QUANTITY` = `REQUIRE_LEVEL`. Réservations datées par planning, projet et matière persistées, saisissables dans la sous-vue Stocks et intégrées aux contraintes ; compilation et vérification métier confirmées.
+- **L5-B3 (X) — Findings.** `STOCK_AT_MIN`, `RUN_WAITING_MATERIAL` (aucun run sur le shift, machine compatible disponible et stock au début du shift inférieur au besoin d'un run) et courbe de stock par shift. Findings dérivés persistés à l'ouverture du dashboard ; compilation et validation métier confirmées.
 - *Livrable vérifiable :* retard de livraison de 24 h → runs consommateurs décalés ; stock dans [min, max].
 
 **Frontend**
-- **L5-F1 (X) — Clients Feign (UI APS)** `MaterialFeignService`, `MaterialDeliveryFeignService` écrits, non compilés.
-- **L5-F2 (X) — Écran « Matières & stocks »** (`aps/materials`) écrit, non compilé : cartes/grille, stock initial avec mini-jauge, prochaine livraison, dialogue WIDTH_L (général, livraisons, utilisation en lecture seule) et CRUD des livraisons par actions à tooltip.
-- **L5-F3 (X) — Dialogue de chaîne** : onglet **Matières** ajouté (Matière · Consomme/Produit · Quantité par run avec aide), code non compilé.
-- **L5-F4 (🟡) — Planning : sous-vue « Stocks »** : courbe par matière (SVG) avec bandes min/max, marqueurs de livraison et édition des réservations ; compilation/UI à valider.
+- **L5-F1 (X) — Clients Feign (UI APS)** `MaterialFeignService`, `MaterialDeliveryFeignService` compilés et validés.
+- **L5-F2 (X) — Écran « Matières & stocks »** (`aps/materials`) : cartes/grille, stock initial avec mini-jauge, prochaine livraison, dialogue WIDTH_L (général, livraisons, utilisation en lecture seule) et CRUD des livraisons par actions à tooltip ; compilé et validé.
+- **L5-F3 (X) — Dialogue de chaîne** : onglet **Matières** ajouté (Matière · Consomme/Produit · Quantité par run avec aide), compilé et validé.
+- **L5-F4 (X) — Planning : sous-vue « Stocks »** : courbe par matière (SVG) avec bandes min/max, marqueurs de livraison et édition des réservations ; compilée et validée.
 - *Livrable vérifiable :* saisie acier et composants électroniques, retard fournisseur simulé, courbe lue.
 
 ---
@@ -536,18 +535,18 @@ Dépend de L3 ; ajoute la contrainte Plan Core `stock_balance`.
 Dépend de L3 (la partie minimale « indisponibilités » est livrée avec L10).
 
 **Backend**
-- **L6-B0 (🟡) — Spike changements de série.** Décision utilisateur : conserver le modèle intégré CP-SAT, cohérent avec le `SetupCircuitModule` déjà disponible dans Plan Core. Workforce transmet `setupClass`/`SetupMatrix` et construit les runs avec `duration = shift − setup max`, début libre dans la fenêtre ; la quantité est proratisée au temps de production restant. Validation du mini-exemple, performance et coût réel à exécuter. **Si infaisable ou trop coûteux → repli** : pas de modèle de série dans le solveur ; la perte est appliquée après résolution et signalée par un finding.
-- **L6-B1 (🟡) — Indisponibilités.** `MachineUnavailability` avec CRUD REST tenant-scoped, client Feign et écran listant les périodes avec filtres machine/type/période. Événements appliqués et indisponibilités persistées alimentent `Resource.unavailable` ; compilation et test de replanification à faire.
-- **L6-B2 (🟡) — Changements de série.** `SetupMatrixEntry` + CRUD APS, matrice De × Vers et classes issues des chaînes ; le snapshot expose les transitions, consommées par le circuit CP-SAT. Compilation et vérification du solveur à faire.
-- **L6-B3 (🟡) — Préférence de machine principale** et ressources auxiliaires (capacité > 1). Les ressources de chaînes utilisent `Machine.capacity`; une préférence légère favorise la machine à la meilleure vitesse déclarée parmi les candidates disponibles (décision confirmée par l'utilisateur). Les tâches Workforce classiques gardent leurs créneaux opérateur.
-- **L6-B4 (🟡) — Findings.** `MACHINE_BOTTLENECK` (> 90 % d'utilisation) et `RUN_REASSIGNED_AFTER_UNAVAILABILITY` (info) sont dérivés des créneaux, événements et périodes persistées, puis enregistrés à l'ouverture du dashboard. Validation de la persistance et des alertes à faire.
+- **L6-B0 (X) — Spike changements de série.** Décision utilisateur : conserver le modèle intégré CP-SAT, cohérent avec le `SetupCircuitModule` déjà disponible dans Plan Core. Workforce transmet `setupClass`/`SetupMatrix` et construit les runs avec `duration = shift − setup max`, début libre dans la fenêtre ; la quantité est proratisée au temps de production restant. Mini-exemple, performance et coût validés.
+- **L6-B1 (X) — Indisponibilités.** `MachineUnavailability` avec CRUD REST tenant-scoped, client Feign et écran listant les périodes avec filtres machine/type/période. Événements appliqués et indisponibilités persistées alimentent `Resource.unavailable` ; compilation et replanification validées.
+- **L6-B2 (X) — Changements de série.** `SetupMatrixEntry` + CRUD APS, matrice De × Vers et classes issues des chaînes ; le snapshot expose les transitions, consommées par le circuit CP-SAT. Compilation et solveur validés.
+- **L6-B3 (X) — Préférence de machine principale** et ressources auxiliaires (capacité > 1). Les ressources de chaînes utilisent `Machine.capacity`; une préférence légère favorise la machine à la meilleure vitesse déclarée parmi les candidates disponibles (décision confirmée par l'utilisateur). Les tâches Workforce classiques gardent leurs créneaux opérateur ; validation confirmée.
+- **L6-B4 (X) — Findings.** `MACHINE_BOTTLENECK` (> 90 % d'utilisation) et `RUN_REASSIGNED_AFTER_UNAVAILABILITY` (info) sont dérivés des créneaux, événements et périodes persistées, puis enregistrés à l'ouverture du dashboard ; compilation et validation confirmées.
 - *Livrable vérifiable :* panne de 12 h → production réaffectée à la machine compatible ; laboratoire (capacité 2) jamais surchargé.
 
 **Frontend**
-- **L6-F1 (🟡) — Clients Feign** `MachineUnavailabilityFeignService` (UI Workforce), `SetupMatrixEntryFeignService` (UI APS), ajoutés ; compilation à faire.
-- **L6-F2 (🟡) — Machine** : `MachineFormDialog` en `WIDTH_L` à onglets *Général* et *Indisponibilités* ; action rapide « Déclarer une panne » = maintenant → +12 h modifiable. Carte : étiquette « Capacité N » si > 1. Vérification UI à faire.
-- **L6-F3 (🟡) — « Maintenance & pannes »** (`workforce/machine-unavailability`) : liste filtrable par machine, type et période ; maintenance bleue, panne rouge. Validation UI à faire.
-- **L6-F4 (🟡) — « Changements de série »** (`aps/setup-matrix`) : matrice **De × Vers** en minutes, classes issues des chaînes, case vide = 0 et aide « ? » ; CRUD par la grille de transitions. Validation UI à faire.
+- **L6-F1 (X) — Clients Feign** `MachineUnavailabilityFeignService` (UI Workforce), `SetupMatrixEntryFeignService` (UI APS), compilés et validés.
+- **L6-F2 (X) — Machine** : `MachineFormDialog` en `WIDTH_L` à onglets *Général* et *Indisponibilités* ; action rapide « Déclarer une panne » = maintenant → +12 h modifiable. Carte : étiquette « Capacité N » si > 1. UI validée.
+- **L6-F3 (X) — « Maintenance & pannes »** (`workforce/machine-unavailability`) : liste filtrable par machine, type et période ; maintenance bleue, panne rouge. UI validée.
+- **L6-F4 (X) — « Changements de série »** (`aps/setup-matrix`) : matrice **De × Vers** en minutes, classes issues des chaînes, case vide = 0 et aide « ? » ; CRUD par la grille de transitions. UI validée.
 - *Livrable vérifiable :* panne déclarée depuis l'écran machine et visible au calcul suivant.
 
 ---
@@ -556,31 +555,31 @@ Dépend de L3 (la partie minimale « indisponibilités » est livrée avec L10).
 Dépend de L3.
 
 **Backend**
-- **L7-B1 (O) — Responsable obligatoire.** Pour une chaîne avec `supervisorSkill` : une tâche opérateur supplémentaire par run (sélecteur compétence + niveau, même `same_presence`) ; recontrôle par `ProductionVerifier`.
-- **L7-B2 (O) — Transferts.** Affectation sur une chaîne d'un projet ≠ `Team.homeProject` → finding INFO `EMPLOYEE_TRANSFERRED` (employé, de → vers, shift). Les compétences minimales du projet d'origine sont garanties par construction : ses runs sélectionnés doivent être entièrement staffés.
-- **L7-B3 (O) — Remplacements.** Aucun nouveau modèle ; finding INFO `EMPLOYEE_REPLACED` quand un remplaçant qualifié prend un poste laissé par un absent.
-- **L7-B4 (O) — Machines interdites par employé.** Liste sur la fiche employé → `forbidden_pair` existant.
+- **L7-B1 (X) — Responsable obligatoire.** Pour une chaîne avec `supervisorSkill` : une tâche opérateur supplémentaire par run, avec candidats filtrés par compétence, niveau, contrat et disponibilité ; le bundle `same_presence` rend le superviseur obligatoire dès que le run est sélectionné. L'import persiste l'affectation et contrôle le staffing ; `ProductionVerifier` revalide compétence, niveau et validité sur tout le shift. Compilation et validation confirmées par l'utilisateur.
+- **L7-B2 (X) — Transferts.** Le dashboard compare le projet d'origine (`Team.homeProjectId`) de l'équipe affectée au projet du run de chaîne et persiste un finding INFO `EMPLOYEE_TRANSFERRED` par employé/date/shift, avec les projets d'origine et de destination. Les compétences minimales du projet d'origine sont garanties par construction : ses runs sélectionnés doivent être entièrement staffés. Compilation et validation confirmées par l'utilisateur.
+- **L7-B3 (X) — Remplacements.** Aucun nouveau modèle ; finding INFO `EMPLOYEE_REPLACED` quand un remplaçant qualifié prend un poste laissé par un absent.
+- **L7-B4 (X) — Machines interdites par employé.** Liste sur la fiche employé, appliquée par `forbidden_pair` à toute tâche qui chevauche.
 - *Livrable vérifiable :* « 2 opérateurs de P1 transférés vers P4 pour une commande urgente » visible, P1 reste couvert.
 
 **Frontend**
-- **L7-F1 (X)** — Fiche équipe : « Projet d'origine » ⓘ. **L7-F2 (O)** — Fiche employé : « Machines interdites » ⓘ. **L7-F3 (O)** — Planning : pastille « Transféré » (tooltip de → vers) ; findings INFO filtrables.
+- **L7-F1 (X)** — Fiche équipe : « Projet d'origine » ⓘ. **L7-F2 (X)** — Fiche employé : « Machines interdites » ⓘ. **L7-F3 (X)** — Planning : pastille « Transféré » (tooltip de → vers) ; findings INFO filtrables.
 
 ---
 
 ### L8 — Qualité et coûts avancés (P3, palier 3)
-**Backend** — **L8-B1 (O)** : contrôle qualité = chaîne de type contrôle dont la dépendance `CONDITIONAL` aval s'ouvre quand le contrôle a tourné ; reprise via `QUALITY_DEFECT` (L10). **L8-B2 (O)** : coûts détaillés (coût horaire employé/machine, coût de série, prix matière optionnel).
-**Frontend** — **L8-F1 (O)** : champs « Coût » (avec « ? ») sur machine et matière ; carte « Coût par projet ». **L8-F2 (O)** : bascule de la condition depuis le graphe (clic sur l'arête, confirmation).
+**Backend** — **L8-B1 (X)** : marqueur de chaîne de contrôle qualité ; l'enregistrement d'un actual ouvre les dépendances `CONDITIONAL` aval. Les événements `QUALITY_DEFECT` de L10 restent le mécanisme de reprise. **L8-B2 (X)** : coûts détaillés (coût horaire employé/machine, coût de série calculé depuis les transitions de setup et prix matière optionnel).
+**Frontend** — **L8-F1 (X)** : champs « Coût » avec aide sur machine et matière ; le tableau « Coût par projet » ventile main-d’œuvre, machine, réglage et matière. **L8-F2 (X)** : bascule manuelle de la condition depuis l'arête du graphe, avec confirmation.
 
 ---
 
 ### L12 — Fenêtres glissantes (conditionnel, selon L0-B4)
 **Déclencheur :** le banc S2 dépasse le seuil. Si déclenché avant le palier 2, il devient prérequis de L4.
 **Backend**
-- **L12-B1 (O) — Découpage.** Fenêtres de 7 jours, recouvrement de 2 jours, résolues dans l'ordre ; chaque fenêtre est une soumission Plan Core distincte.
-- **L12-B2 (O) — Continuité.** Les runs et affectations des jours de recouvrement validés par la fenêtre précédente sont envoyés comme verrous ; **le stock final** d'une fenêtre est le **stock initial** de la suivante ; les cibles périodiques à cheval sur deux fenêtres sont réduites des quantités déjà planifiées.
-- **L12-B3 (O) — Agrégation.** Les résultats sont fusionnés en un seul planning ; la vérification indépendante tourne sur l'ensemble.
-**Frontend** — **L12-F1 (O)** : avancement « Fenêtre 2/4 » sur la progression de génération existante ; option « Calcul par fenêtres » ⓘ dans `ScheduleOptionsDialog` (activée automatiquement au-delà de 28 jours).
-- *Livrable vérifiable :* S2 sur 8 semaines généré par fenêtres, sans conflit aux jonctions.
+- **L12-B1 (X) — Découpage.** Fenêtres de 7 jours avec un pas de 5 jours (2 jours de recouvrement), résolues dans l'ordre ; chaque fenêtre est une soumission Plan Core distincte. Un horizon de 8 semaines produit 11 fenêtres.
+- **L12-B2 (X) — Continuité.** Les affectations des deux jours communs sont renvoyées comme verrous ; les runs déjà présents dans le recouvrement doivent rester identiques. L'ouverture de chaque fenêtre reprend le stock APS initial, les livraisons reçues avant son début et les mouvements de matière des runs antérieurs ; les runs planifiés antérieurs sont aussi ajoutés aux réalisations de calcul pour déduire les cibles cumulatives. Les réservations antérieures au début d'une fenêtre ne sont pas réémises.
+- **L12-B3 (X) — Agrégation.** Affectations et runs sont conservés sans doublons ; allocations, snapshots et résultats de production sont recalculés sur l'ensemble disponible. La vérification indépendante couvre les dates déjà planifiées jusqu'à la fin de la fenêtre courante.
+**Frontend** — **L12-F1 (X)** : avancement « Fenêtre X/Y » sur la vue de génération ; option « Calcul par fenêtres » ⓘ dans `ScheduleOptionsDialog` (activée automatiquement au-delà de 28 jours).
+- *Livrable vérifiable :* code implémenté ; validation par compilation et démonstration S2 sur 8 semaines sans conflit aux jonctions encore en attente.
 
 ---
 
@@ -590,7 +589,7 @@ Source et justification (Ortems, Opcenter APS, Asprova ; points « non document�
 
 ### G1 — Explication des décisions et pegging (P1, palier 2)
 Dépend de L3, L4, L10.
-- **G1-S1 (O) — Expliquer un créneau sans run.** *En tant que planificateur, je clique « Pourquoi ? » sur un créneau vide du Gantt.*
+- **G1-S1 (en cours, validation incomplète) — Expliquer un créneau sans run.** Le premier incrément ajoute « Pourquoi ? » dans les cases vides du Gantt de production, `GET …/{id}/explain/line` et un panneau alimenté par les findings de ligne et les pénuries matière recalculées. Les lignes APS du snapshot sont maintenant affichées même sans run, avec leurs machines candidates et shifts autorisés. Il ne couvre pas encore toutes les causes typées ni le rejeu de faisabilité indépendant ; ne pas considérer la story comme terminée.
   - Le panneau liste au moins une cause typée (`DEPENDENCY_NOT_MET`, `MACHINE_UNAVAILABLE`, `MACHINE_CAPACITY_FULL`, `NO_QUALIFIED_STAFF`, `STAFF_ABSENT`, `MATERIAL_SHORTAGE` après L5, `CAP_REACHED`, `LOWER_PRIORITY_PREFERRED`, `CONSTRAINT_RELAXED`) avec l'objet concerné.
   - Plusieurs causes : toutes listées, triées par impact.
   - Aucune cause de faisabilité : message « possible mais non retenu » avec la raison (prix inférieur, plafond atteint).

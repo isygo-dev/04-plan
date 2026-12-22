@@ -12,6 +12,11 @@ public record ScheduleDependencyGraphDto(List<Node> nodes, List<Edge> edges) {
                        String projectColor, int depth, boolean hasRuns, boolean blocked) {
     }
 
-    public record Edge(Long upstreamLineId, Long downstreamLineId, String type, String label, boolean violated) {
+    public record Edge(Long upstreamLineId, Long downstreamLineId, String type, String label, boolean violated,
+                       boolean conditional, boolean conditionSatisfied) {
+        public Edge(Long upstreamLineId, Long downstreamLineId, String type, String label, boolean violated) {
+            this(upstreamLineId, downstreamLineId, type, label, violated,
+                    "CONDITIONAL".equals(type), false);
+        }
     }
 }

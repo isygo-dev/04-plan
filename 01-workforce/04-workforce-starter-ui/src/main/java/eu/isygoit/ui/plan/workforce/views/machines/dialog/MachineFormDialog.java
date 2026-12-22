@@ -11,6 +11,7 @@ import com.vaadin.flow.component.icon.VaadinIcon;
 import com.vaadin.flow.component.tabs.Tab;
 import com.vaadin.flow.component.tabs.Tabs;
 import com.vaadin.flow.component.textfield.IntegerField;
+import com.vaadin.flow.component.textfield.NumberField;
 import com.vaadin.flow.component.textfield.TextField;
 import eu.isygoit.dto.common.PaginatedResponseDto;
 import eu.isygoit.dto.data.MachineDto;
@@ -26,6 +27,7 @@ import eu.isygoit.ui.plan.workforce.views.common.WorkforceFieldHelp;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.ResponseEntity;
 
+import java.math.BigDecimal;
 import java.util.List;
 
 @Slf4j
@@ -38,6 +40,7 @@ public final class MachineFormDialog extends AbstractEditionDialog {
     private final TextField name = new TextField();
     private final TextField category = new TextField();
     private final IntegerField capacity = new IntegerField();
+    private final NumberField hourlyRate = new NumberField();
     private final Checkbox active = new Checkbox();
     private boolean referencesLoaded;
 
@@ -84,10 +87,14 @@ public final class MachineFormDialog extends AbstractEditionDialog {
         capacity.setMin(1);
         capacity.setStepButtonsVisible(true);
         capacity.setValue(1);
+        hourlyRate.setLabel(I18n.t("machine.field.hourlyRate"));
+        hourlyRate.setMin(0);
+        hourlyRate.setStep(0.01);
         active.setLabel(I18n.t("machine.field.active"));
         FormLayout form = WorkforceDialogLayout.responsiveForm();
         form.add(site, code, name, category,
-                WorkforceFieldHelp.of(capacity, I18n.t("machine.help.capacity")), active);
+                WorkforceFieldHelp.of(capacity, I18n.t("machine.help.capacity")),
+                WorkforceFieldHelp.of(hourlyRate, I18n.t("machine.help.hourlyRate")), active);
         return form;
     }
 
@@ -124,6 +131,7 @@ public final class MachineFormDialog extends AbstractEditionDialog {
         name.setValue(original.getName());
         category.setValue(original.getCategory() == null ? "" : original.getCategory());
         capacity.setValue(original.getCapacity() == null ? 1 : original.getCapacity());
+        hourlyRate.setValue(original.getHourlyRate() == null ? null : original.getHourlyRate().doubleValue());
         active.setValue(Boolean.TRUE.equals(original.getActive()));
     }
 
@@ -135,6 +143,7 @@ public final class MachineFormDialog extends AbstractEditionDialog {
         dto.setName(name.getValue());
         dto.setCategory(category.getValue());
         dto.setCapacity(capacity.getValue() == null ? 1 : capacity.getValue());
+        dto.setHourlyRate(hourlyRate.getValue() == null ? null : BigDecimal.valueOf(hourlyRate.getValue()));
         dto.setActive(active.getValue());
         return dto;
     }
@@ -144,6 +153,10 @@ public final class MachineFormDialog extends AbstractEditionDialog {
         if (!referencesLoaded || site.getValue() == null || name.getValue() == null || name.getValue().isBlank()
                 || capacity.getValue() == null || capacity.getValue() < 1) {
             append(I18n.t("machine.error.required"));
+            return false;
+        }
+        if (hourlyRate.getValue() != null && hourlyRate.getValue() < 0) {
+            append(I18n.t("machine.error.hourlyRate"));
             return false;
         }
         parent.showLoading(true);

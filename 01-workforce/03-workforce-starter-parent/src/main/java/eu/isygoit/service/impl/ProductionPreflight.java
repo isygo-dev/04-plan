@@ -5,11 +5,11 @@ import eu.isygoit.enums.ScheduleFindingSeverity;
 import eu.isygoit.model.*;
 import eu.isygoit.remote.aps.*;
 
+import java.time.DayOfWeek;
 import java.time.LocalDate;
 import java.time.format.DateTimeParseException;
 import java.time.temporal.ChronoUnit;
 import java.time.temporal.TemporalAdjusters;
-import java.time.DayOfWeek;
 import java.util.*;
 
 final class ProductionPreflight {
@@ -23,6 +23,7 @@ final class ProductionPreflight {
             "LINE_ZERO_OUTPUT",
             "LINE_SHIFT_NOT_OPERABLE",
             "LINE_NO_QUALIFIED_OPERATOR",
+            "LINE_NO_QUALIFIED_SUPERVISOR",
             "ALTERNATIVE_MACHINES_PROFILE_MISMATCH",
             "DEPENDENCY_ON_INACTIVE_LINE",
             "QUANTITY_DEPENDENCY_MATERIAL_MISSING",
@@ -54,7 +55,8 @@ final class ProductionPreflight {
                     "The APS snapshot site is missing, inactive or different from the schedule site.",
                     "Site", model.getSiteId());
         }
-        if (ChronoUnit.DAYS.between(schedule.getStartDate(), schedule.getEndDate()) + 1 > 28) {
+        if (ChronoUnit.DAYS.between(schedule.getStartDate(), schedule.getEndDate()) + 1 > 28
+                && !Boolean.TRUE.equals(schedule.getRollingWindowsEnabled())) {
             add(result, "HORIZON_TOO_LONG", ScheduleFindingSeverity.BLOCKING,
                     "Production planning supports a maximum horizon of 28 days without rolling windows.",
                     "Schedule", schedule.getId());
@@ -325,6 +327,8 @@ final class ProductionPreflight {
             }
             case "LINE_NO_QUALIFIED_OPERATOR" -> label + "has insufficient qualified operators"
                     + (detail == null ? "." : " for need " + detail + ".");
+            case "LINE_NO_QUALIFIED_SUPERVISOR" ->
+                    label + "has no available employee with the required supervisor skill.";
             case "ALTERNATIVE_MACHINES_PROFILE_MISMATCH" ->
                     label + "has alternative machines with mismatching operator profiles for need "
                             + Objects.toString(detail, "unknown") + ".";

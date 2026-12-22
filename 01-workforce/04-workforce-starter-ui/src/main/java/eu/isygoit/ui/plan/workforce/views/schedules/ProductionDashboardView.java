@@ -3,6 +3,7 @@ package eu.isygoit.ui.plan.workforce.views.schedules;
 import com.vaadin.flow.component.button.Button;
 import com.vaadin.flow.component.Component;
 import com.vaadin.flow.component.dialog.Dialog;
+import com.vaadin.flow.component.checkbox.Checkbox;
 import com.vaadin.flow.component.combobox.ComboBox;
 import com.vaadin.flow.component.grid.Grid;
 import com.vaadin.flow.component.html.Anchor;
@@ -170,6 +171,14 @@ public class ProductionDashboardView extends Div implements HasDynamicTitle {
                 .setHeader(I18n.t("schedule.dashboard.project.lateOrders")).setAutoWidth(true);
         grid.addColumn(value -> amount(value.estimatedCost()))
                 .setHeader(I18n.t("schedule.dashboard.kpi.estimatedCost")).setAutoWidth(true);
+        grid.addColumn(value -> amount(value.estimatedWorkCost()))
+                .setHeader(I18n.t("schedule.dashboard.project.cost.work")).setAutoWidth(true);
+        grid.addColumn(value -> amount(value.estimatedMachineCost()))
+                .setHeader(I18n.t("schedule.dashboard.project.cost.machine")).setAutoWidth(true);
+        grid.addColumn(value -> amount(value.estimatedSetupCost()))
+                .setHeader(I18n.t("schedule.dashboard.project.cost.setup")).setAutoWidth(true);
+        grid.addColumn(value -> amount(value.estimatedMaterialCost()))
+                .setHeader(I18n.t("schedule.dashboard.project.cost.material")).setAutoWidth(true);
         grid.setItems(projects);
         grid.setAllRowsVisible(projects.size() <= 10);
         section.add(grid);
@@ -182,14 +191,24 @@ public class ProductionDashboardView extends Div implements HasDynamicTitle {
                 .sorted(Comparator.comparingInt(this::severityOrder)
                         .thenComparing(ScheduleFindingDto::code, Comparator.nullsLast(String::compareTo)))
                 .toList();
-        if (alerts.isEmpty()) {
-            section.add(callout(VaadinIcon.CHECK_CIRCLE_O, "ok", I18n.t("schedule.dashboard.alerts.empty")));
-            return section;
-        }
+        Checkbox includeInfo = new Checkbox(I18n.t("schedule.dashboard.alerts.includeInfo"), true);
         Div list = new Div();
         list.addClassName("schedule-production-dashboard__alerts");
-        alerts.forEach(finding -> list.add(alert(finding, scheduleId)));
-        section.add(list);
+        Runnable refresh = () -> {
+            list.removeAll();
+            List<ScheduleFindingDto> visible = alerts.stream()
+                            .filter(finding -> includeInfo.getValue()
+                                    || finding.severity() != eu.isygoit.enums.ScheduleFindingSeverity.INFO)
+                            .toList();
+            if (visible.isEmpty()) {
+                        list.add(callout(VaadinIcon.CHECK_CIRCLE_O, "ok", I18n.t("schedule.dashboard.alerts.empty")));
+            } else {
+                        visible.forEach(finding -> list.add(alert(finding, scheduleId)));
+            }
+        };
+        includeInfo.addValueChangeListener(event -> refresh.run());
+        refresh.run();
+        section.add(includeInfo, list);
         return section;
     }
 

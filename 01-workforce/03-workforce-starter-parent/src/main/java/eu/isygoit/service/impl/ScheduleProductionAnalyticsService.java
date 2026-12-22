@@ -6,11 +6,14 @@ import eu.isygoit.dto.data.ScheduleMetricsDto;
 import eu.isygoit.dto.data.ScheduleProductionDashboardDto;
 import eu.isygoit.dto.data.ScheduleProductionEmployeeDto;
 import eu.isygoit.dto.data.ScheduleProductionGlobalDto;
+import eu.isygoit.dto.data.ScheduleProductionLineDto;
 import eu.isygoit.dto.data.ScheduleProductionLineMetricDto;
+import eu.isygoit.dto.data.ScheduleLineSlotExplanationDto;
 import eu.isygoit.dto.data.ScheduleProductionMachineSlotDto;
 import eu.isygoit.dto.data.ScheduleProductionOrderMetricDto;
 import eu.isygoit.dto.data.ScheduleProductionProjectDto;
 import eu.isygoit.dto.data.ScheduleProductionRunDto;
+import eu.isygoit.dto.data.ScheduleProductionShiftDto;
 import eu.isygoit.dto.data.ScheduleProductionStockPointDto;
 import eu.isygoit.dto.data.ScheduleProductionStockSeriesDto;
 import eu.isygoit.dto.data.ScheduleSetupChecklistDto;
@@ -83,7 +86,7 @@ import java.util.stream.Collectors;
 public class ScheduleProductionAnalyticsService {
     private static final Set<String> DERIVED_FINDING_CODES = Set.of(
             "STOCK_AT_MIN", "MACHINE_BOTTLENECK", "RUN_REASSIGNED_AFTER_UNAVAILABILITY",
-            "RUN_WAITING_MATERIAL");
+            "RUN_WAITING_MATERIAL", "EMPLOYEE_TRANSFERRED");
 
     private record Data(Schedule schedule, List<ScheduleProductionLineSnapshot> lines,
                         List<ScheduleLineRun> runs, List<ScheduleOrderAllocation> orders,
@@ -151,27 +154,184 @@ public class ScheduleProductionAnalyticsService {
 
     public ScheduleProductionGlobalDto global(String tenant, Long scheduleId) {
         Data data = load(tenant, scheduleId);
+        ApsProductionModel model = productionModels.snapshot(data.schedule().getSite().getId());
         List<ScheduleProductionMachineSlotDto> machineSlots = machineSlots(tenant, data);
-        List<ScheduleProductionProjectDto> projects = projectMetrics(tenant, data);
+        List<ScheduleProductionProjectDto> projects = projectMetrics(tenant, data, model);
         List<ScheduleProductionRunDto> runs = runDtos(data);
         long planned = projects.stream().mapToLong(ScheduleProductionProjectDto::plannedQuantity).sum();
         long target = projects.stream().mapToLong(ScheduleProductionProjectDto::targetQuantity).sum();
         long lateOrders = data.metrics().productionOrders().stream()
                 .filter(ScheduleProductionOrderMetricDto::late).count();
         long orderCount = data.metrics().productionOrders().size();
+        double nonLaborProductionCosts = projects.stream().mapToDouble(project ->
+                project.estimatedMachineCost() + project.estimatedSetupCost() + project.estimatedMaterialCost()).sum();
         return new ScheduleProductionGlobalDto(planned, target,
                 percent(planned, target), lateOrders, orderCount, machineUtilization(machineSlots),
-                data.metrics().estimatedCost(), projects, runs);
+                data.metrics().estimatedCost() + nonLaborProductionCosts, projects, runs,
+                productionLines(data, model), productionShifts(tenant, data));
+    }
+
+    private List<ScheduleProductionLineDto> productionLines(Data data, ApsProductionModel model) {
+        Map<Long, ApsProductionLine> apsLines = model.getLines() == null ? Map.of()
+                : model.getLines().stream().filter(Objects::nonNull).filter(value -> value.getId() != null)
+                .collect(Collectors.toMap(ApsProductionLine::getId, value -> value, (left, right) -> left));
+        return data.lines().stream()
+                .sorted(Comparator.comparing(ScheduleProductionLineSnapshot::getLineName,
+                        Comparator.nullsLast(String.CASE_INSENSITIVE_ORDER)))
+                .map(snapshot -> {
+                    ApsProductionLine line = apsLines.get(snapshot.getLineId());
+                    List<Long> machineIds = line == null || line.getNeedMachines() == null ? List.of()
+                            : line.getNeedMachines().stream().filter(Objects::nonNull)
+                            .map(ApsLineNeedMachine::getMachineId).filter(Objects::nonNull).distinct().sorted().toList();
+                    List<Long> allowedShifts = line == null || line.getAllowedShifts() == null ? List.of()
+                            : line.getAllowedShifts().stream().filter(Objects::nonNull)
+                            .map(value -> value.getShiftTemplateId()).filter(Objects::nonNull).distinct().sorted().toList();
+                    return new ScheduleProductionLineDto(snapshot.getLineId(), snapshot.getLineCode(),
+                            snapshot.getLineName(), snapshot.getProjectId(), snapshot.getProjectName(),
+                            machineIds, allowedShifts);
+                }).toList();
+    }
+
+    private List<ScheduleProductionShiftDto> productionShifts(String tenant, Data data) {
+        Map<Long, ScheduleProductionShiftDto> shifts = new TreeMap<>();
+        shiftTemplates.findByTenantIgnoreCase(tenant).stream()
+                .filter(value -> Boolean.TRUE.equals(value.getActive()) && value.getSite() != null
+                        && Objects.equals(value.getSite().getId(), data.schedule().getSite().getId()))
+                .forEach(value -> shifts.put(value.getId(),
+                        new ScheduleProductionShiftDto(value.getId(), value.getName())));
+        data.runs().stream().map(ScheduleLineRun::getShiftTemplate).filter(Objects::nonNull)
+                .filter(value -> value.getId() != null)
+                .forEach(value -> shifts.putIfAbsent(value.getId(),
+                        new ScheduleProductionShiftDto(value.getId(), value.getName())));
+        return List.copyOf(shifts.values());
     }
 
     public List<ScheduleProductionMachineSlotDto> machines(String tenant, Long scheduleId) {
         return machineSlots(tenant, load(tenant, scheduleId));
     }
 
+    public ScheduleLineSlotExplanationDto explainLineSlot(String tenant, Long scheduleId, Long lineId,
+                                                           LocalDate workDate, Long shiftTemplateId) {
+        Data data = load(tenant, scheduleId);
+        if (lineId == null || workDate == null || shiftTemplateId == null
+                || workDate.isBefore(data.schedule().getStartDate())
+                || workDate.isAfter(data.schedule().getEndDate())) {
+            throw new BadRequestException("A valid line, date and shift within the schedule are required.");
+        }
+        if (data.runs().stream().anyMatch(run -> Objects.equals(run.getLineId(), lineId)
+                && Objects.equals(run.getWorkDate(), workDate)
+                && run.getShiftTemplate() != null
+                && Objects.equals(run.getShiftTemplate().getId(), shiftTemplateId))) {
+            throw new BadRequestException("The selected production slot already has a planned run.");
+        }
+        if (data.lines().stream().noneMatch(line -> Objects.equals(line.getLineId(), lineId))) {
+            throw new ObjectNotFoundException("The production line is not part of this schedule.");
+        }
+
+        ApsProductionModel model = productionModels.snapshot(data.schedule().getSite().getId());
+        if (data.schedule().getProductionDataVersion() != null
+                && !Objects.equals(data.schedule().getProductionDataVersion(), model.getDataVersion())) {
+            throw new BadRequestException("APS production data changed after this schedule was generated.");
+        }
+        ApsProductionLine line = model.getLines() == null ? null : model.getLines().stream()
+                .filter(Objects::nonNull)
+                .filter(value -> Objects.equals(value.getId(), lineId))
+                .filter(value -> Objects.equals(value.getSiteId(), data.schedule().getSite().getId()))
+                .findFirst().orElse(null);
+        if (line == null) {
+            throw new ObjectNotFoundException("The production line is no longer available in the APS snapshot.");
+        }
+        ShiftTemplate shift = data.runs().stream().map(ScheduleLineRun::getShiftTemplate)
+                .filter(Objects::nonNull)
+                .filter(value -> Objects.equals(value.getId(), shiftTemplateId))
+                .findFirst().orElseGet(() -> shiftTemplates.findByTenantIgnoreCase(tenant).stream()
+                        .filter(value -> Boolean.TRUE.equals(value.getActive()))
+                        .filter(value -> value.getSite() != null
+                                && Objects.equals(value.getSite().getId(), data.schedule().getSite().getId()))
+                        .filter(value -> Objects.equals(value.getId(), shiftTemplateId))
+                        .findFirst().orElse(null));
+        if (shift == null) {
+            throw new ObjectNotFoundException("The shift is not available for this schedule.");
+        }
+
+        List<ScheduleLineSlotExplanationDto.Cause> causes = new ArrayList<>();
+        data.findings().stream()
+                .filter(finding -> "ProductionLine".equals(finding.getObjectType()))
+                .filter(finding -> slotFindingMatches(finding, lineId, workDate, shiftTemplateId))
+                .filter(finding -> !"RUN_WAITING_MATERIAL".equals(finding.getCode()))
+                .map(finding -> slotCause(finding, line))
+                .forEach(causes::add);
+
+        List<ScheduleProductionMachineSlotDto> slots = machineSlots(tenant, data);
+        List<ScheduleProductionStockSeriesDto> stock = stockSeries(data, model, tenant);
+        runWaitingMaterialFindings(data, model, stock, slots, tenant).stream()
+                .filter(finding -> slotFindingMatches(finding, lineId, workDate, shiftTemplateId))
+                .map(finding -> new ScheduleLineSlotExplanationDto.Cause(
+                        "MATERIAL_SHORTAGE", finding.severity(), finding.message(), finding.objectType(),
+                        finding.objectId(), Objects.toString(line.getName(), line.getCode()),
+                        "Review the material balance, replenishment timing, or reservation for this slot."))
+                .forEach(causes::add);
+
+        causes.sort(Comparator.comparingInt(cause -> switch (cause.severity()) {
+            case BLOCKING -> 0;
+            case WARNING -> 1;
+            case INFO -> 2;
+        }));
+        String summary = causes.isEmpty()
+                ? "No verified blocking cause was found in the saved findings or current material balance. "
+                + "The planning objective or priority may have left this slot unused."
+                : causes.size() + " verified planning cause(s) were found for this slot.";
+        return new ScheduleLineSlotExplanationDto(lineId, Objects.toString(line.getName(), line.getCode()),
+                workDate, shiftTemplateId, shift.getName(), summary, causes);
+    }
+
     public List<ScheduleProductionStockSeriesDto> stocks(String tenant, Long scheduleId) {
         Data data = load(tenant, scheduleId);
         ApsProductionModel model = productionModels.snapshot(data.schedule().getSite().getId());
         return stockSeries(data, model, tenant);
+    }
+
+    private boolean slotFindingMatches(ScheduleFindingDto finding, Long lineId, LocalDate workDate,
+                                       Long shiftTemplateId) {
+        return slotFindingMatches(finding.code(), finding.objectId(), lineId, workDate, shiftTemplateId);
+    }
+
+    private boolean slotFindingMatches(ScheduleFinding finding, Long lineId, LocalDate workDate,
+                                       Long shiftTemplateId) {
+        return slotFindingMatches(finding.getCode(), finding.getObjectId(), lineId, workDate, shiftTemplateId);
+    }
+
+    private boolean slotFindingMatches(String code, String objectId, Long lineId, LocalDate workDate,
+                                       Long shiftTemplateId) {
+        if (objectId == null) {
+            return false;
+        }
+        String linePrefix = lineId + ":";
+        if (objectId.equals(String.valueOf(lineId))) {
+            return !Set.of("LINE_NO_QUALIFIED_OPERATOR", "LINE_NO_QUALIFIED_SUPERVISOR",
+                    "LINE_EVENT_UNAVAILABLE", "LINE_SHIFT_NOT_OPERABLE").contains(code);
+        }
+        String slotPrefix = linePrefix + workDate + ":" + shiftTemplateId;
+        return objectId.equals(slotPrefix) || objectId.startsWith(slotPrefix + ":");
+    }
+
+    private ScheduleLineSlotExplanationDto.Cause slotCause(ScheduleFinding finding, ApsProductionLine line) {
+        String code = switch (finding.getCode()) {
+            case "DEPENDENCY_ON_INACTIVE_LINE" -> "DEPENDENCY_NOT_MET";
+            case "LINE_NO_QUALIFIED_OPERATOR" -> "NO_QUALIFIED_STAFF";
+            default -> finding.getCode();
+        };
+        String action = switch (code) {
+            case "DEPENDENCY_NOT_MET" -> "Review the upstream line status and its dependency configuration.";
+            case "NO_QUALIFIED_STAFF" -> "Review shift staffing, required skills, and employee availability.";
+            case "LINE_SHIFT_NOT_OPERABLE" ->
+                    "Review the machine/operator profile and machine requirements for this shift.";
+            case "LINE_EVENT_UNAVAILABLE" -> "Review the production event that blocks this line or resource.";
+            default -> "Review the underlying planning finding before changing the schedule.";
+        };
+        return new ScheduleLineSlotExplanationDto.Cause(code, finding.getSeverity(), finding.getMessage(),
+                finding.getObjectType(), finding.getObjectId(),
+                Objects.toString(line.getName(), line.getCode()), action);
     }
 
     private List<ScheduleProductionStockSeriesDto> stockSeries(Data data, ApsProductionModel model, String tenant) {
@@ -367,10 +527,14 @@ public class ScheduleProductionAnalyticsService {
                 overtimeMinutes = minutes - regularMinutes;
                 remainingRegularMinutes.put(weekKey, remaining - regularMinutes);
             }
-            ScheduleLineRun run = runsByTask.get(assignment.getSourceTaskId());
+            ScheduleLineRun run = runForAssignment(runsByTask, assignment.getSourceTaskId());
             Long projectId = run == null ? null : run.getProjectId();
             Long lineId = run == null ? null : run.getLineId();
             ProjectKey project = projectsById.get(projectId);
+            Long homeProjectId = assignment.getTeam() == null ? null : assignment.getTeam().getHomeProjectId();
+            ProjectKey homeProject = projectsById.get(homeProjectId);
+            boolean transferred = homeProjectId != null && projectId != null
+                    && !Objects.equals(homeProjectId, projectId);
             Long machineId = assignment.getMachine() == null ? null : assignment.getMachine().getId();
             EmployeeRowKey key = new EmployeeRowKey(assignment.getEmployee().getId(), lineId, projectId,
                     machineId, assignment.getWorkDate(), assignment.getShiftTemplate().getId());
@@ -388,7 +552,13 @@ public class ScheduleProductionAnalyticsService {
                     (current == null ? 0 : current.assignmentCount()) + 1,
                     (current == null ? 0 : current.plannedHours()) + hours,
                     (current == null ? 0 : current.overtimeHours()) + overtimeMinutes / 60.0,
-                    (current == null ? 0 : current.estimatedCost()) + rate * hours));
+                    (current == null ? 0 : current.estimatedCost()) + rate * hours,
+                    transferred || current != null && current.transferred(),
+                    transferred ? Objects.toString(homeProject == null ? null : homeProject.name(),
+                            "Project " + homeProjectId)
+                            : current == null ? null : current.transferFromProject(),
+                    transferred ? Objects.toString(project == null ? null : project.name(), "Project " + projectId)
+                            : current == null ? null : current.transferToProject()));
         }
         return rows.values().stream().sorted(Comparator.comparing(ScheduleProductionEmployeeDto::workDate)
                 .thenComparing(ScheduleProductionEmployeeDto::employeeName,
@@ -410,7 +580,8 @@ public class ScheduleProductionAnalyticsService {
         List<ScheduleFindingDto> alerts = new ArrayList<>(data.findings().stream()
                 .filter(finding -> !DERIVED_FINDING_CODES.contains(finding.getCode()))
                 .filter(finding -> finding.getSeverity() == ScheduleFindingSeverity.BLOCKING
-                        || finding.getSeverity() == ScheduleFindingSeverity.WARNING)
+                        || finding.getSeverity() == ScheduleFindingSeverity.WARNING
+                        || "EMPLOYEE_REPLACED".equals(finding.getCode()))
                 .sorted(Comparator.comparingInt((ScheduleFinding finding) ->
                                 finding.getSeverity() == ScheduleFindingSeverity.BLOCKING ? 0 : 1)
                         .thenComparing(ScheduleFinding::getCode, Comparator.nullsLast(String::compareTo)))
@@ -464,6 +635,7 @@ public class ScheduleProductionAnalyticsService {
                 : model.getLines().stream().filter(Objects::nonNull).filter(line -> line.getId() != null)
                 .collect(Collectors.toMap(ApsProductionLine::getId, line -> line, (left, right) -> left));
         List<ScheduleProductionRunDto> runs = runDtos(data);
+        alerts.addAll(employeeTransferFindings(data, model));
         for (ProductionEvent event : appliedUnavailability) {
             for (ScheduleProductionRunDto run : runs) {
                 ApsProductionLine line = linesById.get(run.lineId());
@@ -527,6 +699,63 @@ public class ScheduleProductionAnalyticsService {
                 new ScheduleSetupChecklistDto("materials", "aps/materials",
                         model.getMaterials() != null && !model.getMaterials().isEmpty()));
         return new ScheduleProductionDashboardDto(global(tenant, scheduleId), alerts, checklist);
+    }
+
+    private List<ScheduleFindingDto> employeeTransferFindings(Data data, ApsProductionModel model) {
+        Map<String, ScheduleLineRun> runsByTaskId = data.runs().stream()
+                .filter(run -> run.getSourceTaskId() != null)
+                .collect(Collectors.toMap(ScheduleLineRun::getSourceTaskId, run -> run, (left, right) -> left));
+        Map<Long, String> projectNames = new HashMap<>();
+        projectNames(data).forEach((id, project) -> projectNames.put(id, project.name()));
+        if (model.getProjects() != null) {
+            model.getProjects().stream().filter(Objects::nonNull).filter(project -> project.getId() != null)
+                    .forEach(project -> projectNames.putIfAbsent(project.getId(), project.getName()));
+        }
+
+        List<ScheduleFindingDto> transfers = new ArrayList<>();
+        for (ScheduleAssignment assignment : data.assignments()) {
+            if (assignment.getEmployee() == null || assignment.getEmployee().getId() == null
+                    || assignment.getTeam() == null || assignment.getTeam().getHomeProjectId() == null
+                    || assignment.getWorkDate() == null || assignment.getShiftTemplate() == null
+                    || assignment.getShiftTemplate().getId() == null) {
+                continue;
+            }
+            ScheduleLineRun run = runForAssignment(runsByTaskId, assignment.getSourceTaskId());
+            Long homeProjectId = assignment.getTeam().getHomeProjectId();
+            if (run == null || run.getProjectId() == null || Objects.equals(homeProjectId, run.getProjectId())) {
+                continue;
+            }
+
+            String employee = employeeName(assignment);
+            if (employee.isBlank()) {
+                employee = Objects.toString(assignment.getEmployee().getCode(),
+                        String.valueOf(assignment.getEmployee().getId()));
+            }
+            String homeProject = Objects.toString(projectNames.get(homeProjectId), "Project " + homeProjectId);
+            String targetProject = Objects.toString(projectNames.get(run.getProjectId()),
+                    "Project " + run.getProjectId());
+            String shift = Objects.toString(assignment.getShiftTemplate().getName(),
+                    String.valueOf(assignment.getShiftTemplate().getId()));
+            transfers.add(new ScheduleFindingDto("EMPLOYEE_TRANSFERRED", ScheduleFindingSeverity.INFO,
+                    "Employee " + employee + " from " + homeProject + " was assigned to " + targetProject
+                            + " on " + assignment.getWorkDate() + " (" + shift + ").",
+                    "Employee", assignment.getEmployee().getId() + ":" + assignment.getWorkDate() + ":"
+                    + assignment.getShiftTemplate().getId(), employee));
+        }
+        return transfers;
+    }
+
+    private static ScheduleLineRun runForAssignment(Map<String, ScheduleLineRun> runsByTask, String taskId) {
+        ScheduleLineRun run = runsByTask.get(taskId);
+        if (run != null) {
+            return run;
+        }
+        ProductionTaskIds.OperatorTask operator = ProductionTaskIds.operatorTask(taskId);
+        if (operator != null) {
+            return runsByTask.get(operator.runId());
+        }
+        ProductionTaskIds.SupervisorTask supervisor = ProductionTaskIds.supervisorTask(taskId);
+        return supervisor == null ? null : runsByTask.get(supervisor.runId());
     }
 
     private static List<ScheduleFindingDto> uniqueAlerts(List<ScheduleFindingDto> alerts) {
@@ -687,7 +916,7 @@ public class ScheduleProductionAnalyticsService {
                 scheduleService.metrics(tenant, scheduleId));
     }
 
-    private List<ScheduleProductionProjectDto> projectMetrics(String tenant, Data data) {
+    private List<ScheduleProductionProjectDto> projectMetrics(String tenant, Data data, ApsProductionModel model) {
         Map<Long, ProjectAccumulator> projects = new LinkedHashMap<>();
         Map<Long, ProjectKey> projectNames = projectNames(data);
         data.lines().forEach(line -> accumulator(projects, line.getProjectId(), line.getProjectName()));
@@ -734,14 +963,116 @@ public class ScheduleProductionAnalyticsService {
             if (contract != null && contract.getHourlyRate() != null) {
                 accumulator(projects, run.getProjectId(),
                         projectNames.get(run.getProjectId()) == null ? null : projectNames.get(run.getProjectId()).name())
-                        .cost += contract.getHourlyRate().doubleValue() * paidMinutes(assignment) / 60.0;
+                        .workCost += contract.getHourlyRate().doubleValue() * paidMinutes(assignment) / 60.0;
             }
         }
+        addProductionResourceCosts(tenant, data, model, projects, projectNames);
         return projects.values().stream().map(ProjectAccumulator::toDto)
                 .sorted(Comparator.comparingInt((ScheduleProductionProjectDto value) ->
                                 priorityRank(value.priority()))
                         .thenComparing(ScheduleProductionProjectDto::projectName,
                                 Comparator.nullsLast(String.CASE_INSENSITIVE_ORDER))).toList();
+    }
+
+    private void addProductionResourceCosts(String tenant, Data data, ApsProductionModel model,
+                                           Map<Long, ProjectAccumulator> projects,
+                                           Map<Long, ProjectKey> projectNames) {
+        Map<Long, ApsProductionLine> linesById = model.getLines() == null ? Map.of()
+                : model.getLines().stream().filter(Objects::nonNull).filter(line -> line.getId() != null)
+                .collect(Collectors.toMap(ApsProductionLine::getId, line -> line, (left, right) -> left));
+        Map<Long, ApsMaterial> materialsById = model.getMaterials() == null ? Map.of()
+                : model.getMaterials().stream().filter(Objects::nonNull).filter(material -> material.getId() != null)
+                .collect(Collectors.toMap(ApsMaterial::getId, material -> material, (left, right) -> left));
+        Map<Long, Machine> machinesById = machines.findByTenantIgnoreCase(tenant).stream()
+                .filter(machine -> machine.getId() != null)
+                .collect(Collectors.toMap(Machine::getId, machine -> machine, (left, right) -> left));
+        Map<String, List<ScheduleAssignment>> assignmentsByTask = data.assignments().stream()
+                .filter(value -> value.getSourceTaskId() != null)
+                .collect(Collectors.groupingBy(ScheduleAssignment::getSourceTaskId));
+
+        for (ScheduleLineRun run : data.runs()) {
+            ProjectAccumulator project = accumulator(projects, run.getProjectId(),
+                    projectNames.get(run.getProjectId()) == null ? null : projectNames.get(run.getProjectId()).name());
+            ApsProductionLine line = linesById.get(run.getLineId());
+            if (line == null) {
+                continue;
+            }
+            if (line.getMaterialFlows() != null) {
+                line.getMaterialFlows().stream().filter(Objects::nonNull)
+                        .filter(flow -> flow.getDirection() == ApsLineMaterialDirection.INPUT)
+                        .forEach(flow -> {
+                            ApsMaterial material = materialsById.get(flow.getMaterialId());
+                            if (material != null && material.getUnitPrice() != null
+                                   && flow.getQuantityPerRun() != null) {
+                                project.materialCost += flow.getQuantityPerRun().doubleValue()
+                                       * material.getUnitPrice().doubleValue();
+                            }
+                        });
+            }
+            int runMinutes = run.getShiftTemplate() == null ? 0 : run.getShiftTemplate().getNetDurationMinutes();
+            List<Machine> runMachines = assignmentsByTask.getOrDefault(run.getSourceTaskId(), List.of()).stream()
+                    .map(ScheduleAssignment::getMachine).filter(Objects::nonNull)
+                    .filter(machine -> machine.getId() != null).collect(Collectors.toMap(
+                            Machine::getId, machine -> machinesById.getOrDefault(machine.getId(), machine),
+                            (left, right) -> left, LinkedHashMap::new)).values().stream().toList();
+            for (Machine machine : runMachines) {
+                if (machine.getHourlyRate() != null) {
+                    project.machineCost += machine.getHourlyRate().doubleValue() * runMinutes / 60.0;
+                }
+            }
+        }
+
+        if (model.getSetupMatrixEntries() == null || model.getSetupMatrixEntries().isEmpty()) {
+            return;
+        }
+        Map<String, Set<Long>> machineIdsByTask = new HashMap<>();
+        assignmentsByTask.forEach((taskId, rows) -> machineIdsByTask.put(taskId, rows.stream()
+                .map(ScheduleAssignment::getMachine).filter(Objects::nonNull).map(Machine::getId)
+                .filter(Objects::nonNull).collect(Collectors.toSet())));
+        Map<Long, List<ScheduleLineRun>> runsByMachine = new HashMap<>();
+        for (ScheduleLineRun run : data.runs()) {
+            for (Long machineId : machineIdsByTask.getOrDefault(run.getSourceTaskId(), Set.of())) {
+                runsByMachine.computeIfAbsent(machineId, ignored -> new ArrayList<>()).add(run);
+            }
+        }
+        for (Map.Entry<Long, List<ScheduleLineRun>> entry : runsByMachine.entrySet()) {
+            Machine machine = machinesById.get(entry.getKey());
+            if (machine == null || machine.getHourlyRate() == null) {
+                continue;
+            }
+            List<ScheduleLineRun> orderedRuns = entry.getValue().stream()
+                    .sorted(Comparator.comparing(ScheduleLineRun::getWorkDate)
+                            .thenComparing(run -> run.getShiftTemplate() == null
+                                   ? null : run.getShiftTemplate().getStartTime(),
+                                   Comparator.nullsLast(Comparator.naturalOrder()))
+                            .thenComparing(ScheduleLineRun::getLineId, Comparator.nullsLast(Long::compareTo)))
+                    .toList();
+            String previousClass = null;
+            MachineShiftKey previousSlot = null;
+            for (ScheduleLineRun run : orderedRuns) {
+                ApsProductionLine line = linesById.get(run.getLineId());
+                String nextClass = line == null ? null : line.getSetupClass();
+                MachineShiftKey currentSlot = new MachineShiftKey(entry.getKey(), run.getWorkDate(),
+                        run.getShiftTemplate() == null ? null : run.getShiftTemplate().getId());
+                if (!Objects.equals(previousSlot, currentSlot)
+                        && previousClass != null && nextClass != null && !previousClass.equals(nextClass)) {
+                    String fromClass = previousClass;
+                    int setupMinutes = model.getSetupMatrixEntries().stream()
+                            .filter(Objects::nonNull)
+                            .filter(value -> Objects.equals(fromClass, value.getFromClass())
+                                   && Objects.equals(nextClass, value.getToClass()))
+                            .map(value -> Objects.requireNonNullElse(value.getSetupMinutes(), 0))
+                            .findFirst().orElse(0);
+                    ProjectAccumulator project = accumulator(projects, run.getProjectId(),
+                            projectNames.get(run.getProjectId()) == null ? null
+                                   : projectNames.get(run.getProjectId()).name());
+                    project.setupCost += machine.getHourlyRate().doubleValue() * setupMinutes / 60.0;
+                }
+                previousClass = Objects.equals(previousSlot, currentSlot)
+                        ? Objects.equals(previousClass, nextClass) ? previousClass : null : nextClass;
+                previousSlot = currentSlot;
+            }
+        }
     }
 
     private List<ScheduleProductionRunDto> runDtos(Data data) {
@@ -907,7 +1238,9 @@ public class ScheduleProductionAnalyticsService {
                         && !Boolean.TRUE.equals(dependency.getConditionSatisfied()));
                 edges.add(new ScheduleDependencyGraphDto.Edge(dependency.getUpstreamLineId(), downstream.getId(),
                         dependency.getType() == null ? "UNKNOWN" : dependency.getType().name(),
-                        dependencyLabel(dependency), violated));
+                        dependencyLabel(dependency), violated,
+                        dependency.getType() == eu.isygoit.remote.aps.ApsLineDependencyType.CONDITIONAL,
+                        Boolean.TRUE.equals(dependency.getConditionSatisfied())));
             }
         }
         return new ScheduleDependencyGraphDto(nodes, edges);
@@ -1078,7 +1411,10 @@ public class ScheduleProductionAnalyticsService {
         private long target;
         private long orderTarget;
         private long lateOrders;
-        private double cost;
+        private double workCost;
+        private double machineCost;
+        private double setupCost;
+        private double materialCost;
 
         private ProjectAccumulator(Long id, String name) {
             this.id = id;
@@ -1088,7 +1424,8 @@ public class ScheduleProductionAnalyticsService {
         private ScheduleProductionProjectDto toDto() {
             long progressTarget = target > 0 ? target : orderTarget;
             return new ScheduleProductionProjectDto(id, name, priority, planned, progressTarget,
-                    percent(planned, progressTarget), lateOrders, cost);
+                    percent(planned, progressTarget), lateOrders, workCost, machineCost, setupCost, materialCost,
+                    workCost + machineCost + setupCost + materialCost);
         }
     }
 }

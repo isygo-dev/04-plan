@@ -93,6 +93,18 @@ public class Schedule extends AuditableEntity<Long> implements ITenantAssignable
     @Builder.Default
     private Boolean includeProduction = false;
 
+    /** Enables sequential 7-day planning windows with a 2-day overlap. */
+    @Column(name = SchemaColumnConstantName.C_ROLLING_WINDOWS_ENABLED, nullable = false)
+    @ColumnDefault("false")
+    @Builder.Default
+    private Boolean rollingWindowsEnabled = false;
+
+    @Column(name = SchemaColumnConstantName.C_ROLLING_WINDOW_INDEX)
+    private Integer rollingWindowIndex;
+
+    @Column(name = SchemaColumnConstantName.C_ROLLING_WINDOW_COUNT)
+    private Integer rollingWindowCount;
+
     /** How shift breaks count in the solver hour limits and fairness (levels 1 and 2). */
     @Enumerated(EnumType.STRING)
     @Column(name = SchemaColumnConstantName.C_BREAK_LOAD_MODE, nullable = false, length = 30)
@@ -193,4 +205,3 @@ public class Schedule extends AuditableEntity<Long> implements ITenantAssignable
     @Builder.Default
     private List<ScheduleAssignmentAuditEntry> assignmentAudit = new ArrayList<>();
 }
-

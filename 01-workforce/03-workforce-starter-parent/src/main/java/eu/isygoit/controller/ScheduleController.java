@@ -29,6 +29,7 @@ import eu.isygoit.dto.data.ScheduleDependencyGraphDto;
 import eu.isygoit.dto.response.ScenarioComparison;
 import eu.isygoit.dto.data.MyScheduleDto;
 import eu.isygoit.dto.data.ScheduleExplanationDto;
+import eu.isygoit.dto.data.ScheduleLineSlotExplanationDto;
 import eu.isygoit.dto.data.SchedulePublicationNotificationDto;
 import eu.isygoit.service.impl.ScheduleService;
 import eu.isygoit.service.impl.ScheduleArchiveService;
@@ -289,6 +290,14 @@ public class ScheduleController extends ControllerUtils implements ScheduleServi
     @Override
     public ResponseEntity<ScheduleExplanationDto> explainJob(Long id) {
         return ResponseEntity.ok(schedules.explainJob(requestContextService().getCurrentContext().getSenderTenant(), id));
+    }
+
+    @Override
+    public ResponseEntity<ScheduleLineSlotExplanationDto> explainLineSlot(
+            Long id, Long lineId, java.time.LocalDate workDate, Long shiftTemplateId) {
+        return ResponseEntity.ok(productionAnalytics.explainLineSlot(
+                requestContextService().getCurrentContext().getSenderTenant(),
+                id, lineId, workDate, shiftTemplateId));
     }
 
     @Override

@@ -72,6 +72,9 @@ public class MaterialService extends CodeAssignableTenantService<Long, Material,
         if (material.getUnit() == null || material.getUnit().isBlank()) {
             throw new BadRequestException("A material unit is required.");
         }
+        if (material.getUnitPrice() != null && material.getUnitPrice().signum() < 0) {
+            throw new BadRequestException("A material unit price cannot be negative.");
+        }
         if (material.getLossPercent() == null) {
             material.setLossPercent(0);
         }

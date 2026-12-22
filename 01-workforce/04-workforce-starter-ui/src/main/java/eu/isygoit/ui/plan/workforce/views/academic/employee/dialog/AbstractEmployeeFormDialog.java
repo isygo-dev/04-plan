@@ -3,6 +3,7 @@ package eu.isygoit.ui.plan.workforce.views.academic.employee.dialog;
 import com.vaadin.flow.component.Component;
 import com.vaadin.flow.component.button.Button;
 import com.vaadin.flow.component.combobox.ComboBox;
+import com.vaadin.flow.component.combobox.MultiSelectComboBox;
 import com.vaadin.flow.component.datepicker.DatePicker;
 import com.vaadin.flow.component.dependency.CssImport;
 import com.vaadin.flow.component.formlayout.FormLayout;
@@ -19,6 +20,7 @@ import eu.isygoit.dto.data.EmployeeQualificationAssignmentDto;
 import eu.isygoit.dto.data.EmployeeSkillAssignmentDto;
 import eu.isygoit.dto.data.EmployeeTeamMembershipDto;
 import eu.isygoit.dto.data.EmployeeDto;
+import eu.isygoit.dto.data.MachineDto;
 import eu.isygoit.dto.data.EmployeeLinkedFileDto;
 import eu.isygoit.dto.data.QualificationDto;
 import eu.isygoit.dto.data.SiteDto;
@@ -27,6 +29,7 @@ import eu.isygoit.dto.data.TeamDto;
 import eu.isygoit.enums.IEnumEmployeeStatus;
 import eu.isygoit.i18n.I18n;
 import eu.isygoit.plan.feign.workforce.QualificationFeignService;
+import eu.isygoit.plan.feign.workforce.MachineFeignService;
 import eu.isygoit.plan.feign.workforce.SiteFeignService;
 import eu.isygoit.plan.feign.workforce.SkillFeignService;
 import eu.isygoit.plan.feign.workforce.TeamFeignService;
@@ -46,6 +49,9 @@ import org.springframework.http.ResponseEntity;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Objects;
+import java.util.Set;
+import java.util.stream.Collectors;
 
 import static eu.isygoit.ui.common.files.LinkedFilesSupport.PendingFile;
 
@@ -59,6 +65,7 @@ abstract class AbstractEmployeeFormDialog extends AbstractEditionDialog {
     final SkillFeignService skillService;
     final QualificationFeignService qualificationService;
     final TeamFeignService teamService;
+    final MachineFeignService machineService;
     private final String messagePrefix;
 
     TextField titleField;
@@ -84,12 +91,14 @@ abstract class AbstractEmployeeFormDialog extends AbstractEditionDialog {
     DatePicker teamStartPicker;
     DatePicker teamEndPicker;
     Grid<EmployeeTeamMembershipDto> teamGrid;
+    private MultiSelectComboBox<MachineDto> forbiddenMachinesCombo;
     private Button teamMembershipSaveButton;
     private EmployeeTeamMembershipDto editingTeamMembership;
     private List<SiteDto> sites = new ArrayList<>();
     private List<SkillDto> skills = new ArrayList<>();
     private List<QualificationDto> qualifications = new ArrayList<>();
     private List<TeamDto> teams = new ArrayList<>();
+    private List<MachineDto> machines = new ArrayList<>();
     private final List<EmployeeSkillAssignmentDto> skillAssignments = new ArrayList<>();
     private final List<EmployeeQualificationAssignmentDto> qualificationAssignments = new ArrayList<>();
     private final List<EmployeeTeamMembershipDto> teamMemberships = new ArrayList<>();
@@ -100,7 +109,8 @@ abstract class AbstractEmployeeFormDialog extends AbstractEditionDialog {
     AbstractEmployeeFormDialog(String title, Runnable onSuccess, String messagePrefix,
                                EmployeeView parentView, EmployeeFacadeServiceApi service,
                                SiteFeignService siteService, SkillFeignService skillService,
-                               QualificationFeignService qualificationService, TeamFeignService teamService) {
+                               QualificationFeignService qualificationService, TeamFeignService teamService,
+                               MachineFeignService machineService) {
         super(title, onSuccess);
         this.messagePrefix = messagePrefix;
         this.parentView = parentView;
@@ -109,6 +119,7 @@ abstract class AbstractEmployeeFormDialog extends AbstractEditionDialog {
         this.skillService = skillService;
         this.qualificationService = qualificationService;
         this.teamService = teamService;
+        this.machineService = machineService;
     }
 
     abstract String photoButtonKey();
@@ -149,6 +160,7 @@ abstract class AbstractEmployeeFormDialog extends AbstractEditionDialog {
         tabs.add(new Tab(I18n.t("employee.tab.skills")), buildSkillsTab());
         tabs.add(new Tab(I18n.t("employee.tab.qualifications")), buildQualificationsTab());
         tabs.add(new Tab(I18n.t("employee.tab.teams")), buildTeamsTab());
+        tabs.add(new Tab(I18n.t("employee.tab.forbiddenMachines")), buildForbiddenMachinesTab());
         tabs.add(new Tab(I18n.t("employee.tab.files")), buildFilesTab());
         return tabs;
     }
@@ -215,11 +227,48 @@ abstract class AbstractEmployeeFormDialog extends AbstractEditionDialog {
         siteCombo.setItems(loadSites());
         siteCombo.setItemLabelGenerator(site -> site.getName() + " (" + site.getCode() + ")");
         siteCombo.setClearButtonVisible(true);
+        siteCombo.addValueChangeListener(event -> {
+            if (event.isFromClient() && forbiddenMachinesCombo != null) {
+                forbiddenMachinesCombo.clear();
+            }
+            updateForbiddenMachineOptions();
+        });
 
         form.add(statusCombo, siteCombo);
         form.add(entryDatePicker, exitDatePicker);
         section.add(form);
         return section;
+    }
+
+    private Component buildForbiddenMachinesTab() {
+        forbiddenMachinesCombo = new MultiSelectComboBox<>(I18n.t("employee.field.forbiddenMachines"));
+        forbiddenMachinesCombo.setTooltipText(I18n.t("employee.field.forbiddenMachines.help"));
+        forbiddenMachinesCombo.setItemLabelGenerator(machine -> machine.getName() + " (" + machine.getCode() + ")");
+        forbiddenMachinesCombo.setWidthFull();
+        machines = loadMachines();
+        updateForbiddenMachineOptions();
+
+        VerticalLayout section = WorkforceDialogLayout.section(
+                I18n.t("employee.tab.forbiddenMachines"), VaadinIcon.BAN);
+        section.add(WorkforceDialogLayout.help(I18n.t("employee.field.forbiddenMachines.help")),
+                forbiddenMachinesCombo);
+        return section;
+    }
+
+    private void updateForbiddenMachineOptions() {
+        if (forbiddenMachinesCombo == null || siteCombo == null) {
+            return;
+        }
+        Long siteId = siteCombo.getValue() == null ? null : siteCombo.getValue().getId();
+        Set<Long> selectedIds = forbiddenMachinesCombo.getValue().stream()
+                .map(MachineDto::getId).filter(Objects::nonNull).collect(Collectors.toSet());
+        List<MachineDto> options = machines.stream()
+                .filter(machine -> machine.getSite() != null && Objects.equals(machine.getSite().getId(), siteId))
+                .filter(machine -> Boolean.TRUE.equals(machine.getActive()) || selectedIds.contains(machine.getId()))
+                .toList();
+        forbiddenMachinesCombo.setItems(options);
+        forbiddenMachinesCombo.setValue(options.stream().filter(machine -> selectedIds.contains(machine.getId()))
+                .collect(Collectors.toSet()));
     }
 
     private Component buildSkillsTab() {
@@ -496,6 +545,19 @@ abstract class AbstractEmployeeFormDialog extends AbstractEditionDialog {
         return List.of();
     }
 
+    private List<MachineDto> loadMachines() {
+        try {
+            ResponseEntity<List<MachineDto>> response = machineService.findAllListFull();
+            if (response != null && response.getStatusCode().is2xxSuccessful() && response.getBody() != null) {
+                return response.getBody();
+            }
+        } catch (Exception exception) {
+            log.error("Failed to load machines for employee form", exception);
+        }
+        append(I18n.t("employee.reference.load.error"));
+        return List.of();
+    }
+
     private String qualificationExpiryState(LocalDate expiresOn) {
         if (expiresOn == null) return "";
         if (expiresOn.isBefore(LocalDate.now())) return I18n.t("employee.qualification.expired");
@@ -551,6 +613,18 @@ abstract class AbstractEmployeeFormDialog extends AbstractEditionDialog {
             siteCombo.setItems(sites);
         }
         siteCombo.setValue(findSiteById(employeeSite == null ? null : employeeSite.getId()));
+        Set<Long> forbiddenIds = dto.getForbiddenMachineIds() == null ? Set.of()
+                : dto.getForbiddenMachineIds().stream().filter(Objects::nonNull).collect(Collectors.toSet());
+        forbiddenMachinesCombo.setItems(machines.stream()
+                .filter(machine -> machine.getSite() != null && employeeSite != null
+                        && Objects.equals(machine.getSite().getId(), employeeSite.getId()))
+                .toList());
+        forbiddenMachinesCombo.setValue(machines.stream()
+                .filter(machine -> forbiddenIds.contains(machine.getId()))
+                .filter(machine -> machine.getSite() != null && employeeSite != null
+                        && Objects.equals(machine.getSite().getId(), employeeSite.getId()))
+                .collect(Collectors.toSet()));
+        updateForbiddenMachineOptions();
         skillAssignments.clear();
         if (dto.getSkills() != null) skillAssignments.addAll(dto.getSkills());
         skillGrid.setItems(skillAssignments);
@@ -595,6 +669,8 @@ abstract class AbstractEmployeeFormDialog extends AbstractEditionDialog {
         dto.setSkills(new ArrayList<>(skillAssignments));
         dto.setQualifications(new ArrayList<>(qualificationAssignments));
         dto.setTeamMemberships(new ArrayList<>(teamMemberships));
+        dto.setForbiddenMachineIds(forbiddenMachinesCombo.getValue().stream()
+                .map(MachineDto::getId).filter(Objects::nonNull).toList());
         dto.setFileCategory(singleFileManager.getFileCategory());
     }
 

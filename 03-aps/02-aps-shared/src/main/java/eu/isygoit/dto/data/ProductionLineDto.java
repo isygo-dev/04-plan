@@ -71,6 +71,10 @@ public class ProductionLineDto extends AuditableIdAssignableDto<Long> {
     @Max(5)
     private Integer supervisorMinLevel;
 
+    @NotNull
+    @lombok.Builder.Default
+    private Boolean qualityControl = false;
+
     @Valid
     @lombok.Builder.Default
     private List<LineShiftDto> allowedShifts = new ArrayList<>();

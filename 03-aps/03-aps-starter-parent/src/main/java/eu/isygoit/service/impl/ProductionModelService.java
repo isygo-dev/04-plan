@@ -37,8 +37,10 @@ import java.time.Instant;
 import java.time.LocalDateTime;
 import java.time.ZoneOffset;
 import java.util.Comparator;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
+import java.util.stream.Collectors;
 
 /**
  * Read-only production data for the Workforce service: a consistent snapshot of a site's projects, lines, orders,
@@ -208,9 +210,22 @@ public class ProductionModelService {
         for (SetupMatrixEntry entry : siteSetupEntries) {
             latest = Math.max(latest, epoch(entry.getUpdateDate(), entry.getCreateDate()));
         }
+        List<String> lineStates = new ArrayList<>();
+        for (ProductionLine line : siteLines) {
+            String dependencies = line.getDependencies() == null ? ""
+                    : line.getDependencies().stream().filter(Objects::nonNull)
+                    .map(value -> Objects.toString(value.getUpstreamLineId(), "") + ":"
+                            + Objects.toString(value.getType(), "") + ":"
+                            + Objects.toString(value.getConditionSatisfied(), ""))
+                    .sorted().collect(Collectors.joining(","));
+            lineStates.add(Objects.toString(line.getId(), "") + ":"
+                    + Boolean.TRUE.equals(line.getQualityControl()) + ":" + dependencies);
+        }
+        lineStates.sort(Comparator.naturalOrder());
         return latest + "-" + siteProjects.size() + "-" + siteLines.size() + "-" + siteOrders.size()
                 + "-" + siteActuals.size() + "-" + siteMaterials.size() + "-" + siteDeliveries.size()
-                + "-" + siteSetupEntries.size();
+                + "-" + siteSetupEntries.size() + "-" + Integer.toUnsignedString(
+                String.join("|", lineStates).hashCode());
     }
 
     private static SetupMatrixEntryDto setupMatrixDto(SetupMatrixEntry entry) {
