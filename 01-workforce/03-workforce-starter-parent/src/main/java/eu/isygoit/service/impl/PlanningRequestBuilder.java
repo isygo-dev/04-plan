@@ -626,9 +626,7 @@ public class PlanningRequestBuilder {
                     3, null, ConstraintScope.all(),
                     Map.of("startDeviationWeight", 1, "resourceChangeWeight", 20)));
         }
-        SolverOptions options = new SolverOptions(schedule.getEngine(), schedule.getMaxTimeSeconds(), 1,
-                schedule.getSeed(), false, List.of(), true, null, null, null,
-                null, null, true, false, null, null, null);
+        SolverOptions options = solverOptions(schedule);
         String clientRef = "workforce-schedule-" + schedule.getId()
                 + "-" + Objects.requireNonNullElse(schedule.getGenerationAttempt(), 0);
         PlanningRequest request = new PlanningRequest(
@@ -636,6 +634,18 @@ public class PlanningRequestBuilder {
                 null, horizon, null, null, setupMatrices, resources, tasks, constraints, objectives,
                 options, new InitialSolution(initialAssignments));
         return new BuildResult(request, warnings.stream().distinct().sorted().toList());
+    }
+
+    /** Plan Core tuning chosen by the user on the schedule (generation options); nothing is imposed here. */
+    private static SolverOptions solverOptions(Schedule schedule) {
+        return new SolverOptions(schedule.getEngine(), schedule.getMaxTimeSeconds(), schedule.getSolverNumWorkers(),
+                schedule.getSeed(), schedule.getSolverLogSearch(), List.of(), schedule.getSolverDeterministic(),
+                schedule.getSolverObjectiveScale(), schedule.getSolverGapTolerance(),
+                SolverOptions.LexicographicMode.valueOf(schedule.getSolverLexicographicMode()),
+                schedule.getSolverExplainInfeasibility(), schedule.getSolverExplainSeconds(),
+                schedule.getSolverKeepIncumbentOnStop(), schedule.getSolverFallbackToTimefold(),
+                SolverOptions.FeasibilityMode.valueOf(schedule.getSolverFeasibilityMode()),
+                schedule.getSolverMaxConflicts(), SolverOptions.SolverProfile.valueOf(schedule.getSolverProfile()));
     }
 
     private void addMachineTask(List<Task> tasks, Set<String> taskIds, String taskId,

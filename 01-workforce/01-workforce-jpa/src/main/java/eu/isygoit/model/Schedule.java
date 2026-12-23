@@ -146,6 +146,78 @@ public class Schedule extends AuditableEntity<Long> implements ITenantAssignable
     @Builder.Default
     private Long seed = 0L;
 
+    /** Plan Core worker threads (1..32); plan-service still caps them (cpsat.worker-cap, limits.max-workers). */
+    @Column(name = SchemaColumnConstantName.C_SOLVER_NUM_WORKERS, nullable = false)
+    @ColumnDefault("8")
+    @Builder.Default
+    private Integer solverNumWorkers = 8;
+
+    /** Reproducible run: bounded by deterministic time instead of wall-clock time, so large models can stop early. */
+    @Column(name = SchemaColumnConstantName.C_SOLVER_DETERMINISTIC, nullable = false)
+    @ColumnDefault("false")
+    @Builder.Default
+    private Boolean solverDeterministic = false;
+
+    /** FAST_FEASIBLE, BALANCED or OPTIMAL_QUALITY. */
+    @Column(name = SchemaColumnConstantName.C_SOLVER_PROFILE, length = 24, nullable = false)
+    @ColumnDefault("'BALANCED'")
+    @Builder.Default
+    private String solverProfile = "BALANCED";
+
+    /** AUTO, FORCE_FEASIBLE or FORCE_OPTIMIZE. */
+    @Column(name = SchemaColumnConstantName.C_SOLVER_FEASIBILITY_MODE, length = 24, nullable = false)
+    @ColumnDefault("'AUTO'")
+    @Builder.Default
+    private String solverFeasibilityMode = "AUTO";
+
+    /** Relative gap (0..1) at which the search stops; 0 keeps the Plan Core default. */
+    @Column(name = SchemaColumnConstantName.C_SOLVER_GAP_TOLERANCE, nullable = false)
+    @ColumnDefault("0.01")
+    @Builder.Default
+    private Double solverGapTolerance = 0.01d;
+
+    /** Conflict cap for this solve; 0 means no cap. */
+    @Column(name = SchemaColumnConstantName.C_SOLVER_MAX_CONFLICTS, nullable = false)
+    @ColumnDefault("0")
+    @Builder.Default
+    private Integer solverMaxConflicts = 0;
+
+    @Column(name = SchemaColumnConstantName.C_SOLVER_LOG_SEARCH, nullable = false)
+    @ColumnDefault("false")
+    @Builder.Default
+    private Boolean solverLogSearch = false;
+
+    @Column(name = SchemaColumnConstantName.C_SOLVER_KEEP_INCUMBENT, nullable = false)
+    @ColumnDefault("true")
+    @Builder.Default
+    private Boolean solverKeepIncumbentOnStop = true;
+
+    @Column(name = SchemaColumnConstantName.C_SOLVER_EXPLAIN_INFEASIBILITY, nullable = false)
+    @ColumnDefault("true")
+    @Builder.Default
+    private Boolean solverExplainInfeasibility = true;
+
+    @Column(name = SchemaColumnConstantName.C_SOLVER_EXPLAIN_SECONDS, nullable = false)
+    @ColumnDefault("30")
+    @Builder.Default
+    private Integer solverExplainSeconds = 30;
+
+    @Column(name = SchemaColumnConstantName.C_SOLVER_FALLBACK_TIMEFOLD, nullable = false)
+    @ColumnDefault("false")
+    @Builder.Default
+    private Boolean solverFallbackToTimefold = false;
+
+    @Column(name = SchemaColumnConstantName.C_SOLVER_OBJECTIVE_SCALE, nullable = false)
+    @ColumnDefault("100")
+    @Builder.Default
+    private Integer solverObjectiveScale = 100;
+
+    /** AUTO, WEIGHTED or SEQUENTIAL. */
+    @Column(name = SchemaColumnConstantName.C_SOLVER_LEXICOGRAPHIC_MODE, length = 24, nullable = false)
+    @ColumnDefault("'AUTO'")
+    @Builder.Default
+    private String solverLexicographicMode = "AUTO";
+
     @Column(name = SchemaColumnConstantName.C_GENERATION_ATTEMPT, nullable = false)
     @ColumnDefault("0")
     @Builder.Default

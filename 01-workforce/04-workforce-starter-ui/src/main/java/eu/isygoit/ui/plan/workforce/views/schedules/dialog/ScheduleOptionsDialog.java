@@ -1,12 +1,14 @@
 package eu.isygoit.ui.plan.workforce.views.schedules.dialog;
 
 import com.vaadin.flow.component.combobox.ComboBox;
+import com.vaadin.flow.component.details.Details;
 import com.vaadin.flow.component.html.Span;
 import com.vaadin.flow.component.textfield.IntegerField;
 import com.vaadin.flow.component.textfield.NumberField;
 import com.vaadin.flow.component.textfield.TextField;
 import eu.isygoit.dto.data.ScheduleDto;
 import eu.isygoit.dto.data.ScheduleOptionsDto;
+import eu.isygoit.dto.data.ScheduleSolverSettingsDto;
 import eu.isygoit.dto.data.OptimizationProfileDto;
 import eu.isygoit.dto.common.PaginatedResponseDto;
 import eu.isygoit.enums.BreakCoveragePolicy;
@@ -43,6 +45,24 @@ public class ScheduleOptionsDialog extends AbstractEditionDialog {
             new ComboBox<>(I18n.t("schedule.options.breakCoveragePolicy"));
     private final IntegerField staggerWindow = new IntegerField(I18n.t("schedule.options.breakStaggerWindow"));
     private final IntegerField minPresent = new IntegerField(I18n.t("schedule.options.breakMinPresent"));
+    private final IntegerField workers = new IntegerField(I18n.t("schedule.options.solver.workers"));
+    private final ComboBox<String> solverProfile = new ComboBox<>(I18n.t("schedule.options.solver.profile"));
+    private final ComboBox<String> feasibilityMode = new ComboBox<>(I18n.t("schedule.options.solver.feasibility"));
+    private final ComboBox<String> lexicographicMode = new ComboBox<>(I18n.t("schedule.options.solver.lexico"));
+    private final NumberField gapTolerance = new NumberField(I18n.t("schedule.options.solver.gap"));
+    private final IntegerField maxConflicts = new IntegerField(I18n.t("schedule.options.solver.maxConflicts"));
+    private final IntegerField objectiveScale = new IntegerField(I18n.t("schedule.options.solver.objectiveScale"));
+    private final IntegerField explainSeconds = new IntegerField(I18n.t("schedule.options.solver.explainSeconds"));
+    private final com.vaadin.flow.component.checkbox.Checkbox deterministic =
+            new com.vaadin.flow.component.checkbox.Checkbox(I18n.t("schedule.options.solver.deterministic"));
+    private final com.vaadin.flow.component.checkbox.Checkbox logSearch =
+            new com.vaadin.flow.component.checkbox.Checkbox(I18n.t("schedule.options.solver.logSearch"));
+    private final com.vaadin.flow.component.checkbox.Checkbox keepIncumbent =
+            new com.vaadin.flow.component.checkbox.Checkbox(I18n.t("schedule.options.solver.keepIncumbent"));
+    private final com.vaadin.flow.component.checkbox.Checkbox explainInfeasibility =
+            new com.vaadin.flow.component.checkbox.Checkbox(I18n.t("schedule.options.solver.explain"));
+    private final com.vaadin.flow.component.checkbox.Checkbox fallbackTimefold =
+            new com.vaadin.flow.component.checkbox.Checkbox(I18n.t("schedule.options.solver.fallback"));
 
     public ScheduleOptionsDialog(ScheduleFeignService service, ScheduleDto schedule,
                                  OptimizationProfileFeignService optimizationProfiles, Runnable onSuccess) {
@@ -87,10 +107,88 @@ public class ScheduleOptionsDialog extends AbstractEditionDialog {
                 WorkforceFieldHelp.of(minPresent, I18n.t("schedule.help.breakMinPresent")));
         refreshProductionEngineWarning();
         addContent(form);
+        addContent(solverSection());
     }
 
     public ScheduleOptionsDialog(ScheduleFeignService service, ScheduleDto schedule, Runnable onSuccess) {
         this(service, schedule, null, onSuccess);
+    }
+
+    /** Every Plan Core tuning parameter of the schedule, pre-filled with the stored (generous) defaults. */
+    private Details solverSection() {
+        ScheduleSolverSettingsDto settings = loadSolverSettings();
+        configureChoice(solverProfile, List.of("FAST_FEASIBLE", "BALANCED", "OPTIMAL_QUALITY"),
+                "schedule.options.solver.profile.", settings.profile());
+        configureChoice(feasibilityMode, List.of("AUTO", "FORCE_FEASIBLE", "FORCE_OPTIMIZE"),
+                "schedule.options.solver.feasibility.", settings.feasibilityMode());
+        configureChoice(lexicographicMode, List.of("AUTO", "WEIGHTED", "SEQUENTIAL"),
+                "schedule.options.solver.lexico.", settings.lexicographicMode());
+        configureInteger(workers, 1, ScheduleSolverSettingsDto.MAX_WORKERS, settings.numWorkers());
+        configureInteger(maxConflicts, 0, Integer.MAX_VALUE, settings.maxConflicts());
+        configureInteger(objectiveScale, 1, 1_000_000, settings.objectiveScale());
+        configureInteger(explainSeconds, 1, 600, settings.explainTimeSeconds());
+        gapTolerance.setMin(0);
+        gapTolerance.setMax(1);
+        gapTolerance.setStep(0.01);
+        gapTolerance.setStepButtonsVisible(true);
+        gapTolerance.setValue(settings.gapTolerance());
+        deterministic.setValue(Boolean.TRUE.equals(settings.deterministic()));
+        logSearch.setValue(Boolean.TRUE.equals(settings.logSearch()));
+        keepIncumbent.setValue(!Boolean.FALSE.equals(settings.keepIncumbentOnStop()));
+        explainInfeasibility.setValue(!Boolean.FALSE.equals(settings.explainInfeasibility()));
+        fallbackTimefold.setValue(Boolean.TRUE.equals(settings.fallbackToTimefold()));
+        var form = DialogLayout.responsiveForm();
+        form.add(WorkforceFieldHelp.of(workers, I18n.t("schedule.help.solver.workers")),
+                WorkforceFieldHelp.of(solverProfile, I18n.t("schedule.help.solver.profile")),
+                WorkforceFieldHelp.of(feasibilityMode, I18n.t("schedule.help.solver.feasibility")),
+                WorkforceFieldHelp.of(lexicographicMode, I18n.t("schedule.help.solver.lexico")),
+                WorkforceFieldHelp.of(gapTolerance, I18n.t("schedule.help.solver.gap")),
+                WorkforceFieldHelp.of(maxConflicts, I18n.t("schedule.help.solver.maxConflicts")),
+                WorkforceFieldHelp.of(objectiveScale, I18n.t("schedule.help.solver.objectiveScale")),
+                WorkforceFieldHelp.of(explainSeconds, I18n.t("schedule.help.solver.explainSeconds")),
+                WorkforceFieldHelp.of(deterministic, I18n.t("schedule.help.solver.deterministic")),
+                WorkforceFieldHelp.of(keepIncumbent, I18n.t("schedule.help.solver.keepIncumbent")),
+                WorkforceFieldHelp.of(explainInfeasibility, I18n.t("schedule.help.solver.explain")),
+                WorkforceFieldHelp.of(fallbackTimefold, I18n.t("schedule.help.solver.fallback")),
+                WorkforceFieldHelp.of(logSearch, I18n.t("schedule.help.solver.logSearch")));
+        Details details = new Details(I18n.t("schedule.options.solver.title"), form);
+        details.setOpened(true);
+        return details;
+    }
+
+    private ScheduleSolverSettingsDto loadSolverSettings() {
+        try {
+            ResponseEntity<ScheduleSolverSettingsDto> response = service.solverSettings(schedule.id());
+            if (response != null && response.getBody() != null) {
+                return response.getBody();
+            }
+        } catch (RuntimeException exception) {
+            log.error("Failed to load the solver settings of schedule {}", schedule.id(), exception);
+        }
+        return new ScheduleSolverSettingsDto(ScheduleSolverSettingsDto.DEFAULT_WORKERS, false, "BALANCED", "AUTO",
+                0.01d, 0, false, true, true, 30, false, 100, "AUTO");
+    }
+
+    private void configureChoice(ComboBox<String> box, List<String> values, String keyPrefix, String current) {
+        box.setItems(values);
+        box.setItemLabelGenerator(value -> I18n.t(keyPrefix + value.toLowerCase(Locale.ROOT)));
+        box.setAllowCustomValue(false);
+        box.setClearButtonVisible(false);
+        box.setValue(current == null ? values.get(0) : current);
+    }
+
+    private void configureInteger(IntegerField field, int min, int max, Integer value) {
+        field.setMin(min);
+        field.setMax(max);
+        field.setStepButtonsVisible(true);
+        field.setValue(value);
+    }
+
+    private ScheduleSolverSettingsDto collectSolverSettings() {
+        return new ScheduleSolverSettingsDto(workers.getValue(), deterministic.getValue(), solverProfile.getValue(),
+                feasibilityMode.getValue(), gapTolerance.getValue(), maxConflicts.getValue(), logSearch.getValue(),
+                keepIncumbent.getValue(), explainInfeasibility.getValue(), explainSeconds.getValue(),
+                fallbackTimefold.getValue(), objectiveScale.getValue(), lexicographicMode.getValue());
     }
 
     private void refreshProductionEngineWarning() {
@@ -147,6 +245,7 @@ public class ScheduleOptionsDialog extends AbstractEditionDialog {
                     breakCoveragePolicy.getValue(), staggerWindow.getValue(), minPresent.getValue(),
                     optimizationProfile.getValue() == null ? null : optimizationProfile.getValue().getId(),
                     rollingWindows.getValue()));
+            service.updateSolverSettings(schedule.id(), collectSolverSettings());
             return true;
         } catch (RuntimeException exception) {
             append(I18n.t("schedule.action.failed"));

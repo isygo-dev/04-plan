@@ -1862,3 +1862,18 @@ $gantt-divider: #e6eef8;
     animation: none;
   }
 }
+
+.schedule-busy {
+  &__title {
+    display: block;
+    font-weight: 600;
+    margin-bottom: var(--lumo-space-m);
+  }
+
+  &__message {
+    display: block;
+    margin-top: var(--lumo-space-m);
+    min-width: 22rem;
+    color: var(--lumo-secondary-text-color);
+  }
+}

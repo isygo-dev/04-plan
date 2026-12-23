@@ -86,6 +86,20 @@ public class ScheduleController extends ControllerUtils implements ScheduleServi
     }
 
     @Override
+    public ResponseEntity<ScheduleSolverSettingsDto> solverSettings(Long id) {
+        return ResponseEntity.ok(schedules.solverSettings(
+                requestContextService().getCurrentContext().getSenderTenant(), id));
+    }
+
+    @Override
+    public ResponseEntity<ScheduleSolverSettingsDto> updateSolverSettings(Long id,
+                                                                          ScheduleSolverSettingsDto settings) {
+        String senderTenant = requestContextService().getCurrentContext().getSenderTenant();
+        return executeMutation("update solver settings", "schedule", id, senderTenant,
+                () -> ResponseEntity.ok(schedules.updateSolverSettings(senderTenant, id, settings)));
+    }
+
+    @Override
     public ResponseEntity<ScheduleDto> preflight(Long id) {
         String senderTenant = requestContextService().getCurrentContext().getSenderTenant();
         return executeMutation("preflight", "schedule", id, senderTenant,

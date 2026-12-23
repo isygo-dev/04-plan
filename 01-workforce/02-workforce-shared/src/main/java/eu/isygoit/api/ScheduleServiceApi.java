@@ -20,6 +20,13 @@ public interface ScheduleServiceApi {
     ResponseEntity<ScheduleDto> updateOptions(@PathVariable("id") Long id,
                                                @RequestBody ScheduleOptionsDto options);
 
+    @GetMapping("/{id}/solver-settings")
+    ResponseEntity<ScheduleSolverSettingsDto> solverSettings(@PathVariable("id") Long id);
+
+    @PutMapping("/{id}/solver-settings")
+    ResponseEntity<ScheduleSolverSettingsDto> updateSolverSettings(@PathVariable("id") Long id,
+                                                                   @RequestBody ScheduleSolverSettingsDto settings);
+
     @PostMapping("/{id}/preflight")
     ResponseEntity<ScheduleDto> preflight(@PathVariable("id") Long id);
 

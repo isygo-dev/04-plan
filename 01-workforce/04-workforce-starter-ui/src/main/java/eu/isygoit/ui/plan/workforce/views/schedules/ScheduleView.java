@@ -489,9 +489,9 @@ public class ScheduleView extends Div {
         switch (schedule.status()) {
             case DRAFT -> {
                 primary = actionButton("schedule.action.generate", VaadinIcon.PLAY,
-                        () -> perform(() -> service.generate(id)));
+                        () -> performWithProgress("generate", 5, () -> service.generate(id)));
                 secondary.add(actionButton("schedule.action.preflight", VaadinIcon.CLIPBOARD_CHECK,
-                        () -> perform(() -> service.preflight(id))));
+                        () -> performWithProgress("preflight", 3, () -> service.preflight(id))));
                 secondary.add(actionButton("schedule.action.options", VaadinIcon.SLIDERS,
                         () -> optionsDialog(schedule).open()));
             }
@@ -511,7 +511,7 @@ public class ScheduleView extends Div {
                 if (jobDone && !hasResult) {
                     // A finished Plan Core job must be imported before there is anything to validate.
                     primary = actionButton("schedule.action.import", VaadinIcon.DOWNLOAD,
-                            () -> perform(() -> service.importResult(id)));
+                            () -> performWithProgress("import", 4, () -> service.importResult(id)));
                 } else {
                     primary = actionButton("schedule.action.validate", VaadinIcon.CHECK,
                             () -> perform(() -> service.validate(id)));
@@ -522,7 +522,7 @@ public class ScheduleView extends Div {
                 }
                 if (jobDone && hasResult) {
                     secondary.add(actionButton("schedule.action.import", VaadinIcon.DOWNLOAD,
-                            () -> perform(() -> service.importResult(id))));
+                            () -> performWithProgress("import", 4, () -> service.importResult(id))));
                 }
                 secondary.add(actionButton("schedule.action.reoptimize", VaadinIcon.REFRESH,
                         () -> reoptimizationDialog(schedule).open()));
@@ -1949,6 +1949,53 @@ public class ScheduleView extends Div {
                     alert.daysUntilExpiry());
         }
         return csv.toString();
+    }
+
+    /**
+     * Runs a slow action behind a modal with an indeterminate progress bar and rotating messages, so the user is
+     * never left looking at a frozen screen. The dialog is pushed to the browser first (short one-shot poll), then
+     * the blocking call runs; the messages rotate client-side because the server is busy meanwhile.
+     */
+    private void performWithProgress(String kind, int steps, java.util.function.Supplier<ResponseEntity<ScheduleDto>> action) {
+        com.vaadin.flow.component.UI ui = com.vaadin.flow.component.UI.getCurrent();
+        if (ui == null) {
+            perform(action);
+            return;
+        }
+        String[] messages = new String[steps];
+        for (int i = 0; i < steps; i++) {
+            messages[i] = I18n.t("schedule.busy." + kind + "." + (i + 1));
+        }
+        Dialog dialog = new Dialog();
+        dialog.setCloseOnEsc(false);
+        dialog.setCloseOnOutsideClick(false);
+        dialog.addClassName("schedule-busy");
+        Span title = new Span(I18n.t("schedule.busy.title"));
+        title.addClassName("schedule-busy__title");
+        Span message = new Span(messages[0]);
+        message.addClassName("schedule-busy__message");
+        message.getElement().setAttribute("role", "status");
+        message.getElement().setAttribute("aria-live", "polite");
+        ProgressBar bar = new ProgressBar();
+        bar.setIndeterminate(true);
+        dialog.add(new Div(title, bar, message));
+        dialog.open();
+        // Passed as one separator-joined String: executeJs only accepts Serializable scalar parameters.
+        message.getElement().executeJs("const el = this; const m = $0.split('\u0001'); let i = 0;"
+                + " this.__busy = setInterval(() => { i = (i + 1) % m.length; el.textContent = m[i]; }, 2500);",
+                String.join("\u0001", messages));
+        com.vaadin.flow.shared.Registration[] registration = new com.vaadin.flow.shared.Registration[1];
+        ui.setPollInterval(100);
+        registration[0] = ui.addPollListener(event -> {
+            registration[0].remove();
+            ui.setPollInterval(-1);
+            try {
+                perform(action);
+            } finally {
+                message.getElement().executeJs("clearInterval(this.__busy)");
+                dialog.close();
+            }
+        });
     }
 
     private void perform(java.util.function.Supplier<ResponseEntity<ScheduleDto>> action) {

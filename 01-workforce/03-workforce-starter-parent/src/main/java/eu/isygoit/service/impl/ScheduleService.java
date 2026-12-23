@@ -221,7 +221,10 @@ public class ScheduleService extends CodeAssignableTenantService<Long, Schedule,
         Schedule schedule = Schedule.builder().site(site).ruleSet(ruleSet).startDate(start).endDate(end)
                 .optimizationProfile(optimizationProfile)
                 .status(ScheduleStatus.DRAFT).engine(SolverOptions.ENGINE_CP_SAT)
-                .maxTimeSeconds(SolverOptions.DEFAULT_MAX_TIME_SECONDS).seed(SolverOptions.DEFAULT_SEED)
+                .maxTimeSeconds(Boolean.TRUE.equals(request.includeProduction())
+                        ? ScheduleSolverSettingsDto.DEFAULT_PRODUCTION_TIME_SECONDS
+                        : ScheduleSolverSettingsDto.DEFAULT_TIME_SECONDS)
+                .seed(SolverOptions.DEFAULT_SEED)
                 .includeProduction(Boolean.TRUE.equals(request.includeProduction()))
                 .rollingWindowsEnabled(scheduleDays(start, end) > 28)
                 .build();
@@ -294,6 +297,98 @@ public class ScheduleService extends CodeAssignableTenantService<Long, Schedule,
         schedule.setRollingWindowsEnabled(rollingWindowsEnabled
                 || scheduleDays(schedule.getStartDate(), schedule.getEndDate()) > 28);
         return toDto(schedules.save(schedule), tenant);
+    }
+
+    @Transactional(readOnly = true)
+    public ScheduleSolverSettingsDto solverSettings(String tenant, Long id) {
+        Schedule schedule = requireSchedule(tenant, id);
+        return new ScheduleSolverSettingsDto(schedule.getSolverNumWorkers(), schedule.getSolverDeterministic(),
+                schedule.getSolverProfile(), schedule.getSolverFeasibilityMode(), schedule.getSolverGapTolerance(),
+                schedule.getSolverMaxConflicts(), schedule.getSolverLogSearch(),
+                schedule.getSolverKeepIncumbentOnStop(), schedule.getSolverExplainInfeasibility(),
+                schedule.getSolverExplainSeconds(), schedule.getSolverFallbackToTimefold(),
+                schedule.getSolverObjectiveScale(), schedule.getSolverLexicographicMode());
+    }
+
+    /** Validates and stores the Plan Core tuning; a null component keeps the stored value. */
+    public ScheduleSolverSettingsDto updateSolverSettings(String tenant, Long id,
+                                                          ScheduleSolverSettingsDto settings) {
+        Schedule schedule = requireScheduleForUpdate(tenant, id);
+        ensureDraft(schedule);
+        if (settings == null) {
+            throw new BadRequestException("Solver settings are required.");
+        }
+        if (settings.numWorkers() != null) {
+            if (settings.numWorkers() < 1 || settings.numWorkers() > ScheduleSolverSettingsDto.MAX_WORKERS) {
+                throw new BadRequestException("Workers must be between 1 and "
+                        + ScheduleSolverSettingsDto.MAX_WORKERS + ".");
+            }
+            schedule.setSolverNumWorkers(settings.numWorkers());
+        }
+        if (settings.deterministic() != null) {
+            schedule.setSolverDeterministic(settings.deterministic());
+        }
+        if (settings.profile() != null) {
+            schedule.setSolverProfile(enumName(SolverOptions.SolverProfile.class, settings.profile(), "profile"));
+        }
+        if (settings.feasibilityMode() != null) {
+            schedule.setSolverFeasibilityMode(enumName(SolverOptions.FeasibilityMode.class,
+                    settings.feasibilityMode(), "feasibility mode"));
+        }
+        if (settings.lexicographicMode() != null) {
+            schedule.setSolverLexicographicMode(enumName(SolverOptions.LexicographicMode.class,
+                    settings.lexicographicMode(), "lexicographic mode"));
+        }
+        if (settings.gapTolerance() != null) {
+            if (!Double.isFinite(settings.gapTolerance()) || settings.gapTolerance() < 0 || settings.gapTolerance() > 1) {
+                throw new BadRequestException("The gap tolerance must be between 0 and 1.");
+            }
+            schedule.setSolverGapTolerance(settings.gapTolerance());
+        }
+        if (settings.maxConflicts() != null) {
+            if (settings.maxConflicts() < 0) {
+                throw new BadRequestException("The conflict cap cannot be negative.");
+            }
+            schedule.setSolverMaxConflicts(settings.maxConflicts());
+        }
+        if (settings.explainTimeSeconds() != null) {
+            if (settings.explainTimeSeconds() < 1 || settings.explainTimeSeconds() > 600) {
+                throw new BadRequestException("The explanation time must be between 1 and 600 seconds.");
+            }
+            schedule.setSolverExplainSeconds(settings.explainTimeSeconds());
+        }
+        if (settings.objectiveScale() != null) {
+            if (settings.objectiveScale() < 1 || settings.objectiveScale() > SolverOptions.MAX_OBJECTIVE_SCALE) {
+                throw new BadRequestException("The objective scale must be between 1 and "
+                        + SolverOptions.MAX_OBJECTIVE_SCALE + ".");
+            }
+            schedule.setSolverObjectiveScale(settings.objectiveScale());
+        }
+        if (settings.logSearch() != null) {
+            schedule.setSolverLogSearch(settings.logSearch());
+        }
+        if (settings.keepIncumbentOnStop() != null) {
+            schedule.setSolverKeepIncumbentOnStop(settings.keepIncumbentOnStop());
+        }
+        if (settings.explainInfeasibility() != null) {
+            schedule.setSolverExplainInfeasibility(settings.explainInfeasibility());
+        }
+        if (settings.fallbackToTimefold() != null) {
+            if (settings.fallbackToTimefold() && SolverOptions.ENGINE_TIMEFOLD.equals(schedule.getEngine())) {
+                throw new BadRequestException("The Timefold fallback needs the cp_sat or auto engine.");
+            }
+            schedule.setSolverFallbackToTimefold(settings.fallbackToTimefold());
+        }
+        schedules.save(schedule);
+        return solverSettings(tenant, id);
+    }
+
+    private static <E extends Enum<E>> String enumName(Class<E> type, String value, String label) {
+        try {
+            return Enum.valueOf(type, value.trim().toUpperCase(Locale.ROOT)).name();
+        } catch (IllegalArgumentException exception) {
+            throw new BadRequestException("Unknown " + label + ": " + value + ".");
+        }
     }
 
     public ScheduleDto preflight(String tenant, Long id) {
@@ -2612,6 +2707,11 @@ public class ScheduleService extends CodeAssignableTenantService<Long, Schedule,
         return saved;
     }
 
+    private static String shortReason(RuntimeException exception) {
+        String text = String.valueOf(exception.getMessage()).replaceAll("\\s+", " ");
+        return text.length() <= 160 ? text : text.substring(0, 160);
+    }
+
     private void addPlanCoreCapabilityFinding(String tenant, Schedule schedule, PlanningRequest request,
                                               List<ScheduleFinding> result) {
         String engine = request.solverOptions().engine();
@@ -2628,7 +2728,9 @@ public class ScheduleService extends CodeAssignableTenantService<Long, Schedule,
         } catch (RuntimeException exception) {
             log.warn("Plan Core capabilities unavailable for production schedule {}", schedule.getId(), exception);
             result.add(finding(tenant, schedule, "PLAN_CORE_TOO_OLD", ScheduleFindingSeverity.BLOCKING,
-                    "Plan Core capabilities could not be verified; production generation is blocked.",
+                    "Plan Core capabilities could not be verified; production generation is blocked ("
+                            + exception.getClass().getSimpleName() + ": " + shortReason(exception)
+                            + "). Check that plan-service is running and registered in Eureka.",
                     "PlanCore", null));
         }
     }
