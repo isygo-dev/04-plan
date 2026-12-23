@@ -130,15 +130,17 @@ Aujourd'hui un planning = un site. Vue lecture seule agrégeant plusieurs planni
 
 ## 6. Feuille de route priorisée
 
-| Ordre | Lot | Priorité | Prérequis | Palier v5 |
-|---|---|---|---|---|
-| 1 | G1 Explication et pegging | P1 | L3, L4, L10 (livrés, non compilés) | 2 |
-| 2 | G2 Charge, goulots, chemin critique | P1 | L3 ; s'intègre à L11 | 2 |
-| 3 | G9 Replanification pilotée + gel | P2 | L10 | 2 |
-| 4 | G8 What-if libre | P2 | L10-B4, G1 | 2 |
-| 5 | G4 Auxiliaires + option matières | P2 | L5 pour la partie matières | 3 |
-| 6 | G3 Direction (spike puis lot) | P2 | L3 | 3 |
-| 7 | G5, G6, G7, G10 | P3 | L6-B0, L9 | 3 |
+| Ordre | Lot | Priorité | Prérequis | Palier v5 | Statut (2026-12-23) | Story de la roadmap |
+|---|---|---|---|---|---|---|
+| 1 | G1 Explication et pegging | P1 | L3, L4, L10 (livrés, compilés et testés) | 2 | 🟡 S1/S2 partiels, S3 ⬜ | R2 |
+| 2 | G2 Charge, goulots, chemin critique | P1 | L3 ; s'intègre à L11 | 2 | 🟡 S1 partiel, S2 ⬜ | R3 |
+| 3 | G9 Replanification pilotée + gel | P2 | L10 | 2 | 🟡 S1/S2 partiels, S3 ⬜ | R4 |
+| 4 | G8 What-if libre | P2 | L10-B4, G1 | 2 | ⬜ | R5 |
+| 5 | G4 Auxiliaires + option matières | P2 | L5 pour la partie matières | 3 | ⬜ | R6 |
+| 6 | G3 Direction (spike puis lot) | P2 | L3 | 3 | ⛔ spike conclu négatif : non livrable | R8 |
+| 7 | G7, G5, G6, G10 | P3 | L6-B0, L9 | 3 | ⬜ | R7 |
+
+Le détail des stories restantes est dans `remaining-work-roadmap.md` (R1 à R8).
 
 **Critère de passage** : G1 et G2 sont lisibles par un planificateur sur S2 **avant** d'engager G8/G9. Ordre déterminé par la valeur et par le fait que G1/G2 ne demandent **aucune** évolution de Plan Core.
 

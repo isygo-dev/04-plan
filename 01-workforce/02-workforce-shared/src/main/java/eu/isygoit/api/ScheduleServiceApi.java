@@ -93,6 +93,19 @@ public interface ScheduleServiceApi {
     @GetMapping("/{id}/production/employees")
     ResponseEntity<List<ScheduleProductionEmployeeDto>> productionEmployees(@PathVariable("id") Long id);
 
+    @GetMapping("/{id}/stability-report")
+    ResponseEntity<ScheduleStabilityReportDto> stabilityReport(@PathVariable("id") Long id);
+
+    @GetMapping("/{id}/production/skill-capacity-weeks")
+    ResponseEntity<List<ScheduleSkillCapacityWeekDto>> productionSkillCapacityWeeks(@PathVariable("id") Long id);
+
+    @GetMapping("/{id}/production/bottlenecks")
+    ResponseEntity<List<ScheduleBottleneckDto>> productionBottlenecks(@PathVariable("id") Long id);
+
+    @GetMapping("/{id}/production/critical-path")
+    ResponseEntity<List<ScheduleCriticalPathDto>> productionCriticalPaths(@PathVariable("id") Long id,
+            @RequestParam(value = "orderId", required = false) Long orderId);
+
     @GetMapping("/{id}/production/dependency-graph")
     ResponseEntity<ScheduleDependencyGraphDto> productionDependencyGraph(@PathVariable("id") Long id);
 

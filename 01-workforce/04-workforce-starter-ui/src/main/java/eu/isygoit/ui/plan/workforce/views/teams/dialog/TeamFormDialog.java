@@ -17,7 +17,6 @@ import eu.isygoit.dto.data.TeamDto;
 import eu.isygoit.dto.data.TeamMembershipDto;
 import eu.isygoit.i18n.I18n;
 import eu.isygoit.plan.feign.aps.ApsProjectFeignService;
-import eu.isygoit.plan.feign.aps.ApsProjectRef;
 import eu.isygoit.plan.feign.workforce.EmployeeFeignService;
 import eu.isygoit.plan.feign.workforce.SiteFeignService;
 import eu.isygoit.plan.feign.workforce.TeamFeignService;
@@ -32,6 +31,7 @@ import org.springframework.util.StringUtils;
 
 import java.util.ArrayList;
 import java.util.List;
+import eu.isygoit.dto.data.ProjectDto;
 
 @Slf4j
 public final class TeamFormDialog extends AbstractEditionDialog {
@@ -42,7 +42,7 @@ public final class TeamFormDialog extends AbstractEditionDialog {
     private final TextField nameField = new TextField();
     private final ComboBox<SiteDto> siteField = new ComboBox<>();
     private final ComboBox<EmployeeMinDto> managerField = new ComboBox<>();
-    private final ComboBox<ApsProjectRef> homeProjectField = new ComboBox<>();
+    private final ComboBox<ProjectDto> homeProjectField = new ComboBox<>();
     private final Checkbox activeField = new Checkbox();
     private final VerticalLayout memberRows = new VerticalLayout();
     private List<EmployeeMinDto> employees = List.of();
@@ -76,7 +76,7 @@ public final class TeamFormDialog extends AbstractEditionDialog {
         managerField.setTooltipText(I18n.t("workforce.dialog.tooltip.manager"));
         managerField.setItemLabelGenerator(EmployeeMinDto::getFullName);
         homeProjectField.setLabel(I18n.t("team.field.homeProject"));
-        homeProjectField.setItemLabelGenerator(ApsProjectRef::getName);
+        homeProjectField.setItemLabelGenerator(ProjectDto::getName);
         homeProjectField.setClearButtonVisible(true);
         activeField.setLabel(I18n.t("team.field.active"));
         activeField.setTooltipText(I18n.t("workforce.dialog.tooltip.active"));

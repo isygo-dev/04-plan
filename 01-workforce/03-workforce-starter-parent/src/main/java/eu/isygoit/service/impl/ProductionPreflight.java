@@ -3,7 +3,6 @@ package eu.isygoit.service.impl;
 import eu.isygoit.dto.request.Task;
 import eu.isygoit.enums.ScheduleFindingSeverity;
 import eu.isygoit.model.*;
-import eu.isygoit.remote.aps.*;
 
 import java.time.DayOfWeek;
 import java.time.LocalDate;
@@ -11,6 +10,18 @@ import java.time.format.DateTimeParseException;
 import java.time.temporal.ChronoUnit;
 import java.time.temporal.TemporalAdjusters;
 import java.util.*;
+import eu.isygoit.dto.data.ProductionLineDto;
+import eu.isygoit.dto.data.ProductionModelDto;
+import eu.isygoit.dto.data.MaterialDto;
+import eu.isygoit.dto.data.LineDependencyDto;
+import eu.isygoit.dto.data.LineNeedMachineDto;
+import eu.isygoit.dto.data.LineMaterialFlowDto;
+import eu.isygoit.dto.data.ProjectDto;
+import eu.isygoit.dto.data.LineShiftDto;
+import eu.isygoit.enums.LineDependencyType;
+import eu.isygoit.enums.LineMaterialDirection;
+import eu.isygoit.enums.MaterialKind;
+import eu.isygoit.enums.TargetPeriod;
 
 final class ProductionPreflight {
 
@@ -35,7 +46,7 @@ final class ProductionPreflight {
             "DEPENDENCY_ON_INACTIVE_LINE",
             "QUANTITY_DEPENDENCY_MATERIAL_MISSING");
 
-    List<Finding> inspect(Schedule schedule, ApsProductionModel model, List<Machine> machines,
+    List<Finding> inspect(Schedule schedule, ProductionModelDto model, List<Machine> machines,
                           List<ShiftTemplate> shifts, List<Skill> skills,
                           List<MachineShiftRequirement> requirements, List<String> builderWarnings,
                           List<Task> candidateTasks) {
@@ -48,7 +59,7 @@ final class ProductionPreflight {
         Map<Long, Machine> machinesById = index(machines, Machine::getId);
         Map<Long, ShiftTemplate> shiftsById = index(shifts, ShiftTemplate::getId);
         Map<Long, Skill> skillsById = index(skills, Skill::getId);
-        List<ApsProductionLine> lines = model.getLines() == null ? List.of() : model.getLines();
+        List<ProductionLineDto> lines = model.getLines() == null ? List.of() : model.getLines();
 
         if (!Objects.equals(model.getSiteId(), siteId) || schedule.getSite() == null
                 || !Boolean.TRUE.equals(schedule.getSite().getActive())) {
@@ -64,22 +75,22 @@ final class ProductionPreflight {
         }
 
         Set<Long> activeLineIds = new HashSet<>();
-        Map<Long, ApsProductionLine> linesById = new HashMap<>();
-        for (ApsProductionLine line : lines) {
+        Map<Long, ProductionLineDto> linesById = new HashMap<>();
+        for (ProductionLineDto line : lines) {
             if (line != null && Boolean.TRUE.equals(line.getActive())
                     && Objects.equals(line.getSiteId(), siteId) && line.getId() != null) {
                 activeLineIds.add(line.getId());
                 linesById.put(line.getId(), line);
             }
         }
-        Map<Long, ApsMaterial> materialsById = new HashMap<>();
-        for (ApsMaterial material : safe(model.getMaterials())) {
+        Map<Long, MaterialDto> materialsById = new HashMap<>();
+        for (MaterialDto material : safe(model.getMaterials())) {
             if (material != null && material.getId() != null) {
                 materialsById.put(material.getId(), material);
             }
         }
 
-        for (ApsProductionLine line : lines) {
+        for (ProductionLineDto line : lines) {
             if (line == null || !Boolean.TRUE.equals(line.getActive())) {
                 continue;
             }
@@ -107,7 +118,7 @@ final class ProductionPreflight {
                 continue;
             }
             if ("SHARED_MATERIAL_WITHOUT_RESERVATION".equals(parts[0])) {
-                ApsMaterial material = materialsById.get(parseLong(parts[1]));
+                MaterialDto material = materialsById.get(parseLong(parts[1]));
                 result.add(new Finding(parts[0], ScheduleFindingSeverity.WARNING,
                         "Material " + (material == null ? parts[1] : material.getName())
                                 + " is consumed by multiple projects without a reservation for each project.",
@@ -118,7 +129,7 @@ final class ProductionPreflight {
                 continue;
             }
             Long lineId = parseLong(parts[1]);
-            ApsProductionLine line = lines.stream().filter(Objects::nonNull)
+            ProductionLineDto line = lines.stream().filter(Objects::nonNull)
                     .filter(value -> Objects.equals(value.getId(), lineId)).findFirst().orElse(null);
             String objectId = lineId == null ? parts[1] : lineId.toString();
             if (parts.length > 2 && ("LINE_NO_QUALIFIED_OPERATOR".equals(parts[0])
@@ -141,8 +152,8 @@ final class ProductionPreflight {
         return PRODUCTION_WARNINGS.contains(separator < 0 ? warning : warning.substring(0, separator));
     }
 
-    private void checkProject(List<Finding> result, ApsProductionModel model, ApsProductionLine line, Long siteId) {
-        ApsProject project = line.getProject();
+    private void checkProject(List<Finding> result, ProductionModelDto model, ProductionLineDto line, Long siteId) {
+        ProjectDto project = line.getProject();
         if (project == null || project.getId() == null || !Boolean.TRUE.equals(project.getActive())
                 || !Objects.equals(project.getSiteId(), siteId)
                 || model.getProjects() == null || model.getProjects().stream().noneMatch(value ->
@@ -154,16 +165,16 @@ final class ProductionPreflight {
         }
     }
 
-    private void checkLineReferences(List<Finding> result, ApsProductionLine line, Long siteId,
+    private void checkLineReferences(List<Finding> result, ProductionLineDto line, Long siteId,
                                      Map<Long, Machine> machines, Map<Long, ShiftTemplate> shifts,
                                      Map<Long, Skill> skills, List<MachineShiftRequirement> requirements,
-                                     Map<Long, ApsMaterial> materials) {
+                                     Map<Long, MaterialDto> materials) {
         if (line.getMachineNeeds() == null || line.getMachineNeeds().isEmpty()) {
             add(result, "LINE_WITHOUT_MACHINE_NEED", ScheduleFindingSeverity.BLOCKING,
                     lineLabel(line) + " has no machine need.", "ProductionLine", line.getId());
         }
         Set<Long> referencedMachines = new TreeSet<>();
-        for (ApsLineNeedMachine reference : safe(line.getNeedMachines())) {
+        for (LineNeedMachineDto reference : safe(line.getNeedMachines())) {
             Long machineId = reference == null ? null : reference.getMachineId();
             Machine machine = machines.get(machineId);
             if (machineId == null || machine == null || !Boolean.TRUE.equals(machine.getActive())
@@ -190,7 +201,7 @@ final class ProductionPreflight {
                         "Machine", machineId);
             }
         }
-        for (ApsLineShift reference : safe(line.getAllowedShifts())) {
+        for (LineShiftDto reference : safe(line.getAllowedShifts())) {
             Long shiftId = reference == null ? null : reference.getShiftTemplateId();
             ShiftTemplate shift = shifts.get(shiftId);
             if (shiftId == null || shift == null || !Boolean.TRUE.equals(shift.getActive())
@@ -208,14 +219,14 @@ final class ProductionPreflight {
                         "Skill", line.getSupervisorSkillId());
             }
         }
-        for (ApsLineMaterialFlow flow : safe(line.getMaterialFlows())) {
-            ApsMaterial material = flow == null ? null : materials.get(flow.getMaterialId());
+        for (LineMaterialFlowDto flow : safe(line.getMaterialFlows())) {
+            MaterialDto material = flow == null ? null : materials.get(flow.getMaterialId());
             if (flow == null || flow.getMaterialId() == null || flow.getDirection() == null
                     || flow.getQuantityPerRun() == null || flow.getQuantityPerRun().signum() <= 0
                     || material == null || !Boolean.TRUE.equals(material.getActive())
                     || !Objects.equals(material.getSiteId(), siteId)
-                    || flow.getDirection() == ApsLineMaterialDirection.OUTPUT
-                    && material.getKind() != ApsMaterialKind.COMPONENT) {
+                    || flow.getDirection() == LineMaterialDirection.OUTPUT
+                    && material.getKind() != MaterialKind.COMPONENT) {
                 add(result, "PRODUCTION_REFERENCE_BROKEN", ScheduleFindingSeverity.BLOCKING,
                         lineLabel(line) + " references a missing, invalid or cross-site material flow.",
                         "Material", flow == null ? null : flow.getMaterialId());
@@ -245,20 +256,20 @@ final class ProductionPreflight {
         }
     }
 
-    private void checkDependencies(List<Finding> result, ApsProductionLine line, Set<Long> activeLineIds,
-                                   Map<Long, ApsProductionLine> linesById, Map<Long, ApsMaterial> materials) {
-        for (ApsLineDependency dependency : safe(line.getDependencies())) {
+    private void checkDependencies(List<Finding> result, ProductionLineDto line, Set<Long> activeLineIds,
+                                   Map<Long, ProductionLineDto> linesById, Map<Long, MaterialDto> materials) {
+        for (LineDependencyDto dependency : safe(line.getDependencies())) {
             if (dependency == null) {
                 continue;
             }
-            if (dependency.getType() == ApsLineDependencyType.QUANTITY) {
-                ApsProductionLine upstream = linesById.get(dependency.getUpstreamLineId());
+            if (dependency.getType() == LineDependencyType.QUANTITY) {
+                ProductionLineDto upstream = linesById.get(dependency.getUpstreamLineId());
                 long outputCount = upstream == null ? 0 : safe(upstream.getMaterialFlows()).stream()
                         .filter(Objects::nonNull)
-                        .filter(flow -> flow.getDirection() == ApsLineMaterialDirection.OUTPUT)
+                        .filter(flow -> flow.getDirection() == LineMaterialDirection.OUTPUT)
                         .filter(flow -> {
-                            ApsMaterial material = materials.get(flow.getMaterialId());
-                            return material != null && material.getKind() == ApsMaterialKind.COMPONENT;
+                            MaterialDto material = materials.get(flow.getMaterialId());
+                            return material != null && material.getKind() == MaterialKind.COMPONENT;
                         }).count();
                 if (!activeLineIds.contains(dependency.getUpstreamLineId()) || outputCount != 1
                         || dependency.getQuantityThreshold() == null || dependency.getQuantityThreshold() < 1) {
@@ -275,11 +286,11 @@ final class ProductionPreflight {
         }
     }
 
-    private void checkTarget(List<Finding> result, Schedule schedule, ApsProductionLine line, List<Task> tasks) {
+    private void checkTarget(List<Finding> result, Schedule schedule, ProductionLineDto line, List<Task> tasks) {
         if (line.getTargetQuantity() == null || line.getTargetQuantity() <= 0 || line.getTargetPeriod() == null) {
             return;
         }
-        int periodDays = line.getTargetPeriod() == ApsTargetPeriod.WEEK ? 7 : 1;
+        int periodDays = line.getTargetPeriod() == TargetPeriod.WEEK ? 7 : 1;
         LocalDate firstPeriod = periodDays == 7
                 ? schedule.getStartDate().with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))
                 : schedule.getStartDate();
@@ -322,7 +333,7 @@ final class ProductionPreflight {
         };
     }
 
-    private String warningMessage(String code, ApsProductionLine line, String detail) {
+    private String warningMessage(String code, ProductionLineDto line, String detail) {
         String label = line == null ? "Production line " : lineLabel(line) + " ";
         return switch (code) {
             case "LINE_WITHOUT_MACHINE_NEED" -> label + "has no machine need.";
@@ -347,7 +358,7 @@ final class ProductionPreflight {
         };
     }
 
-    private String lineLabel(ApsProductionLine line) {
+    private String lineLabel(ProductionLineDto line) {
         String name = line.getName() == null || line.getName().isBlank()
                 ? Objects.toString(line.getCode(), "line " + line.getId()) : line.getName();
         return "Production line " + name;

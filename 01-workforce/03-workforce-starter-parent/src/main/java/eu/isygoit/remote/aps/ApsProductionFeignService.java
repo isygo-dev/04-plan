@@ -7,6 +7,9 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 
 import java.util.List;
+import eu.isygoit.dto.data.ProductionModelDto;
+import eu.isygoit.dto.data.ProductionModelSummaryDto;
+import eu.isygoit.dto.data.LineUsageDto;
 
 /**
  * Read-only access to the APS production data (anti-corruption layer: no Maven dependency on the APS modules).
@@ -18,11 +21,11 @@ import java.util.List;
 public interface ApsProductionFeignService {
 
     @GetMapping
-    ResponseEntity<ApsProductionModel> getModel(@RequestParam("siteId") Long siteId);
+    ResponseEntity<ProductionModelDto> getModel(@RequestParam("siteId") Long siteId);
 
     @GetMapping("/summary")
-    ResponseEntity<ApsProductionModelSummary> getSummary(@RequestParam("siteId") Long siteId);
+    ResponseEntity<ProductionModelSummaryDto> getSummary(@RequestParam("siteId") Long siteId);
 
     @GetMapping("/machine-usage")
-    ResponseEntity<List<ApsLineUsage>> getMachineUsage(@RequestParam("machineId") Long machineId);
+    ResponseEntity<List<LineUsageDto>> getMachineUsage(@RequestParam("machineId") Long machineId);
 }

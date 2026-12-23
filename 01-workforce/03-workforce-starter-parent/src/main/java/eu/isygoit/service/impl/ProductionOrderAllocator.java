@@ -3,11 +3,6 @@ package eu.isygoit.service.impl;
 import eu.isygoit.model.Schedule;
 import eu.isygoit.model.ScheduleLineRun;
 import eu.isygoit.model.ScheduleOrderAllocation;
-import eu.isygoit.remote.aps.ApsProductionActual;
-import eu.isygoit.remote.aps.ApsProductionLine;
-import eu.isygoit.remote.aps.ApsProductionModel;
-import eu.isygoit.remote.aps.ApsProductionOrder;
-import eu.isygoit.remote.aps.ApsProductionPriority;
 
 import java.time.LocalDate;
 import java.time.temporal.ChronoUnit;
@@ -17,6 +12,11 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import eu.isygoit.dto.data.ProductionActualDto;
+import eu.isygoit.dto.data.ProductionLineDto;
+import eu.isygoit.dto.data.ProductionModelDto;
+import eu.isygoit.dto.data.ProductionOrderDto;
+import eu.isygoit.enums.ProductionPriority;
 
 /**
  * Allocates imported, machine-adjusted production quantities to APS orders in due-date and priority order.
@@ -26,9 +26,9 @@ final class ProductionOrderAllocator {
     private ProductionOrderAllocator() {
     }
 
-    static List<ScheduleOrderAllocation> allocate(String tenant, Schedule schedule, ApsProductionModel model,
+    static List<ScheduleOrderAllocation> allocate(String tenant, Schedule schedule, ProductionModelDto model,
                                                    List<ScheduleLineRun> runs) {
-        Map<Long, ApsProductionLine> linesById = new HashMap<>();
+        Map<Long, ProductionLineDto> linesById = new HashMap<>();
         model.getLines().stream().filter(line -> line.getId() != null)
                 .forEach(line -> linesById.put(line.getId(), line));
         Map<Long, List<ScheduleLineRun>> runsByLine = new HashMap<>();
@@ -39,7 +39,7 @@ final class ProductionOrderAllocator {
                 .thenComparing(ScheduleLineRun::getSourceTaskId, Comparator.nullsLast(String::compareTo));
         runsByLine.values().forEach(lineRuns -> lineRuns.sort(runOrder));
 
-        Map<Long, List<ApsProductionOrder>> ordersByLine = new HashMap<>();
+        Map<Long, List<ProductionOrderDto>> ordersByLine = new HashMap<>();
         model.getOrders().stream()
                 .filter(order -> order.getId() != null && order.getLine() != null
                         && order.getLine().getId() != null && order.getQuantity() != null
@@ -49,27 +49,27 @@ final class ProductionOrderAllocator {
                         .add(order));
 
         List<ScheduleOrderAllocation> allocations = new ArrayList<>();
-        for (Map.Entry<Long, List<ApsProductionOrder>> entry : ordersByLine.entrySet()) {
-            ApsProductionLine line = linesById.get(entry.getKey());
+        for (Map.Entry<Long, List<ProductionOrderDto>> entry : ordersByLine.entrySet()) {
+            ProductionLineDto line = linesById.get(entry.getKey());
             if (line == null) {
                 continue;
             }
-            List<ApsProductionOrder> orders = entry.getValue();
-            orders.sort(Comparator.comparing(ApsProductionOrder::getDueDate)
+            List<ProductionOrderDto> orders = entry.getValue();
+            orders.sort(Comparator.comparing(ProductionOrderDto::getDueDate)
                     .thenComparing((left, right) -> Integer.compare(
                             ProductionRequestBuilder.prizeWeight(right.getPriority()),
                             ProductionRequestBuilder.prizeWeight(left.getPriority())))
-                    .thenComparing(ApsProductionOrder::getId));
+                    .thenComparing(ProductionOrderDto::getId));
             List<ScheduleLineRun> lineRuns = runsByLine.getOrDefault(entry.getKey(), List.of());
-            List<ApsProductionActual> lineActuals = model.getActuals() == null ? List.of()
+            List<ProductionActualDto> lineActuals = model.getActuals() == null ? List.of()
                     : model.getActuals().stream()
                     .filter(actual -> Objects.equals(actual.getLineId(), entry.getKey()))
                     .filter(actual -> actual.getWorkDate() != null
                             && !actual.getWorkDate().isAfter(schedule.getEndDate()))
-                    .sorted(Comparator.comparing(ApsProductionActual::getWorkDate)
-                            .thenComparing(ApsProductionActual::getShiftTemplateId,
+                    .sorted(Comparator.comparing(ProductionActualDto::getWorkDate)
+                            .thenComparing(ProductionActualDto::getShiftTemplateId,
                                     Comparator.nullsLast(Long::compareTo))
-                            .thenComparing(ApsProductionActual::getId, Comparator.nullsLast(Long::compareTo)))
+                            .thenComparing(ProductionActualDto::getId, Comparator.nullsLast(Long::compareTo)))
                     .toList();
             long totalQuantity = 0;
             for (ScheduleLineRun run : lineRuns) {
@@ -83,12 +83,12 @@ final class ProductionOrderAllocator {
             }
             long consumedForecast = 0;
             long unallocatedActual = lineActuals.stream()
-                    .map(ApsProductionActual::getProducedQuantity)
+                    .map(ProductionActualDto::getProducedQuantity)
                     .filter(Objects::nonNull)
                     .mapToLong(Long::longValue)
                     .sum();
             boolean allocationBlocked = false;
-            for (ApsProductionOrder order : orders) {
+            for (ProductionOrderDto order : orders) {
                 long requested = order.getQuantity();
                 long actualAllocated = Math.min(unallocatedActual, requested);
                 unallocatedActual -= actualAllocated;
@@ -134,10 +134,10 @@ final class ProductionOrderAllocator {
         return allocations;
     }
 
-    private static ApsProductionPriority effectivePriority(ApsProductionOrder order, ApsProductionLine line) {
+    private static ProductionPriority effectivePriority(ProductionOrderDto order, ProductionLineDto line) {
         return order.getPriority() != null ? order.getPriority()
                 : line.getProject() == null || line.getProject().getPriority() == null
-                ? ApsProductionPriority.NORMAL : line.getProject().getPriority();
+                ? ProductionPriority.NORMAL : line.getProject().getPriority();
     }
 
     private static LocalDate completionDateFromRuns(List<ScheduleLineRun> runs, long requiredQuantity) {
@@ -155,9 +155,9 @@ final class ProductionOrderAllocator {
         return null;
     }
 
-    private static LocalDate completionDateFromActuals(List<ApsProductionActual> actuals, long requiredQuantity) {
+    private static LocalDate completionDateFromActuals(List<ProductionActualDto> actuals, long requiredQuantity) {
         long produced = 0;
-        for (ApsProductionActual actual : actuals) {
+        for (ProductionActualDto actual : actuals) {
             produced += Objects.requireNonNullElse(actual.getProducedQuantity(), 0L);
             if (produced >= requiredQuantity) {
                 return actual.getWorkDate();

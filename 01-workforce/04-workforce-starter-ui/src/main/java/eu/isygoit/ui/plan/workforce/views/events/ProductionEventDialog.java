@@ -19,9 +19,7 @@ import eu.isygoit.dto.data.TeamDto;
 import eu.isygoit.enums.IEnumEmployeeStatus;
 import eu.isygoit.enums.ProductionEventType;
 import eu.isygoit.i18n.I18n;
-import eu.isygoit.plan.feign.aps.ApsProductionLineOption;
 import eu.isygoit.plan.feign.aps.ApsProductionModelFeignService;
-import eu.isygoit.plan.feign.aps.ApsProductionModelView;
 import eu.isygoit.plan.feign.workforce.EmployeeFeignService;
 import eu.isygoit.plan.feign.workforce.MachineFeignService;
 import eu.isygoit.plan.feign.workforce.ProductionEventFeignService;
@@ -31,8 +29,9 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.ResponseEntity;
 
 import java.time.LocalDateTime;
-import java.util.List;
 import java.util.Objects;
+import eu.isygoit.dto.data.ProductionLineDto;
+import eu.isygoit.dto.data.ProductionModelDto;
 
 @Slf4j
 final class ProductionEventDialog extends Dialog {
@@ -49,7 +48,7 @@ final class ProductionEventDialog extends Dialog {
     private final ComboBox<EmployeeMinDto> employee = new ComboBox<>();
     private final ComboBox<MachineDto> machine = new ComboBox<>();
     private final ComboBox<TeamDto> team = new ComboBox<>();
-    private final ComboBox<ApsProductionLineOption> line = new ComboBox<>();
+    private final ComboBox<ProductionLineDto> line = new ComboBox<>();
     private final IntegerField quantity = new IntegerField();
     private final TextArea comment = new TextArea();
 
@@ -141,8 +140,8 @@ final class ProductionEventDialog extends Dialog {
                             && Objects.equals(value.getSite().getId(), schedule.siteId()))
                     .toList());
 
-            ResponseEntity<ApsProductionModelView> modelResponse = productionModels.getModel(schedule.siteId());
-            ApsProductionModelView model = modelResponse == null ? null : modelResponse.getBody();
+            ResponseEntity<ProductionModelDto> modelResponse = productionModels.getModel(schedule.siteId());
+            ProductionModelDto model = modelResponse == null ? null : modelResponse.getBody();
             if (modelResponse == null || !modelResponse.getStatusCode().is2xxSuccessful()
                     || model == null || model.getLines() == null) {
                 throw new IllegalStateException("No APS production model response");

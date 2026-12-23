@@ -8,12 +8,6 @@ import eu.isygoit.model.ScheduleAssignment;
 import eu.isygoit.model.ScheduleLineRun;
 import eu.isygoit.model.ShiftTemplate;
 import eu.isygoit.model.Site;
-import eu.isygoit.remote.aps.ApsLineDependency;
-import eu.isygoit.remote.aps.ApsLineDependencyType;
-import eu.isygoit.remote.aps.ApsLineMachineNeed;
-import eu.isygoit.remote.aps.ApsLineNeedMachine;
-import eu.isygoit.remote.aps.ApsProductionLine;
-import eu.isygoit.remote.aps.ApsProductionModel;
 import org.junit.jupiter.api.Test;
 
 import java.time.Instant;
@@ -23,6 +17,12 @@ import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import eu.isygoit.dto.data.LineDependencyDto;
+import eu.isygoit.enums.LineDependencyType;
+import eu.isygoit.dto.data.LineMachineNeedDto;
+import eu.isygoit.dto.data.LineNeedMachineDto;
+import eu.isygoit.dto.data.ProductionLineDto;
+import eu.isygoit.dto.data.ProductionModelDto;
 
 class ProductionVerifierTest {
 
@@ -33,11 +33,11 @@ class ProductionVerifierTest {
         LocalDate day = LocalDate.of(2026, 9, 7);
         ShiftTemplate shift = shift();
         Schedule schedule = schedule(day);
-        ApsProductionLine downstream = line(2L, "press", 1, 60L);
-        downstream.setDependencies(List.of(dependency(1L, ApsLineDependencyType.SIMULTANEOUS, null)));
+        ProductionLineDto downstream = line(2L, "press", 1, 60L);
+        downstream.setDependencies(List.of(dependency(1L, LineDependencyType.SIMULTANEOUS, null)));
 
         List<ScheduleLineRun> runs = List.of(run(schedule, 2L, day, shift));
-        ApsProductionModel model = model(List.of(line(1L, null, 0, null), downstream));
+        ProductionModelDto model = model(List.of(line(1L, null, 0, null), downstream));
         List<ScheduleVerifier.Violation> violations = verifyThroughScheduleVerifier(schedule, List.of(), runs,
                 model, List.of());
 
@@ -53,8 +53,8 @@ class ProductionVerifierTest {
         Machine machine = Machine.builder().id(60L).site(Site.builder().id(10L).build())
                 .capacity(1).active(true).build();
         MachineShiftRequirement requirement = requirement(machine, shift, 1);
-        ApsProductionLine firstLine = line(1L, "press", 1, 60L);
-        ApsProductionLine secondLine = line(2L, "press", 1, 60L);
+        ProductionLineDto firstLine = line(1L, "press", 1, 60L);
+        ProductionLineDto secondLine = line(2L, "press", 1, 60L);
         List<ScheduleLineRun> runs = List.of(run(schedule, 1L, day, shift), run(schedule, 2L, day, shift));
         List<ScheduleAssignment> assignments = List.of(
                 operatorAssignment(schedule, 1L, day, shift, machine),
@@ -73,7 +73,7 @@ class ProductionVerifierTest {
         ShiftTemplate shift = shift();
         Schedule schedule = schedule(day);
         Machine machine = Machine.builder().id(60L).capacity(1).active(true).build();
-        ApsProductionLine line = line(1L, "press", 2, 60L);
+        ProductionLineDto line = line(1L, "press", 2, 60L);
 
         List<ScheduleVerifier.Violation> violations = verifier.verify(schedule, List.of(),
                 List.of(run(schedule, 1L, day, shift)), model(List.of(line)),
@@ -114,17 +114,17 @@ class ProductionVerifierTest {
                 .dayType(CoverageDayType.EVERY_DAY).operatorCount(operators).active(true).build();
     }
 
-    private ApsProductionLine line(Long id, String needLabel, int machineCount, Long machineId) {
-        ApsProductionLine line = new ApsProductionLine();
+    private ProductionLineDto line(Long id, String needLabel, int machineCount, Long machineId) {
+        ProductionLineDto line = new ProductionLineDto();
         line.setId(id);
         line.setSiteId(10L);
         line.setActive(true);
         if (needLabel != null) {
-            ApsLineMachineNeed need = new ApsLineMachineNeed();
+            LineMachineNeedDto need = new LineMachineNeedDto();
             need.setLabel(needLabel);
             need.setMachineCount(machineCount);
             line.setMachineNeeds(List.of(need));
-            ApsLineNeedMachine compatible = new ApsLineNeedMachine();
+            LineNeedMachineDto compatible = new LineNeedMachineDto();
             compatible.setNeedLabel(needLabel);
             compatible.setMachineId(machineId);
             line.setNeedMachines(List.of(compatible));
@@ -132,16 +132,16 @@ class ProductionVerifierTest {
         return line;
     }
 
-    private ApsLineDependency dependency(Long upstreamId, ApsLineDependencyType type, Integer offset) {
-        ApsLineDependency dependency = new ApsLineDependency();
+    private LineDependencyDto dependency(Long upstreamId, LineDependencyType type, Integer offset) {
+        LineDependencyDto dependency = new LineDependencyDto();
         dependency.setUpstreamLineId(upstreamId);
         dependency.setType(type);
         dependency.setShiftOffset(offset);
         return dependency;
     }
 
-    private ApsProductionModel model(List<ApsProductionLine> lines) {
-        ApsProductionModel model = new ApsProductionModel();
+    private ProductionModelDto model(List<ProductionLineDto> lines) {
+        ProductionModelDto model = new ProductionModelDto();
         model.setSiteId(10L);
         model.setLines(lines);
         return model;
@@ -161,7 +161,7 @@ class ProductionVerifierTest {
 
     private List<ScheduleVerifier.Violation> verifyThroughScheduleVerifier(
             Schedule schedule, List<ScheduleAssignment> assignments, List<ScheduleLineRun> runs,
-            ApsProductionModel model, List<MachineShiftRequirement> requirements) {
+            ProductionModelDto model, List<MachineShiftRequirement> requirements) {
         return new ScheduleVerifier().verify(schedule, assignments, List.of(), List.of(), List.of(), List.of(),
                 List.of(), List.of(), requirements, List.of(), model, runs);
     }

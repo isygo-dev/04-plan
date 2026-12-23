@@ -15,9 +15,6 @@ import com.vaadin.flow.component.textfield.BigDecimalField;
 import eu.isygoit.dto.data.ScheduleDto;
 import eu.isygoit.dto.data.ScheduleMaterialReservationDto;
 import eu.isygoit.i18n.I18n;
-import eu.isygoit.plan.feign.aps.ApsMaterialRef;
-import eu.isygoit.plan.feign.aps.ApsProductionModelView;
-import eu.isygoit.plan.feign.aps.ApsProjectRef;
 import eu.isygoit.plan.feign.aps.ApsProductionModelFeignService;
 import eu.isygoit.plan.feign.workforce.ScheduleFeignService;
 import eu.isygoit.ui.common.notification.AppNotifications;
@@ -25,9 +22,11 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.ResponseEntity;
 
 import java.math.BigDecimal;
-import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
+import eu.isygoit.dto.data.MaterialDto;
+import eu.isygoit.dto.data.ProductionModelDto;
+import eu.isygoit.dto.data.ProjectDto;
 
 @Slf4j
 final class ScheduleMaterialReservationEditor extends Div {
@@ -36,8 +35,8 @@ final class ScheduleMaterialReservationEditor extends Div {
     private final ScheduleFeignService service;
     private final ApsProductionModelFeignService productionModels;
     private final Grid<ScheduleMaterialReservationDto> grid = new Grid<>(ScheduleMaterialReservationDto.class, false);
-    private List<ApsProjectRef> projects = List.of();
-    private List<ApsMaterialRef> materials = List.of();
+    private List<ProjectDto> projects = List.of();
+    private List<MaterialDto> materials = List.of();
 
     ScheduleMaterialReservationEditor(ScheduleDto schedule, ScheduleFeignService service,
                                       ApsProductionModelFeignService productionModels) {
@@ -65,7 +64,7 @@ final class ScheduleMaterialReservationEditor extends Div {
 
     private void loadReferenceData() {
         try {
-            ResponseEntity<ApsProductionModelView> response = productionModels.getModel(schedule.siteId());
+            ResponseEntity<ProductionModelDto> response = productionModels.getModel(schedule.siteId());
             if (response == null || !response.getStatusCode().is2xxSuccessful() || response.getBody() == null) {
                 throw new IllegalStateException("APS returned no production model.");
             }
@@ -114,13 +113,13 @@ final class ScheduleMaterialReservationEditor extends Div {
         dialog.setHeaderTitle(I18n.t(existing == null
                 ? "schedule.materialReservation.create" : "schedule.materialReservation.edit"));
         dialog.setWidth("min(34rem, 95vw)");
-        ComboBox<ApsProjectRef> project = new ComboBox<>(
+        ComboBox<ProjectDto> project = new ComboBox<>(
                 I18n.t("schedule.materialReservation.project"));
         project.setItems(projects);
         project.setItemLabelGenerator(value -> Objects.toString(value.getCode(), "")
                 + " — " + Objects.toString(value.getName(), ""));
         project.setRequired(true);
-        ComboBox<ApsMaterialRef> material = new ComboBox<>(
+        ComboBox<MaterialDto> material = new ComboBox<>(
                 I18n.t("schedule.materialReservation.material"));
         material.setItems(materials);
         material.setItemLabelGenerator(value -> Objects.toString(value.getCode(), "")
@@ -150,8 +149,8 @@ final class ScheduleMaterialReservationEditor extends Div {
         dialog.open();
     }
 
-    private void save(Dialog dialog, ScheduleMaterialReservationDto existing, ApsProjectRef project,
-                      ApsMaterialRef material, java.time.LocalDate date, BigDecimal quantity) {
+    private void save(Dialog dialog, ScheduleMaterialReservationDto existing, ProjectDto project,
+                      MaterialDto material, java.time.LocalDate date, BigDecimal quantity) {
         if (project == null || material == null || date == null || quantity == null || quantity.signum() <= 0) {
             AppNotifications.warning(I18n.t("schedule.materialReservation.fields.required"));
             return;

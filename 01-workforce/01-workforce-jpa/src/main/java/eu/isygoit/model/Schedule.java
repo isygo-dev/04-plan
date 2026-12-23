@@ -167,6 +167,25 @@ public class Schedule extends AuditableEntity<Long> implements ITenantAssignable
     private Long reoptimizationEmployeeId;
 
     /**
+     * Assignments kept as they are by the running reoptimization because they are outside the project, line,
+     * machine or order selection (the date window and the employee are tracked by the fields above). Cleared when the
+     * reoptimization result is imported or abandoned.
+     */
+    @ElementCollection
+    @CollectionTable(name = SchemaTableConstantName.T_WORKFORCE_SCHEDULE_REOPT_FIXED,
+            joinColumns = @JoinColumn(name = SchemaColumnConstantName.C_SCHEDULE_ID))
+    @Column(name = SchemaColumnConstantName.C_REOPTIMIZATION_FIXED_ASSIGNMENT_ID, nullable = false)
+    @Builder.Default
+    private Set<Long> reoptimizationFixedAssignmentIds = new LinkedHashSet<>();
+
+    /**
+     * Snapshot of the assignments taken when the last reoptimization was submitted, kept after the import to report
+     * what moved (see ReoptimizationStability).
+     */
+    @Column(name = SchemaColumnConstantName.C_REOPTIMIZATION_BASELINE, length = 1_000_000)
+    private String reoptimizationBaseline;
+
+    /**
      * Workforce machines that belong to an active production line when production is included: they are planned by
      * the production runs and no longer by the classic machine needs. Set when the generation is submitted.
      */

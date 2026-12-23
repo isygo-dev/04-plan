@@ -8,7 +8,6 @@ import eu.isygoit.model.ScheduleLineRun;
 import eu.isygoit.model.ScheduleOrderAllocation;
 import eu.isygoit.model.ScheduleProductionActualSnapshot;
 import eu.isygoit.model.ScheduleProductionLineSnapshot;
-import eu.isygoit.remote.aps.ApsTargetPeriod;
 
 import java.time.DayOfWeek;
 import java.time.LocalDate;
@@ -20,6 +19,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import eu.isygoit.enums.TargetPeriod;
 
 /**
  * Computes production KPIs and findings exclusively from the snapshot persisted with an imported schedule.
@@ -152,14 +152,14 @@ final class ProductionOutcomeCalculator {
         if (line.getTargetQuantity() == null || line.getTargetQuantity() < 1 || line.getTargetPeriod() == null) {
             return List.of();
         }
-        ApsTargetPeriod period;
+        TargetPeriod period;
         try {
-            period = ApsTargetPeriod.valueOf(line.getTargetPeriod());
+            period = TargetPeriod.valueOf(line.getTargetPeriod());
         } catch (IllegalArgumentException exception) {
             throw new IllegalStateException("The schedule contains an unsupported APS target period.", exception);
         }
-        int stepDays = period == ApsTargetPeriod.WEEK ? 7 : 1;
-        LocalDate first = period == ApsTargetPeriod.WEEK
+        int stepDays = period == TargetPeriod.WEEK ? 7 : 1;
+        LocalDate first = period == TargetPeriod.WEEK
                 ? schedule.getStartDate().with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))
                 : schedule.getStartDate();
         List<TargetWindow> windows = new ArrayList<>();

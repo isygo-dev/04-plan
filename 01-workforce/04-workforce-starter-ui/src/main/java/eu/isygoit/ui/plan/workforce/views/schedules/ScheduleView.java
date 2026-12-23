@@ -39,8 +39,6 @@ import eu.isygoit.enums.ScheduleFindingSeverity;
 import eu.isygoit.enums.ScheduleStatus;
 import eu.isygoit.enums.WorkforceRuleType;
 import eu.isygoit.i18n.I18n;
-import eu.isygoit.plan.feign.aps.ApsProductionActualView;
-import eu.isygoit.plan.feign.aps.ApsProductionModelView;
 import eu.isygoit.plan.feign.aps.ApsProductionModelFeignService;
 import eu.isygoit.plan.feign.aps.ApsProductionLineDependencyFeignService;
 import eu.isygoit.plan.feign.workforce.*;
@@ -279,6 +277,7 @@ public class ScheduleView extends Div {
                         analytics.machines());
                 tabs.add(tab("schedule.analytics.tab.dependencies", analytics.dependencies().edges().size(), false),
                         dependencyGraph(schedule.id(), analytics, ganttTab, tabs));
+                tabs.add(tab("schedule.analytics.tab.criticalPath", 0, false), criticalPathPanel(schedule.id()));
             }
             detail.add(tabs);
             return;
@@ -292,6 +291,12 @@ public class ScheduleView extends Div {
                     analytics.machines());
             tabs.add(tab("schedule.analytics.tab.dependencies", analytics.dependencies().edges().size(), false),
                     dependencyGraph(schedule.id(), analytics, ganttTab, tabs));
+            tabs.add(tab("schedule.analytics.tab.criticalPath", 0, false), criticalPathPanel(schedule.id()));
+        }
+        ScheduleStabilityReportDto stability = loadStability(schedule.id());
+        if (stability.available()) {
+            tabs.add(tab("schedule.tab.stability", stability.movedTasks(), false),
+                    new ScheduleStabilityPanel(stability));
         }
         tabs.add(tab("schedule.tab.assignments", schedule.assignments().size(), false),
                 ScheduleWidgets.panel(I18n.t("schedule.tab.assignments"), null, assignmentGrid(schedule)));
@@ -322,8 +327,37 @@ public class ScheduleView extends Div {
                 new ScheduleProductionGanttChart(global, schedule.id(), service, machineSlots,
                         schedule.startDate(), schedule.endDate(), filters),
                 new ScheduleProductionMachineGrid(machineSlots, filters),
-                new ScheduleMachineCapacityWeekGrid(capacityWeeks),
+                new ScheduleMachineCapacityWeekGrid(capacityWeeks, loadBottlenecks(schedule.id()),
+                        loadSkillCapacityWeeks(schedule.id())),
                 new ScheduleProductionEmployeeGrid(productionEmployees, filters), graph);
+    }
+
+    private ScheduleStabilityReportDto loadStability(Long scheduleId) {
+        try {
+            return requireBody(service.stabilityReport(scheduleId), "Stability report is unavailable.");
+        } catch (RuntimeException exception) {
+            log.warn("Failed to load the reoptimization stability report", exception);
+            return ScheduleStabilityReportDto.unavailable();
+        }
+    }
+
+    private List<ScheduleSkillCapacityWeekDto> loadSkillCapacityWeeks(Long scheduleId) {
+        try {
+            return requireBody(service.productionSkillCapacityWeeks(scheduleId),
+                    "Skill capacity data is unavailable.");
+        } catch (RuntimeException exception) {
+            log.warn("Failed to load the staff capacity by skill", exception);
+            return List.of();
+        }
+    }
+
+    private List<ScheduleBottleneckDto> loadBottlenecks(Long scheduleId) {
+        try {
+            return requireBody(service.productionBottlenecks(scheduleId), "Bottleneck data is unavailable.");
+        } catch (RuntimeException exception) {
+            log.warn("Failed to load the machine bottlenecks", exception);
+            return List.of();
+        }
     }
 
     private GanttPreferences loadGanttPreferences() {
@@ -350,6 +384,16 @@ public class ScheduleView extends Div {
         subTabs.add(new Tab(I18n.t("schedule.analytics.globalGantt")), analytics.gantt());
         subTabs.add(new Tab(I18n.t("schedule.analytics.workforceGantt")), ganttPanel(schedule));
         return subTabs;
+    }
+
+    private Component criticalPathPanel(Long scheduleId) {
+        try {
+            return new ScheduleCriticalPathPanel(requireBody(service.productionCriticalPaths(scheduleId, null),
+                    "Critical path data is unavailable."));
+        } catch (RuntimeException exception) {
+            log.warn("Failed to load the critical path", exception);
+            return new Span(I18n.t("schedule.analytics.criticalPath.error"));
+        }
     }
 
     private Component dependencyGraph(Long scheduleId, ProductionAnalyticsViews analytics, Tab ganttTab, TabSheet tabs) {
@@ -782,11 +826,11 @@ public class ScheduleView extends Div {
 
     private List<ScheduleProductionActualDto> productionActuals(ScheduleDto schedule) {
         try {
-            ResponseEntity<ApsProductionModelView> response = productionModels.getModel(schedule.siteId());
+            ResponseEntity<ProductionModelDto> response = productionModels.getModel(schedule.siteId());
             if (response == null || !response.getStatusCode().is2xxSuccessful() || response.getBody() == null) {
                 throw new IllegalStateException("APS returned no production model.");
             }
-            List<ApsProductionActualView> recordedActuals = response.getBody().getActuals();
+            List<ProductionActualDto> recordedActuals = response.getBody().getActuals();
             if (recordedActuals == null) {
                 return List.of();
             }
@@ -794,7 +838,7 @@ public class ScheduleView extends Div {
                     .filter(actual -> actual.getWorkDate() != null
                             && !actual.getWorkDate().isBefore(schedule.startDate())
                             && !actual.getWorkDate().isAfter(schedule.endDate()))
-                    .sorted(Comparator.comparing(ApsProductionActualView::getWorkDate).reversed())
+                    .sorted(Comparator.comparing(ProductionActualDto::getWorkDate).reversed())
                     .limit(20)
                     .map(actual -> new ScheduleProductionActualDto(actual.getId(), actual.getLineId(),
                             actual.getLineName(), actual.getWorkDate(), actual.getShiftTemplateId(),
@@ -1567,6 +1611,9 @@ public class ScheduleView extends Div {
                 "schedule.scenario.rule." + value.name().toLowerCase(Locale.ROOT)));
         IntegerField relaxationPenalty = scenarioWeightField("schedule.scenario.relaxationPenalty");
         relaxationPenalty.setValue(1000);
+        ScheduleWhatIfFields whatIf = new ScheduleWhatIfFields(scenarioMachineLabels(schedule),
+                scenarioEmployeeLabels(schedule), schedule.startDate(), schedule.endDate(),
+                Boolean.TRUE.equals(schedule.includeProduction()));
         Button create = new Button(I18n.t("schedule.action.scenario"), event -> {
             try {
                 Long seedValue = seed.getValue() == null || seed.getValue().isBlank()
@@ -1576,7 +1623,7 @@ public class ScheduleView extends Div {
                                 schedule.maxTimeSeconds(), seedValue, preferenceWeight.getValue(),
                                 loadBalanceWeight.getValue(), planStabilityWeight.getValue(),
                                 relaxedRules.getValue().stream().toList(), relaxationPenalty.getValue(),
-                                overtimeWeight.getValue()));
+                                overtimeWeight.getValue(), whatIf.value()));
                 if (response == null || response.getBody() == null) {
                     throw new IllegalStateException("Plan Core returned no scenario job.");
                 }
@@ -1589,9 +1636,24 @@ public class ScheduleView extends Div {
         });
         dialog.addClassName("schedule-dialog--form");
         dialog.add(name, seed, preferenceWeight, loadBalanceWeight, planStabilityWeight, overtimeWeight,
-                relaxedRules, relaxationPenalty);
+                relaxedRules, relaxationPenalty, whatIf);
         dialog.getFooter().add(new Button(I18n.t("schedule.assignment.delete.cancel"), event -> dialog.close()), create);
         return dialog;
+    }
+
+    private static Map<Long, String> scenarioMachineLabels(ScheduleDto schedule) {
+        return schedule.assignments().stream().filter(value -> value.machineId() != null)
+                .collect(Collectors.toMap(ScheduleAssignmentDto::machineId,
+                        value -> Objects.toString(value.machineName(), Objects.toString(value.machineCode(),
+                                String.valueOf(value.machineId()))), (left, right) -> left, java.util.LinkedHashMap::new));
+    }
+
+    private static Map<Long, String> scenarioEmployeeLabels(ScheduleDto schedule) {
+        return schedule.assignments().stream().filter(value -> value.employeeId() != null)
+                .collect(Collectors.toMap(ScheduleAssignmentDto::employeeId,
+                        value -> (Objects.toString(value.firstName(), "") + " "
+                                + Objects.toString(value.lastName(), "")).trim(),
+                        (left, right) -> left, java.util.LinkedHashMap::new));
     }
 
     private IntegerField scenarioWeightField(String labelKey) {

@@ -835,6 +835,8 @@ public interface SchemaColumnConstantName extends ComSchemaColumnConstantName {
     String C_REOPTIMIZATION_START_DATE = "reoptimization_start_date";
     String C_REOPTIMIZATION_END_DATE = "reoptimization_end_date";
     String C_REOPTIMIZATION_EMPLOYEE_ID = "reoptimization_employee_id";
+    String C_REOPTIMIZATION_FIXED_ASSIGNMENT_ID = "fixed_assignment_id";
+    String C_REOPTIMIZATION_BASELINE = "reoptimization_baseline";
     String C_PRODUCTION_DATA_VERSION = "production_data_version";
     String C_PRODUCTION_GENERATED_AT = "production_generated_at";
     String C_OPTIMIZATION_PROFILE_ID = "optimization_profile_id";

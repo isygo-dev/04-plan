@@ -2,7 +2,7 @@ package eu.isygoit.service.impl;
 
 import eu.isygoit.enums.AvailabilityKind;
 import eu.isygoit.enums.ProductionEventStatus;
-import eu.isygoit.enums.ProductionEventType;
+import eu.isygoit.enums.ProductionOrderStatus;
 import eu.isygoit.exception.BadRequestException;
 import eu.isygoit.exception.ObjectNotFoundException;
 import eu.isygoit.model.EmployeeAvailabilityBlock;
@@ -11,13 +11,7 @@ import eu.isygoit.model.ProductionEvent;
 import eu.isygoit.model.Schedule;
 import eu.isygoit.model.Team;
 import eu.isygoit.model.TeamMembership;
-import eu.isygoit.remote.aps.ApsEntityReference;
-import eu.isygoit.remote.aps.ApsProductionLine;
-import eu.isygoit.remote.aps.ApsProductionModel;
-import eu.isygoit.remote.aps.ApsProductionOrder;
-import eu.isygoit.remote.aps.ApsProductionOrderCreateRequest;
 import eu.isygoit.remote.aps.ApsProductionOrderFeignService;
-import eu.isygoit.remote.aps.ApsProductionPriority;
 import eu.isygoit.service.impl.EmployeeAvailabilityBlockService;
 import eu.isygoit.repository.ProductionEventRepository;
 import eu.isygoit.repository.EmployeeRepository;
@@ -32,6 +26,11 @@ import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.ZoneId;
 import java.util.Objects;
+import eu.isygoit.dto.data.ProductionLineDto;
+import eu.isygoit.dto.data.ProjectDto;
+import eu.isygoit.dto.data.ProductionModelDto;
+import eu.isygoit.dto.data.ProductionOrderDto;
+import eu.isygoit.enums.ProductionPriority;
 
 @Slf4j
 @Service
@@ -127,8 +126,8 @@ public class ProductionEventApplicationService {
     }
 
     private void createApsOrder(Schedule schedule, ProductionEvent event, String referencePrefix, LocalDate dueDate) {
-        ApsProductionModel model = productionModelClient.snapshot(schedule.getSite().getId());
-        ApsProductionLine line = model.getLines().stream()
+        ProductionModelDto model = productionModelClient.snapshot(schedule.getSite().getId());
+        ProductionLineDto line = model.getLines().stream()
                 .filter(value -> Objects.equals(value.getId(), event.getLineId()))
                 .findFirst()
                 .orElseThrow(() -> new BadRequestException("The selected production line is unavailable in APS."));
@@ -141,11 +140,12 @@ public class ProductionEventApplicationService {
         if (alreadyCreated) {
             return;
         }
-        ApsProductionOrderCreateRequest request = new ApsProductionOrderCreateRequest(reference,
-                new ApsEntityReference(line.getProject().getId()), new ApsEntityReference(line.getId()),
-                event.getQuantity(), dueDate, ApsProductionPriority.CRITICAL, true, 1L,
-                eu.isygoit.remote.aps.ApsProductionOrderStatus.PLANNED, true);
-        ResponseEntity<ApsProductionOrder> response = aps.create(request);
+        ProductionOrderDto request = ProductionOrderDto.builder().reference(reference)
+                .project(ProjectDto.builder().id(line.getProject().getId()).build())
+                .line(ProductionLineDto.builder().id(line.getId()).build())
+                .quantity(event.getQuantity()).dueDate(dueDate).priority(ProductionPriority.CRITICAL)
+                .splitAllowed(true).minLotSize(1L).status(ProductionOrderStatus.PLANNED).active(true).build();
+        ResponseEntity<ProductionOrderDto> response = aps.create(request);
         if (response == null || response.getBody() == null || response.getBody().getId() == null) {
             throw new IllegalStateException("APS accepted no production order for event " + event.getId() + ".");
         }

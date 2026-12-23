@@ -11,7 +11,6 @@ import eu.isygoit.dto.data.TeamDto;
 import eu.isygoit.i18n.I18n;
 import eu.isygoit.ui.plan.workforce.views.common.dialog.WorkforceEntityDetailsDialog;
 import eu.isygoit.plan.feign.aps.ApsProjectFeignService;
-import eu.isygoit.plan.feign.aps.ApsProjectRef;
 import eu.isygoit.plan.feign.workforce.EmployeeFeignService;
 import eu.isygoit.plan.feign.workforce.SiteFeignService;
 import eu.isygoit.plan.feign.workforce.TeamFeignService;
@@ -26,6 +25,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import eu.isygoit.dto.data.ProjectDto;
 
 @SpringComponent
 @RouteScope
@@ -62,7 +62,7 @@ public class TeamView extends AbstractPaginatedView<TeamDto> {
             try {
                 var response = projectService.findAllList();
                 if (response != null && response.getBody() != null) {
-                    for (ApsProjectRef project : response.getBody()) {
+                    for (ProjectDto project : response.getBody()) {
                         projectNames.put(project.getId(), project.getName());
                     }
                 }

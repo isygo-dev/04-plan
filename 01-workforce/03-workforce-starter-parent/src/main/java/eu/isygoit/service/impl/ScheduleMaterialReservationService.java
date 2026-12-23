@@ -5,8 +5,6 @@ import eu.isygoit.exception.BadRequestException;
 import eu.isygoit.exception.ObjectNotFoundException;
 import eu.isygoit.model.Schedule;
 import eu.isygoit.model.ScheduleMaterialReservation;
-import eu.isygoit.remote.aps.ApsMaterial;
-import eu.isygoit.remote.aps.ApsProject;
 import eu.isygoit.repository.ScheduleMaterialReservationRepository;
 import eu.isygoit.repository.ScheduleRepository;
 import org.springframework.stereotype.Service;
@@ -15,6 +13,8 @@ import org.springframework.transaction.annotation.Transactional;
 import java.math.BigDecimal;
 import java.util.List;
 import java.util.Objects;
+import eu.isygoit.dto.data.MaterialDto;
+import eu.isygoit.dto.data.ProjectDto;
 
 @Service
 @Transactional
@@ -91,12 +91,12 @@ public class ScheduleMaterialReservationService {
                 });
 
         var model = production.snapshot(schedule.getSite().getId());
-        ApsProject project = model.getProjects() == null ? null : model.getProjects().stream()
+        ProjectDto project = model.getProjects() == null ? null : model.getProjects().stream()
                 .filter(Objects::nonNull).filter(candidate -> Objects.equals(candidate.getId(), dto.getProjectId()))
                 .filter(candidate -> Boolean.TRUE.equals(candidate.getActive())
                         && Objects.equals(candidate.getSiteId(), schedule.getSite().getId()))
                 .findFirst().orElse(null);
-        ApsMaterial material = model.getMaterials() == null ? null : model.getMaterials().stream()
+        MaterialDto material = model.getMaterials() == null ? null : model.getMaterials().stream()
                 .filter(Objects::nonNull).filter(candidate -> Objects.equals(candidate.getId(), dto.getMaterialId()))
                 .filter(candidate -> Boolean.TRUE.equals(candidate.getActive())
                         && Objects.equals(candidate.getSiteId(), schedule.getSite().getId()))

@@ -2,13 +2,17 @@ package eu.isygoit.service.impl;
 
 import eu.isygoit.enums.CoverageDayType;
 import eu.isygoit.model.*;
-import eu.isygoit.remote.aps.*;
 
 import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneId;
 import java.util.*;
+import eu.isygoit.dto.data.ProductionLineDto;
+import eu.isygoit.dto.data.ProductionModelDto;
+import eu.isygoit.dto.data.LineDependencyDto;
+import eu.isygoit.dto.data.LineNeedMachineDto;
+import eu.isygoit.dto.data.LineMachineNeedDto;
 
 /**
  * Independently verifies imported production runs against the APS snapshot and Workforce machine requirements.
@@ -22,7 +26,7 @@ final class ProductionVerifier {
     }
 
     List<ScheduleVerifier.Violation> verify(Schedule schedule, List<ScheduleAssignment> assignments,
-                                            List<ScheduleLineRun> runs, ApsProductionModel model,
+                                            List<ScheduleLineRun> runs, ProductionModelDto model,
                                             List<MachineShiftRequirement> machineRequirements,
                                             List<WorkforceCalendarEntry> calendarEntries) {
         if (!Boolean.TRUE.equals(schedule.getIncludeProduction())) {
@@ -38,7 +42,7 @@ final class ProductionVerifier {
         List<MachineShiftRequirement> safeRequirements = machineRequirements == null
                 ? List.of() : machineRequirements;
         List<WorkforceCalendarEntry> safeCalendar = calendarEntries == null ? List.of() : calendarEntries;
-        Map<Long, ApsProductionLine> linesById = activeLines(model, schedule);
+        Map<Long, ProductionLineDto> linesById = activeLines(model, schedule);
         Map<String, ScheduleLineRun> runsByTaskId = new HashMap<>();
         safeRuns.stream().filter(run -> run.getSourceTaskId() != null)
                 .forEach(run -> runsByTaskId.put(run.getSourceTaskId(), run));
@@ -54,8 +58,8 @@ final class ProductionVerifier {
                 .toList();
     }
 
-    private Map<Long, ApsProductionLine> activeLines(ApsProductionModel model, Schedule schedule) {
-        Map<Long, ApsProductionLine> lines = new HashMap<>();
+    private Map<Long, ProductionLineDto> activeLines(ProductionModelDto model, Schedule schedule) {
+        Map<Long, ProductionLineDto> lines = new HashMap<>();
         if (model.getLines() != null) {
             model.getLines().stream().filter(line -> line != null && line.getId() != null
                             && Boolean.TRUE.equals(line.getActive())
@@ -66,7 +70,7 @@ final class ProductionVerifier {
     }
 
     private void verifyDependencies(Schedule schedule, List<ScheduleLineRun> runs,
-                                    Map<Long, ApsProductionLine> linesById,
+                                    Map<Long, ProductionLineDto> linesById,
                                     List<MachineShiftRequirement> machineRequirements,
                                     List<WorkforceCalendarEntry> calendarEntries,
                                     List<ScheduleVerifier.Violation> violations) {
@@ -78,12 +82,12 @@ final class ProductionVerifier {
         Map<Slot, Integer> slotIndexes =
                 slotIndexes(schedule, runs, machineRequirements, calendarEntries, productionMachineIds);
         for (ScheduleLineRun run : runs) {
-            ApsProductionLine line = linesById.get(run.getLineId());
+            ProductionLineDto line = linesById.get(run.getLineId());
             if (line == null || line.getDependencies() == null) {
                 continue;
             }
             Integer currentIndex = slotIndexes.get(slot(run));
-            for (ApsLineDependency dependency : line.getDependencies()) {
+            for (LineDependencyDto dependency : line.getDependencies()) {
                 if (dependency == null || dependency.getType() == null) {
                     continue;
                 }
@@ -151,7 +155,7 @@ final class ProductionVerifier {
     }
 
     private boolean violatesSequential(List<ScheduleLineRun> runs, ScheduleLineRun downstream,
-                                       ApsLineDependency dependency, Schedule schedule,
+                                       LineDependencyDto dependency, Schedule schedule,
                                        List<MachineShiftRequirement> requirements,
                                        Set<Long> productionMachineIds) {
         if (dependency.getUpstreamLineId() == null) {
@@ -193,7 +197,7 @@ final class ProductionVerifier {
     }
 
     private void verifyStaffing(List<ScheduleLineRun> runs, List<ScheduleAssignment> assignments,
-                                Map<Long, ApsProductionLine> linesById,
+                                Map<Long, ProductionLineDto> linesById,
                                 List<MachineShiftRequirement> requirements,
                                 List<ScheduleVerifier.Violation> violations) {
         Map<String, Map<Integer, Integer>> assignedByRunAndNeed = new HashMap<>();
@@ -205,13 +209,13 @@ final class ProductionVerifier {
             }
         }
         for (ScheduleLineRun run : runs) {
-            ApsProductionLine line = linesById.get(run.getLineId());
+            ProductionLineDto line = linesById.get(run.getLineId());
             if (line == null || line.getMachineNeeds() == null || line.getMachineNeeds().isEmpty()) {
                 continue;
             }
             Map<Integer, Integer> assigned = assignedByRunAndNeed.getOrDefault(run.getSourceTaskId(), Map.of());
             for (int i = 0; i < line.getMachineNeeds().size(); i++) {
-                ApsLineMachineNeed need = line.getMachineNeeds().get(i);
+                LineMachineNeedDto need = line.getMachineNeeds().get(i);
                 Integer expected = expectedOperators(line, need, run, requirements);
                 int actual = assigned.getOrDefault(i + 1, 0);
                 if (expected == null || actual < expected) {
@@ -237,7 +241,7 @@ final class ProductionVerifier {
 
     private void verifySupervisorStaffing(Schedule schedule, List<ScheduleLineRun> runs,
                                           List<ScheduleAssignment> assignments,
-                                          Map<Long, ApsProductionLine> linesById,
+                                          Map<Long, ProductionLineDto> linesById,
                                           Map<String, ScheduleLineRun> runsByTaskId,
                                           List<ScheduleVerifier.Violation> violations) {
         Map<String, List<ScheduleAssignment>> byRun = new HashMap<>();
@@ -257,7 +261,7 @@ final class ProductionVerifier {
         }
         ZoneId zone = ZoneId.of(schedule.getSite().getTimezone());
         for (ScheduleLineRun run : runs) {
-            ApsProductionLine line = linesById.get(run.getLineId());
+            ProductionLineDto line = linesById.get(run.getLineId());
             List<ScheduleAssignment> supervisors = byRun.getOrDefault(run.getSourceTaskId(), List.of());
             if (line == null || line.getSupervisorSkillId() == null) {
                 if (!supervisors.isEmpty()) {
@@ -308,14 +312,14 @@ final class ProductionVerifier {
                 && (value.getValidTo() == null || !value.getValidTo().isBefore(lastDate)));
     }
 
-    private Integer expectedOperators(ApsProductionLine line, ApsLineMachineNeed need, ScheduleLineRun run,
+    private Integer expectedOperators(ProductionLineDto line, LineMachineNeedDto need, ScheduleLineRun run,
                                       List<MachineShiftRequirement> requirements) {
         if (need == null || need.getMachineCount() == null || need.getMachineCount() < 1
                 || line.getNeedMachines() == null) {
             return null;
         }
         Set<Long> candidateMachineIds = new HashSet<>();
-        for (ApsLineNeedMachine machine : line.getNeedMachines()) {
+        for (LineNeedMachineDto machine : line.getNeedMachines()) {
             if (machine != null && machine.getMachineId() != null && machine.getNeedLabel() != null
                     && need.getLabel() != null && need.getLabel().equalsIgnoreCase(machine.getNeedLabel())) {
                 candidateMachineIds.add(machine.getMachineId());

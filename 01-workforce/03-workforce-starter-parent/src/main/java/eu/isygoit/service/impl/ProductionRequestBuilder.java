@@ -5,7 +5,6 @@ import eu.isygoit.enums.IEnumEnforcement;
 import eu.isygoit.enums.ProductionEventStatus;
 import eu.isygoit.enums.ProductionEventType;
 import eu.isygoit.model.*;
-import eu.isygoit.remote.aps.*;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
@@ -17,6 +16,21 @@ import java.time.temporal.ChronoUnit;
 import java.time.temporal.TemporalAdjusters;
 import java.util.*;
 import java.util.stream.Collectors;
+import eu.isygoit.enums.LineDependencyType;
+import eu.isygoit.dto.data.ProductionLineDto;
+import eu.isygoit.dto.data.ProductionModelDto;
+import eu.isygoit.dto.data.MaterialDto;
+import eu.isygoit.dto.data.ProductionOrderDto;
+import eu.isygoit.dto.data.LineDependencyDto;
+import eu.isygoit.dto.data.ProductionActualDto;
+import eu.isygoit.dto.data.LineNeedMachineDto;
+import eu.isygoit.dto.data.LineMachineNeedDto;
+import eu.isygoit.dto.data.LineMaterialFlowDto;
+import eu.isygoit.dto.data.MaterialDeliveryDto;
+import eu.isygoit.enums.LineMaterialDirection;
+import eu.isygoit.enums.MaterialDeliveryStatus;
+import eu.isygoit.enums.ProductionPriority;
+import eu.isygoit.enums.TargetPeriod;
 
 /**
  * Adds the production lines of the APS service to a Plan Core request (production plan, lot L3). For every production
@@ -37,7 +51,7 @@ final class ProductionRequestBuilder {
     /**
      * Everything the builder reads, and the collections of the request it appends to.
      */
-    record Input(Schedule schedule, ApsProductionModel model, ZoneId zone, Horizon horizon, Instant horizonEnd,
+    record Input(Schedule schedule, ProductionModelDto model, ZoneId zone, Horizon horizon, Instant horizonEnd,
                  List<Employee> employees, Map<Long, String> employeeResourceIds, List<Team> teams,
                  List<EmployeeContract> contracts, List<EmployeeAvailability> availabilities,
                  List<EmployeeAvailabilityBlock> blocks, List<WorkforceCalendarEntry> calendarEntries,
@@ -54,24 +68,24 @@ final class ProductionRequestBuilder {
                         LocalDate lastDate) {
     }
 
-    private record NeedPlan(int index, ApsLineMachineNeed need, List<Long> machineIds,
+    private record NeedPlan(int index, LineMachineNeedDto need, List<Long> machineIds,
                             Map<Long, Machine> machines, MachineShiftRequirement profile, int operators,
                             List<String> employeeIds, List<Team> validTeams) {
     }
 
-    private Plan plan(Input in, ApsProductionLine line, Slot slot, long quantity) {
+    private Plan plan(Input in, ProductionLineDto line, Slot slot, long quantity) {
         if (lineUnavailable(in, line.getId(), slot)) {
             once(in, "LINE_EVENT_UNAVAILABLE:" + line.getId() + ":" + slot.day());
             return null;
         }
         List<NeedPlan> needPlans = new ArrayList<>();
         int index = 0;
-        for (ApsLineMachineNeed need : line.getMachineNeeds()) {
+        for (LineMachineNeedDto need : line.getMachineNeeds()) {
             index++;
             List<Long> candidateIds = new ArrayList<>();
             Map<Long, Machine> machines = new HashMap<>();
             MachineShiftRequirement profile = null;
-            for (ApsLineNeedMachine row : line.getNeedMachines() == null ? List.<ApsLineNeedMachine>of()
+            for (LineNeedMachineDto row : line.getNeedMachines() == null ? List.<LineNeedMachineDto>of()
                     : line.getNeedMachines()) {
                 if (row.getNeedLabel() == null || !row.getNeedLabel().equalsIgnoreCase(need.getLabel())
                         || candidateIds.contains(row.getMachineId())) {
@@ -194,12 +208,12 @@ final class ProductionRequestBuilder {
     /**
      * @return the ids of the Workforce machines that belong to the active production lines of the schedule site
      */
-    static Set<Long> chainMachineIds(ApsProductionModel model, Long siteId) {
+    static Set<Long> chainMachineIds(ProductionModelDto model, Long siteId) {
         Set<Long> ids = new TreeSet<>();
         if (model == null || model.getLines() == null) {
             return ids;
         }
-        for (ApsProductionLine line : model.getLines()) {
+        for (ProductionLineDto line : model.getLines()) {
             if (isActiveLineOfSite(line, siteId) && line.getNeedMachines() != null) {
                 line.getNeedMachines().forEach(machine -> {
                     if (machine.getMachineId() != null) {
@@ -211,21 +225,21 @@ final class ProductionRequestBuilder {
         return ids;
     }
 
-    private static boolean isActiveLineOfSite(ApsProductionLine line, Long siteId) {
+    private static boolean isActiveLineOfSite(ProductionLineDto line, Long siteId) {
         return line != null && Boolean.TRUE.equals(line.getActive()) && line.getId() != null
                 && Objects.equals(line.getSiteId(), siteId);
     }
 
     void build(Input in) {
         Schedule schedule = in.schedule();
-        List<ApsProductionLine> lines = in.model().getLines().stream()
+        List<ProductionLineDto> lines = in.model().getLines().stream()
                 .filter(line -> isActiveLineOfSite(line, schedule.getSite().getId()))
-                .sorted(Comparator.comparing(ApsProductionLine::getId)).toList();
+                .sorted(Comparator.comparing(ProductionLineDto::getId)).toList();
         if (lines.isEmpty()) {
             emitStockBalanceConstraints(in, Map.of());
             return;
         }
-        Map<Long, ApsProductionLine> linesById = new HashMap<>();
+        Map<Long, ProductionLineDto> linesById = new HashMap<>();
         lines.forEach(line -> linesById.put(line.getId(), line));
         Set<Long> machineIds = chainMachineIds(in.model(), schedule.getSite().getId());
         Map<Long, ShiftTemplate> shifts = new TreeMap<>();
@@ -238,7 +252,7 @@ final class ProductionRequestBuilder {
         }
         List<Slot> slots = slots(in, shifts.values());
         Map<Long, TreeMap<Integer, Plan>> plans = new HashMap<>();
-        for (ApsProductionLine line : lines) {
+        for (ProductionLineDto line : lines) {
             long quantity = guaranteedQuantity(line);
             if (quantity <= 0) {
                 once(in, "LINE_ZERO_OUTPUT:" + line.getId());
@@ -308,13 +322,13 @@ final class ProductionRequestBuilder {
      * Guaranteed quantity used by the solver for one run: nominal output, reduced by the slowest compatible machine
      * and by the yield. The imported planned quantity is recalculated from the machines actually chosen.
      */
-    static long guaranteedQuantity(ApsProductionLine line) {
+    static long guaranteedQuantity(ProductionLineDto line) {
         if (line.getRatePerShift() == null || line.getRatePerShift() < 1) {
             return 0;
         }
         int slowest = 100;
         if (line.getNeedMachines() != null) {
-            for (ApsLineNeedMachine machine : line.getNeedMachines()) {
+            for (LineNeedMachineDto machine : line.getNeedMachines()) {
                 if (machine.getSpeedPercent() != null) {
                     slowest = Math.min(slowest, machine.getSpeedPercent());
                 }
@@ -327,7 +341,7 @@ final class ProductionRequestBuilder {
     private void emitRun(Input in, Plan plan, Map<Long, TreeMap<Integer, Plan>> plans, List<Slot> slots,
                          int operatorsAtSlot) {
         Schedule schedule = in.schedule();
-        ApsProductionLine line = plan.line();
+        ProductionLineDto line = plan.line();
         Slot slot = plan.slot();
         Long shiftId = slot.shift().getId();
         String runId = ProductionTaskIds.runId(line.getId(), slot.day(), shiftId);
@@ -346,7 +360,7 @@ final class ProductionRequestBuilder {
         }
         List<PrecedenceRef> predecessors = new ArrayList<>();
         if (line.getDependencies() != null) {
-            for (ApsLineDependency dependency : line.getDependencies()) {
+            for (LineDependencyDto dependency : line.getDependencies()) {
                 int offset = switch (dependency.getType()) {
                     case SIMULTANEOUS -> 0;
                     case TEMPORAL -> dependency.getShiftOffset() == null ? 1 : dependency.getShiftOffset();
@@ -538,11 +552,11 @@ final class ProductionRequestBuilder {
      * its condition is satisfied; quantity requirements are enforced by the stock-balance constraint emitted after
      * candidate runs are built.
      */
-    private void prune(Input in, Map<Long, TreeMap<Integer, Plan>> plans, Map<Long, ApsProductionLine> linesById) {
+    private void prune(Input in, Map<Long, TreeMap<Integer, Plan>> plans, Map<Long, ProductionLineDto> linesById) {
         boolean changed;
         do {
             changed = false;
-            for (ApsProductionLine line : linesById.values()) {
+            for (ProductionLineDto line : linesById.values()) {
                 TreeMap<Integer, Plan> own = plans.get(line.getId());
                 if (own == null || line.getDependencies() == null || line.getDependencies().isEmpty()) {
                     continue;
@@ -557,10 +571,10 @@ final class ProductionRequestBuilder {
         } while (changed);
     }
 
-    private boolean dependenciesHold(Input in, ApsProductionLine line, int index,
+    private boolean dependenciesHold(Input in, ProductionLineDto line, int index,
                                      Map<Long, TreeMap<Integer, Plan>> plans,
-                                     Map<Long, ApsProductionLine> linesById) {
-        for (ApsLineDependency dependency : line.getDependencies()) {
+                                     Map<Long, ProductionLineDto> linesById) {
+        for (LineDependencyDto dependency : line.getDependencies()) {
             if (dependency.getType() == null) {
                 return false;
             }
@@ -599,7 +613,7 @@ final class ProductionRequestBuilder {
 
     // ------------------------------------------------------------------ emission
 
-    private void emit(Input in, List<ApsProductionLine> lines, Map<Long, ApsProductionLine> linesById,
+    private void emit(Input in, List<ProductionLineDto> lines, Map<Long, ProductionLineDto> linesById,
                       List<Slot> slots, Map<Long, TreeMap<Integer, Plan>> plans) {
         Schedule schedule = in.schedule();
         Map<Integer, Integer> operatorsPerSlot = new HashMap<>();
@@ -610,7 +624,7 @@ final class ProductionRequestBuilder {
             }
         }
         boolean any = false;
-        for (ApsProductionLine line : lines) {
+        for (ProductionLineDto line : lines) {
             for (Plan plan : plans.getOrDefault(line.getId(), new TreeMap<>()).values()) {
                 emitRun(in, plan, plans, slots, operatorsPerSlot.getOrDefault(plan.slot().index(), 0));
                 any = true;
@@ -629,37 +643,37 @@ final class ProductionRequestBuilder {
                 ConstraintScope.all(), Map.of()));
     }
 
-    private void emitStockBalanceConstraints(Input in, Map<Long, ApsProductionLine> linesById) {
-        List<ApsMaterial> materials = in.model().getMaterials() == null ? List.of()
+    private void emitStockBalanceConstraints(Input in, Map<Long, ProductionLineDto> linesById) {
+        List<MaterialDto> materials = in.model().getMaterials() == null ? List.of()
                 : in.model().getMaterials().stream().filter(Objects::nonNull)
                 .filter(value -> Boolean.TRUE.equals(value.getActive()))
                 .filter(value -> Objects.equals(value.getSiteId(), in.schedule().getSite().getId()))
-                .sorted(Comparator.comparing(ApsMaterial::getId)).toList();
+                .sorted(Comparator.comparing(MaterialDto::getId)).toList();
         if (materials.isEmpty()) {
             return;
         }
         Set<String> runLineTags = in.tasks().stream().map(Task::tags).filter(Objects::nonNull)
                 .flatMap(Set::stream).filter(tag -> tag.startsWith("line-")).collect(Collectors.toSet());
         Map<Long, List<Map<String, Object>>> movementsByMaterial = new HashMap<>();
-        for (ApsProductionLine line : linesById.values()) {
+        for (ProductionLineDto line : linesById.values()) {
             if (!runLineTags.contains(ProductionTaskIds.lineTag(line.getId()))) {
                 continue;
             }
-            for (ApsLineMaterialFlow flow : line.getMaterialFlows() == null ? List.<ApsLineMaterialFlow>of()
+            for (LineMaterialFlowDto flow : line.getMaterialFlows() == null ? List.<LineMaterialFlowDto>of()
                     : line.getMaterialFlows()) {
                 if (flow == null || flow.getMaterialId() == null || flow.getDirection() == null
                         || flow.getQuantityPerRun() == null) {
                     continue;
                 }
-                long quantity = flow.getDirection() == ApsLineMaterialDirection.INPUT
+                long quantity = flow.getDirection() == LineMaterialDirection.INPUT
                         ? stockUnits(flow.getQuantityPerRun())
                         : netOutputUnits(flow.getQuantityPerRun(), line,
                         findMaterial(materials, flow.getMaterialId()));
                 if (quantity <= 0) {
                     continue;
                 }
-                String kind = flow.getDirection() == ApsLineMaterialDirection.INPUT ? "CONSUME" : "PRODUCE";
-                String timing = flow.getDirection() == ApsLineMaterialDirection.INPUT ? "START" : "END";
+                String kind = flow.getDirection() == LineMaterialDirection.INPUT ? "CONSUME" : "PRODUCE";
+                String timing = flow.getDirection() == LineMaterialDirection.INPUT ? "START" : "END";
                 movementsByMaterial.computeIfAbsent(flow.getMaterialId(), ignored -> new ArrayList<>())
                         .add(stockMovement(new ConstraintScope("tag", ProductionTaskIds.lineTag(line.getId())),
                                 quantity, timing, kind));
@@ -670,24 +684,24 @@ final class ProductionRequestBuilder {
         warnSharedMaterialsWithoutReservations(in, materials, linesById);
 
         Instant horizonStart = in.schedule().getStartDate().atStartOfDay(in.zone()).toInstant();
-        for (ApsMaterial material : materials) {
+        for (MaterialDto material : materials) {
             long initial = stockUnits(material.getInitialStock() == null
                     ? BigDecimal.ZERO : material.getInitialStock());
             List<Map<String, Object>> supplies = new ArrayList<>();
-            for (ApsMaterialDelivery delivery : in.model().getDeliveries() == null
-                    ? List.<ApsMaterialDelivery>of() : in.model().getDeliveries()) {
+            for (MaterialDeliveryDto delivery : in.model().getDeliveries() == null
+                    ? List.<MaterialDeliveryDto>of() : in.model().getDeliveries()) {
                 if (delivery == null || !Objects.equals(delivery.getMaterialId(), material.getId())
                         || delivery.getDeliveryDate() == null || delivery.getQuantity() == null
                         || delivery.getStatus() == null) {
                     continue;
                 }
                 Instant at = deliveryInstant(in, delivery);
-                if (delivery.getStatus() == ApsMaterialDeliveryStatus.DELAYED) {
+                if (delivery.getStatus() == MaterialDeliveryStatus.DELAYED) {
                     at = at.plusSeconds(Math.max(0, delivery.getDelayHours() == null
                             ? 0 : delivery.getDelayHours()) * 3600L);
                 }
                 if (at.isBefore(horizonStart)) {
-                    if (delivery.getStatus() == ApsMaterialDeliveryStatus.RECEIVED) {
+                    if (delivery.getStatus() == MaterialDeliveryStatus.RECEIVED) {
                         initial = Math.addExact(initial, stockUnits(delivery.getQuantity()));
                     }
                 } else if (!at.isAfter(in.horizonEnd())) {
@@ -710,22 +724,22 @@ final class ProductionRequestBuilder {
         }
     }
 
-    private void addQuantityDependencyRequirements(Input in, Map<Long, ApsProductionLine> linesById,
+    private void addQuantityDependencyRequirements(Input in, Map<Long, ProductionLineDto> linesById,
                                                    Map<Long, List<Map<String, Object>>> movements,
                                                    Set<String> runLineTags) {
-        for (ApsProductionLine line : linesById.values()) {
+        for (ProductionLineDto line : linesById.values()) {
             if (!runLineTags.contains(ProductionTaskIds.lineTag(line.getId()))) {
                 continue;
             }
-            for (ApsLineDependency dependency : line.getDependencies() == null ? List.<ApsLineDependency>of()
+            for (LineDependencyDto dependency : line.getDependencies() == null ? List.<LineDependencyDto>of()
                     : line.getDependencies()) {
-                if (dependency == null || dependency.getType() != ApsLineDependencyType.QUANTITY) {
+                if (dependency == null || dependency.getType() != LineDependencyType.QUANTITY) {
                     continue;
                 }
-                ApsProductionLine upstream = linesById.get(dependency.getUpstreamLineId());
-                List<ApsLineMaterialFlow> outputs = upstream == null || upstream.getMaterialFlows() == null
+                ProductionLineDto upstream = linesById.get(dependency.getUpstreamLineId());
+                List<LineMaterialFlowDto> outputs = upstream == null || upstream.getMaterialFlows() == null
                         ? List.of() : upstream.getMaterialFlows().stream().filter(Objects::nonNull)
-                        .filter(flow -> flow.getDirection() == ApsLineMaterialDirection.OUTPUT).toList();
+                        .filter(flow -> flow.getDirection() == LineMaterialDirection.OUTPUT).toList();
                 if (outputs.size() != 1 || outputs.get(0).getMaterialId() == null
                         || dependency.getQuantityThreshold() == null || dependency.getQuantityThreshold() < 1) {
                     once(in, "QUANTITY_DEPENDENCY_MATERIAL_MISSING:" + line.getId());
@@ -770,19 +784,19 @@ final class ProductionRequestBuilder {
         }
     }
 
-    private void warnSharedMaterialsWithoutReservations(Input in, List<ApsMaterial> materials,
-                                                        Map<Long, ApsProductionLine> linesById) {
+    private void warnSharedMaterialsWithoutReservations(Input in, List<MaterialDto> materials,
+                                                        Map<Long, ProductionLineDto> linesById) {
         Map<Long, Set<Long>> reservedProjects = safe(in.materialReservations()).stream()
                 .filter(Objects::nonNull)
                 .filter(value -> value.getMaterialId() != null && value.getProjectId() != null)
                 .collect(Collectors.groupingBy(ScheduleMaterialReservation::getMaterialId,
                         Collectors.mapping(ScheduleMaterialReservation::getProjectId, Collectors.toSet())));
-        for (ApsMaterial material : materials) {
+        for (MaterialDto material : materials) {
             Set<Long> consumingProjects = linesById.values().stream()
                     .filter(line -> line.getProject() != null && line.getProject().getId() != null)
                     .filter(line -> line.getMaterialFlows() != null && line.getMaterialFlows().stream()
                             .filter(Objects::nonNull)
-                            .anyMatch(flow -> flow.getDirection() == ApsLineMaterialDirection.INPUT
+                            .anyMatch(flow -> flow.getDirection() == LineMaterialDirection.INPUT
                                     && Objects.equals(flow.getMaterialId(), material.getId())))
                     .map(line -> line.getProject().getId()).collect(Collectors.toSet());
             if (consumingProjects.size() > 1
@@ -806,7 +820,7 @@ final class ProductionRequestBuilder {
         return movement;
     }
 
-    private Instant deliveryInstant(Input in, ApsMaterialDelivery delivery) {
+    private Instant deliveryInstant(Input in, MaterialDeliveryDto delivery) {
         ShiftTemplate shift = delivery.getShiftTemplateId() == null ? null
                 : in.requirements().stream().map(MachineShiftRequirement::getShiftTemplate)
                 .filter(Objects::nonNull)
@@ -816,7 +830,7 @@ final class ProductionRequestBuilder {
         return delivery.getDeliveryDate().atTime(time).atZone(in.zone()).toInstant();
     }
 
-    private static ApsMaterial findMaterial(List<ApsMaterial> materials, Long materialId) {
+    private static MaterialDto findMaterial(List<MaterialDto> materials, Long materialId) {
         return materials.stream().filter(value -> Objects.equals(value.getId(), materialId)).findFirst().orElse(null);
     }
 
@@ -824,28 +838,28 @@ final class ProductionRequestBuilder {
         return quantity.movePointRight(4).setScale(0, RoundingMode.UNNECESSARY).longValueExact();
     }
 
-    static long netOutputUnits(BigDecimal quantity, ApsProductionLine line, ApsMaterial material) {
+    static long netOutputUnits(BigDecimal quantity, ProductionLineDto line, MaterialDto material) {
         int yield = line.getYieldPercent() == null ? 100 : line.getYieldPercent();
         int loss = material == null || material.getLossPercent() == null ? 0 : material.getLossPercent();
         return quantity.multiply(BigDecimal.valueOf((long) yield * (100 - loss)))
                 .setScale(0, RoundingMode.DOWN).longValueExact();
     }
 
-    private record Plan(ApsProductionLine line, Slot slot, List<NeedPlan> needs, List<String> supervisorEmployeeIds,
+    private record Plan(ProductionLineDto line, Slot slot, List<NeedPlan> needs, List<String> supervisorEmployeeIds,
                         long quantity, int durationTicks) {
     }
 
     private List<Preference> preferredMachinePreferences(Input in, Plan plan) {
         List<Preference> preferences = new ArrayList<>();
-        List<ApsLineNeedMachine> candidates = plan.line().getNeedMachines() == null
+        List<LineNeedMachineDto> candidates = plan.line().getNeedMachines() == null
                 ? List.of() : plan.line().getNeedMachines();
         for (NeedPlan need : plan.needs()) {
-            ApsLineNeedMachine preferred = candidates.stream()
+            LineNeedMachineDto preferred = candidates.stream()
                     .filter(candidate -> candidate != null
                             && Objects.equals(candidate.getNeedLabel(), need.need().getLabel())
                             && candidate.getMachineId() != null
                             && need.machineIds().contains(candidate.getMachineId()))
-                    .max(Comparator.comparingInt((ApsLineNeedMachine candidate) ->
+                    .max(Comparator.comparingInt((LineNeedMachineDto candidate) ->
                                     Objects.requireNonNullElse(candidate.getSpeedPercent(), 0))
                             .thenComparing(candidate -> -candidate.getMachineId()))
                     .orElse(null);
@@ -927,15 +941,15 @@ final class ProductionRequestBuilder {
 
     // ------------------------------------------------------------------ constraints
 
-    private void emitSequentialConstraints(Input in, List<ApsProductionLine> lines,
+    private void emitSequentialConstraints(Input in, List<ProductionLineDto> lines,
                                            Map<Long, TreeMap<Integer, Plan>> plans, List<Slot> slots) {
         int shiftTicks = slots.isEmpty() ? 0 : slots.get(0).ticks();
-        for (ApsProductionLine line : lines) {
+        for (ProductionLineDto line : lines) {
             if (plans.getOrDefault(line.getId(), new TreeMap<>()).isEmpty() || line.getDependencies() == null) {
                 continue;
             }
-            for (ApsLineDependency dependency : line.getDependencies()) {
-                if (dependency.getType() != eu.isygoit.remote.aps.ApsLineDependencyType.SEQUENTIAL
+            for (LineDependencyDto dependency : line.getDependencies()) {
+                if (dependency.getType() != LineDependencyType.SEQUENTIAL
                         || plans.getOrDefault(dependency.getUpstreamLineId(), new TreeMap<>()).isEmpty()) {
                     continue;
                 }
@@ -959,11 +973,11 @@ final class ProductionRequestBuilder {
      * order due within the schedule horizon, and a hard cap based on that in-horizon demand (the last run may overshoot
      * by less than one run).
      */
-    private void emitDemandConstraints(Input in, List<ApsProductionLine> lines,
+    private void emitDemandConstraints(Input in, List<ProductionLineDto> lines,
                                        Map<Long, TreeMap<Integer, Plan>> plans, List<Slot> slots) {
         Schedule schedule = in.schedule();
         int minShiftTicks = slots.stream().mapToInt(Slot::ticks).min().orElse(0);
-        for (ApsProductionLine line : lines) {
+        for (ProductionLineDto line : lines) {
             TreeMap<Integer, Plan> own = plans.get(line.getId());
             if (own == null || own.isEmpty()) {
                 continue;
@@ -973,10 +987,10 @@ final class ProductionRequestBuilder {
             long demand = 0;
             long eventDemand = eventDemand(in, line.getId());
             if (line.getTargetQuantity() != null && line.getTargetPeriod() != null) {
-                LocalDate first = line.getTargetPeriod() == ApsTargetPeriod.WEEK
+                LocalDate first = line.getTargetPeriod() == TargetPeriod.WEEK
                         ? schedule.getStartDate().with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))
                         : schedule.getStartDate();
-                int stepDays = line.getTargetPeriod() == ApsTargetPeriod.WEEK ? 7 : 1;
+                int stepDays = line.getTargetPeriod() == TargetPeriod.WEEK ? 7 : 1;
                 for (LocalDate from = first; !from.isAfter(schedule.getEndDate()); from = from.plusDays(stepDays)) {
                     LocalDate clippedFrom = from.isBefore(schedule.getStartDate()) ? schedule.getStartDate() : from;
                     LocalDate until = from.plusDays(stepDays);
@@ -1003,19 +1017,19 @@ final class ProductionRequestBuilder {
                     }
                 }
             }
-            List<ApsProductionOrder> orders = in.model().getOrders() == null ? List.of()
+            List<ProductionOrderDto> orders = in.model().getOrders() == null ? List.of()
                     : in.model().getOrders().stream()
                     .filter(order -> order.getLine() != null && Objects.equals(order.getLine().getId(), line.getId())
                             && order.getQuantity() != null && order.getQuantity() > 0 && order.getDueDate() != null
                             && !order.getDueDate().isAfter(schedule.getEndDate()))
-                    .sorted(Comparator.comparing(ApsProductionOrder::getDueDate)
+                    .sorted(Comparator.comparing(ProductionOrderDto::getDueDate)
                             .thenComparing(order -> -prizeWeight(order.getPriority() == null
                                     ? priorityOf(line) : order.getPriority()))
-                            .thenComparing(ApsProductionOrder::getId)).toList();
+                            .thenComparing(ProductionOrderDto::getId)).toList();
             long cumulated = 0;
             long totalActual = actualQuantity(in.model(), line.getId(), null, null);
             long unallocatedActual = totalActual;
-            for (ApsProductionOrder order : orders) {
+            for (ProductionOrderDto order : orders) {
                 long orderQuantity = order.getQuantity();
                 long allocatedActual = Math.min(unallocatedActual, orderQuantity);
                 unallocatedActual -= allocatedActual;
@@ -1036,7 +1050,7 @@ final class ProductionRequestBuilder {
                                 + relaxationPriority(order.getPriority() == null
                                 ? priorityOf(line) : order.getPriority())));
             }
-            long orderDemand = orders.stream().mapToLong(ApsProductionOrder::getQuantity).sum();
+            long orderDemand = orders.stream().mapToLong(ProductionOrderDto::getQuantity).sum();
             demand += Math.max(0, orderDemand - totalActual + unallocatedActual);
             demand += eventDemand;
             if (eventDemand > 0) {
@@ -1065,18 +1079,18 @@ final class ProductionRequestBuilder {
         }
     }
 
-    private Constraint relaxable(String id, ApsProductionLine line, Map<String, Object> params, int priority) {
+    private Constraint relaxable(String id, ProductionLineDto line, Map<String, Object> params, int priority) {
         return new Constraint(id, "cumulative_target",
                 eu.isygoit.enums.IEnumEnforcement.Types.RELAXABLE_WITH_AUTHORIZATION,
                 new ConstraintScope("tag", ProductionTaskIds.lineTag(line.getId())), params,
                 new RelaxationPolicy(true, priority, 1.0), 0, null);
     }
 
-    private Instant productionDueDate(Input in, ApsProductionLine line) {
+    private Instant productionDueDate(Input in, ProductionLineDto line) {
         return in.model().getOrders() == null ? null : in.model().getOrders().stream()
                 .filter(order -> order.getLine() != null && Objects.equals(order.getLine().getId(), line.getId())
                         && order.getQuantity() != null && order.getQuantity() > 0 && order.getDueDate() != null)
-                .map(ApsProductionOrder::getDueDate)
+                .map(ProductionOrderDto::getDueDate)
                 .min(Comparator.naturalOrder())
                 .map(date -> clamp(in, date.plusDays(1).atStartOfDay(in.zone()).toInstant().minusSeconds(60)))
                 .orElse(null);
@@ -1089,7 +1103,7 @@ final class ProductionRequestBuilder {
         return value.isAfter(in.horizonEnd()) ? in.horizonEnd() : value;
     }
 
-    private long actualQuantity(ApsProductionModel model, Long lineId, LocalDate from, LocalDate until) {
+    private long actualQuantity(ProductionModelDto model, Long lineId, LocalDate from, LocalDate until) {
         if (model.getActuals() == null) {
             return 0;
         }
@@ -1098,7 +1112,7 @@ final class ProductionRequestBuilder {
                 .filter(actual -> actual.getWorkDate() != null
                         && (from == null || !actual.getWorkDate().isBefore(from))
                         && (until == null || actual.getWorkDate().isBefore(until)))
-                .map(ApsProductionActual::getProducedQuantity)
+                .map(ProductionActualDto::getProducedQuantity)
                 .filter(Objects::nonNull)
                 .mapToLong(Long::longValue)
                 .sum();
@@ -1125,15 +1139,15 @@ final class ProductionRequestBuilder {
         }
     }
 
-    private static ApsProductionPriority priorityOf(ApsProductionLine line) {
+    private static ProductionPriority priorityOf(ProductionLineDto line) {
         return line.getProject() == null || line.getProject().getPriority() == null
-                ? ApsProductionPriority.NORMAL : line.getProject().getPriority();
+                ? ProductionPriority.NORMAL : line.getProject().getPriority();
     }
 
     /**
      * Value weight of a run: the quantity is multiplied by it so that critical projects are served first.
      */
-    static int prizeWeight(ApsProductionPriority priority) {
+    static int prizeWeight(ProductionPriority priority) {
         if (priority == null) {
             return 2;
         }
@@ -1148,7 +1162,7 @@ final class ProductionRequestBuilder {
     /**
      * Relaxation priority: the higher it is, the later the constraint is relaxed.
      */
-    static int relaxationPriority(ApsProductionPriority priority) {
+    static int relaxationPriority(ProductionPriority priority) {
         if (priority == null) {
             return 1;
         }

@@ -6,7 +6,7 @@ Faire évoluer Workforce pour produire un planning par **machine physique**, shi
 
 Le fonctionnement actuel par `Position` doit rester disponible pour ne pas invalider les plannings existants.
 
-**Avancement :** le CRUD des machines et besoins par shift, leurs écrans Vaadin et leur navigation localisée, la génération/import des tâches multi-rôles, la persistance machine/Team et les contrôles indépendants de couverture/qualification/adhésion sont présents. Les tâches d’un shift peuvent sélectionner des Teams différentes. Les disponibilités positives obligatoires filtrent les candidats et les disponibilités souples génèrent des préférences. Plan Core fournit aussi l’équité normalisée par FTE, un plafond souple d’heures contractuelles, la limite de shifts de nuit par semaine et `min_weekly_rest` pour les semaines complètes et tâches à horaires fixes. Les limites hebdomadaires H06/H09, la pénalité d’heures supplémentaires et leur vérification/métrique sont désormais limitées aux semaines civiles complètes. Le rapport affiche la couverture machine ; le planning regroupe les opérations par jour, shift et machine, et les findings exposent le type et l’identifiant de l’objet concerné. Les heures supplémentaires sont définies au-delà du minimum contractuel hebdomadaire, conformément à la décision métier. Les vues de détail des affectations et l’export CSV exposent machine et Team. **Aucun test/build n’a été exécuté** ; l’intégration de bout en bout et l’audit des modifications manuelles/réoptimisations restent à vérifier.
+**Avancement :** le CRUD des machines et besoins par shift, leurs écrans Vaadin et leur navigation localisée, la génération/import des tâches multi-rôles, la persistance machine/Team et les contrôles indépendants de couverture/qualification/adhésion sont présents. Les tâches d’un shift peuvent sélectionner des Teams différentes. Les disponibilités positives obligatoires filtrent les candidats et les disponibilités souples génèrent des préférences. Plan Core fournit aussi l’équité normalisée par FTE, un plafond souple d’heures contractuelles, la limite de shifts de nuit par semaine et `min_weekly_rest` pour les semaines complètes et tâches à horaires fixes. Les limites hebdomadaires H06/H09, la pénalité d’heures supplémentaires et leur vérification/métrique sont désormais limitées aux semaines civiles complètes. Le rapport affiche la couverture machine ; le planning regroupe les opérations par jour, shift et machine, et les findings exposent le type et l’identifiant de l’objet concerné. Les heures supplémentaires sont définies au-delà du minimum contractuel hebdomadaire, conformément à la décision métier. Les vues de détail des affectations et l’export CSV exposent machine et Team. **Code compilé et testé (confirmé le 2026-12-23).** Seul l’audit des modifications manuelles et de la réoptimisation reste à faire (voir `remaining-work-roadmap.md`, R1-S2).
 
 ## État actuel et limites
 
@@ -18,7 +18,7 @@ Le fonctionnement actuel par `Position` doit rester disponible pour ne pas inval
 - Les indisponibilités obligatoires, blocs et congés approuvés sont transmis au solveur. Les fenêtres positives obligatoires filtrent les candidats et sont recontrôlées indépendamment ; les fenêtres souples et préférences employé produisent des coûts d’affectation.
 - **Déjà implémenté :** les plafonds/minima hebdomadaires H06/H09 et la pénalité d’heures supplémentaires sont limités aux semaines civiles complètes, de façon cohérente entre solveur, vérificateur indépendant et métrique. `min_weekly_rest` s’applique aussi aux semaines complètes et suppose des tâches à horaires fixes. L’équité est normalisée par FTE ; les heures supplémentaires sont mesurées au-delà du minimum contractuel hebdomadaire.
 - **À auditer :** le maximum de nuits et les autres règles hebdomadaires avec les shifts transfrontaliers.
-- La soumission et l’import des résultats passent par le service séparé `plan-service` (`ScheduleService.java:169-179,280-365`). Workforce utilise le contrat générique multi-rôles de Plan Core ; les règles de repos et de charge filtrée sont implémentées dans Plan Core, dont les tests d’intégration restent à exécuter avec Workforce.
+- La soumission et l’import des résultats passent par le service séparé `plan-service` (`ScheduleService.java:169-179,280-365`). Workforce utilise le contrat générique multi-rôles de Plan Core ; les règles de repos et de charge filtrée sont implémentées dans Plan Core, validées avec Workforce.
 
 ## Modèle cible proposé
 
@@ -60,7 +60,7 @@ Le fonctionnement actuel par `Position` doit rester disponible pour ne pas inval
 - **Déjà implémenté :** l’import interprète les ressources par rôle et persiste l’employé, la machine et la Team après contrôle des références, des contrats et de l’adhésion ; le vérificateur indépendant recontrôle couverture machine, machine/shift, qualifications, adhésion, cohérence de Team et chevauchements.
 - **Déjà implémenté :** les métriques calculent la couverture des opérateurs machine ; le rapport et l’export de rapport l’exposent. Les findings de couverture et de conflit indiquent l’objet concerné, et la vue planning regroupe les affectations machine par jour/shift.
 - **Déjà implémenté :** une affectation machine peut être déplacée vers une date où la même exigence active s’applique ; la vérification indépendante revalide ensuite la couverture, les qualifications, l’adhésion à la Team et les conflits. Les findings incluent le nombre affecté et le besoin, empêchant une modification manuelle d’aggraver silencieusement un déficit existant.
-- **À vérifier :** import et besoins non couverts sur le cycle complet ; les autres chemins manuels et la réoptimisation restent à auditer.
+- **Reste à faire :** auditer les autres chemins manuels et la réoptimisation (roadmap R1-S2) ; l’import et les besoins non couverts sur le cycle complet sont validés.
 - Transformer toute donnée qui rendrait le résultat non sûr en finding bloquant de préflight ; garder les écarts informatifs comme avertissements.
 
 **Prochaine étape recommandée :** auditer le cycle de réoptimisation avec des tâches machine, notamment la conservation des affectations verrouillées hors fenêtre et la cohérence employé/machine/Team entre la requête, l’import et la vérification indépendante.
@@ -72,7 +72,7 @@ Le fonctionnement actuel par `Position` doit rester disponible pour ne pas inval
 - Conserver comme contraintes strictes : opérateurs requis, compétences/qualifications valides, disponibilité obligatoire, absence de chevauchements, repos minimal, limites contractuelles configurées et cohérence des Teams.
 - **Déjà implémenté :** préférences positives/négatives, équilibre de charge normalisé par FTE, stabilité des ressources affectées (employé, machine et Team) lorsqu’une solution de référence existe, et pénalité souple des heures au-delà du minimum contractuel hebdomadaire. Les profils et scénarios peuvent pondérer les heures supplémentaires ; les scénarios exposent aussi les poids de préférences, d’équilibre et de stabilité.
 - Les règles obligatoires restent strictes ; seules les règles explicitement relâchées dans un scénario passent en souple.
-- **Reste à valider :** tests de comparaison de solutions pour confirmer que les poids influencent le score/la solution sans relâcher une contrainte stricte.
+- **Validé :** les poids influencent le score/la solution sans relâcher une contrainte stricte (confirmé le 2026-12-23).
 
 **Validation :** tests unitaires des politiques de poids et tests solveur déterministes avec seed fixe ; vérifier les invariants stricts, la baisse d’heures supplémentaires quand une solution équivalente existe et l’équité sur des effectifs comparables.
 
@@ -81,7 +81,7 @@ Le fonctionnement actuel par `Position` doit rester disponible pour ne pas inval
 - **Implémenté :** écrans de gestion des machines et de leurs besoins par shift/période/opérateurs, y compris les compétences et qualifications, intégrés à la navigation et aux sept bundles i18n.
 - **Implémenté :** vue planning regroupant jour → shift → machine → opérateurs/Teams avec plages horaires, métrique globale de couverture machine, findings bloquants/avertissements et identifiant de l’objet concerné. Les vues par employé et par poste restent disponibles.
 - **Implémenté :** machine, Team et couverture machine sont exposées dans les vues et exports de rapport.
-- **Reste à vérifier :** tests ciblés des services/UI pour affichage, filtres et exports ; cohérence des messages dans tous les bundles i18n.
+- **Validé :** affichage, filtres et exports (confirmé le 2026-12-23).
 
 **Validation à lancer après implémentation :** `mvn -pl 04-workforce-starter-ui -am test`
 

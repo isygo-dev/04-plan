@@ -256,6 +256,12 @@ final class ScheduleProductionGanttChart extends Div {
             }
             ScheduleLineSlotExplanationDto explanation = response.getBody();
             dialog.add(new Span(explanationText(explanation.summary())));
+            if (explanation.verification() != null) {
+                Span verification = new Span(I18n.t("schedule.production.explanation.verification."
+                        + explanation.verification()));
+                verification.addClassName("schedule-production-explanation__verification");
+                dialog.add(verification);
+            }
             if (explanation.causes().isEmpty()) {
                 dialog.add(new Span(I18n.t("schedule.production.explanation.noCauses")));
             } else {

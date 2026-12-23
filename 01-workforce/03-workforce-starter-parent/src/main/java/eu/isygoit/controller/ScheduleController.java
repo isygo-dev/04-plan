@@ -9,6 +9,7 @@ import eu.isygoit.service.impl.ScheduleService;
 import eu.isygoit.service.impl.ScheduleArchiveService;
 import eu.isygoit.service.impl.SchedulePublicationService;
 import eu.isygoit.service.impl.ScheduleProductionAnalyticsService;
+import eu.isygoit.service.impl.ScheduleStaffCapacityService;
 import eu.isygoit.service.impl.ScheduleMaterialReservationService;
 import eu.isygoit.service.impl.UserPreferenceService;
 import lombok.extern.slf4j.Slf4j;
@@ -34,6 +35,7 @@ public class ScheduleController extends ControllerUtils implements ScheduleServi
     private final UserPreferenceService userPreferences;
     private final ScheduleArchiveService archives;
     private ScheduleProductionAnalyticsService productionAnalytics;
+    private ScheduleStaffCapacityService staffCapacity;
     private ScheduleMaterialReservationService materialReservations;
 
     public ScheduleController(ScheduleService schedules, SchedulePublicationService publications,
@@ -47,6 +49,11 @@ public class ScheduleController extends ControllerUtils implements ScheduleServi
     @Autowired
     void setProductionAnalytics(ScheduleProductionAnalyticsService productionAnalytics) {
         this.productionAnalytics = productionAnalytics;
+    }
+
+    @Autowired
+    void setStaffCapacity(ScheduleStaffCapacityService staffCapacity) {
+        this.staffCapacity = staffCapacity;
     }
 
     @Autowired
@@ -209,6 +216,30 @@ public class ScheduleController extends ControllerUtils implements ScheduleServi
     public ResponseEntity<List<ScheduleMachineCapacityWeekDto>> productionMachineCapacityWeeks(Long id) {
         return ResponseEntity.ok(productionAnalytics.machineCapacityWeeks(
                 requestContextService().getCurrentContext().getSenderTenant(), id));
+    }
+
+    @Override
+    public ResponseEntity<ScheduleStabilityReportDto> stabilityReport(Long id) {
+        return ResponseEntity.ok(schedules.stabilityReport(
+                requestContextService().getCurrentContext().getSenderTenant(), id));
+    }
+
+    @Override
+    public ResponseEntity<List<ScheduleSkillCapacityWeekDto>> productionSkillCapacityWeeks(Long id) {
+        return ResponseEntity.ok(staffCapacity.skillCapacityWeeks(
+                requestContextService().getCurrentContext().getSenderTenant(), id));
+    }
+
+    @Override
+    public ResponseEntity<List<ScheduleBottleneckDto>> productionBottlenecks(Long id) {
+        return ResponseEntity.ok(productionAnalytics.bottlenecks(
+                requestContextService().getCurrentContext().getSenderTenant(), id));
+    }
+
+    @Override
+    public ResponseEntity<List<ScheduleCriticalPathDto>> productionCriticalPaths(Long id, Long orderId) {
+        return ResponseEntity.ok(productionAnalytics.criticalPaths(
+                requestContextService().getCurrentContext().getSenderTenant(), id, orderId));
     }
 
     @Override

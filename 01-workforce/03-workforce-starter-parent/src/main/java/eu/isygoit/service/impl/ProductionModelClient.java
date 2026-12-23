@@ -1,9 +1,6 @@
 package eu.isygoit.service.impl;
 
-import eu.isygoit.remote.aps.ApsLineUsage;
 import eu.isygoit.remote.aps.ApsProductionFeignService;
-import eu.isygoit.remote.aps.ApsProductionModel;
-import eu.isygoit.remote.aps.ApsProductionModelSummary;
 import eu.isygoit.remote.aps.ApsUnavailableException;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.ResponseEntity;
@@ -11,6 +8,9 @@ import org.springframework.stereotype.Service;
 
 import java.util.List;
 import java.util.function.Supplier;
+import eu.isygoit.dto.data.LineUsageDto;
+import eu.isygoit.dto.data.ProductionModelDto;
+import eu.isygoit.dto.data.ProductionModelSummaryDto;
 
 /**
  * Reads the production data owned by the APS service. Every failure (service down, timeout, error status, empty body,
@@ -32,7 +32,7 @@ public class ProductionModelClient {
      * @return the counters of the production data of the site
      * @throws ApsUnavailableException when APS cannot answer
      */
-    public ApsProductionModelSummary summary(Long siteId) {
+    public ProductionModelSummaryDto summary(Long siteId) {
         return call("summary of site " + siteId, () -> aps.getSummary(siteId));
     }
 
@@ -41,12 +41,12 @@ public class ProductionModelClient {
      * @return the consistent snapshot of the production data of the site (active projects and lines)
      * @throws ApsUnavailableException when APS cannot answer or speaks an unsupported contract version
      */
-    public ApsProductionModel snapshot(Long siteId) {
-        ApsProductionModel model = call("snapshot of site " + siteId, () -> aps.getModel(siteId));
-        if (model.getContractVersion() != ApsProductionModel.SUPPORTED_CONTRACT_VERSION) {
+    public ProductionModelDto snapshot(Long siteId) {
+        ProductionModelDto model = call("snapshot of site " + siteId, () -> aps.getModel(siteId));
+        if (model.getContractVersion() != ProductionModelDto.CONTRACT_VERSION) {
             throw new ApsUnavailableException("APS answers with the production contract version "
                     + model.getContractVersion() + " but this Workforce understands version "
-                    + ApsProductionModel.SUPPORTED_CONTRACT_VERSION + ".", null);
+                    + ProductionModelDto.CONTRACT_VERSION + ".", null);
         }
         return model;
     }
@@ -56,7 +56,7 @@ public class ProductionModelClient {
      * @return the active production lines that use the machine (empty when none)
      * @throws ApsUnavailableException when APS cannot answer
      */
-    public List<ApsLineUsage> machineUsage(Long machineId) {
+    public List<LineUsageDto> machineUsage(Long machineId) {
         return call("use of machine " + machineId, () -> aps.getMachineUsage(machineId));
     }
 

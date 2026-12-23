@@ -15,9 +15,6 @@ import eu.isygoit.exception.BadRequestException;
 import eu.isygoit.exception.ObjectNotFoundException;
 import eu.isygoit.model.*;
 import eu.isygoit.model.schema.SchemaColumnConstantName;
-import eu.isygoit.remote.aps.ApsProductionActual;
-import eu.isygoit.remote.aps.ApsProductionModel;
-import eu.isygoit.remote.aps.ApsProductionOrder;
 import eu.isygoit.remote.aps.ApsUnavailableException;
 import eu.isygoit.remote.plan.PlanJobFeignService;
 import eu.isygoit.repository.*;
@@ -674,7 +671,7 @@ public class ScheduleService extends CodeAssignableTenantService<Long, Schedule,
                     .workDate(workDate).startAt(assignment.start()).endAt(assignment.end())
                     .sourceJobId(jobId).sourceTaskId(assignment.taskId()).locked(false).build());
         }
-        ApsProductionModel productionModel = null;
+        ProductionModelDto productionModel = null;
         if (Boolean.TRUE.equals(schedule.getIncludeProduction())) {
             if (lineRuns == null || orderAllocations == null || scheduleProductionLineSnapshotRepository == null) {
                 throw importDivergence(schedule, jobId,
@@ -938,6 +935,13 @@ public class ScheduleService extends CodeAssignableTenantService<Long, Schedule,
         assignments.flush();
     }
 
+    /** What the last reoptimization moved, compared with the assignments before it (G9-S3). */
+    public ScheduleStabilityReportDto stabilityReport(String tenant, Long id) {
+        Schedule schedule = requireSchedule(tenant, id);
+        return ReoptimizationStability.report(schedule.getReoptimizationBaseline(),
+                assignments.findByTenantIgnoreCaseAndScheduleId(tenant, id), this::employeeLabel);
+    }
+
     public ScheduleDto validate(String tenant, Long id) {
         Schedule schedule = requireScheduleForUpdate(tenant, id);
         if (schedule.getStatus() != ScheduleStatus.GENERATED
@@ -1004,7 +1008,7 @@ public class ScheduleService extends CodeAssignableTenantService<Long, Schedule,
         java.time.Instant reoptimizationAt = java.time.Instant.now();
         java.time.Instant frozenHorizonEnd = reoptimizationAt.plus(java.time.Duration.ofHours(48));
         Set<String> actualShiftKeys = new HashSet<>();
-        ApsProductionModel productionModel = null;
+        ProductionModelDto productionModel = null;
         if (Boolean.TRUE.equals(schedule.getIncludeProduction())) {
             productionModel = requireProductionSnapshot(schedule);
             if (productionModel.getActuals() != null) {
@@ -1096,6 +1100,8 @@ public class ScheduleService extends CodeAssignableTenantService<Long, Schedule,
         }
         Map<ScheduleAssignment, Boolean> originalLocks = new IdentityHashMap<>();
         Set<ScheduleAssignment> keepLocked = Collections.newSetFromMap(new IdentityHashMap<>());
+        Set<Long> outsideSelectionIds = new LinkedHashSet<>();
+        Set<Long> mustStayIds = new LinkedHashSet<>();
         boolean submitted = false;
         try {
             currentAssignments.forEach(assignment -> {
@@ -1115,6 +1121,13 @@ public class ScheduleService extends CodeAssignableTenantService<Long, Schedule,
                 boolean keepWithinFrozenHorizon = insideFrozenHorizon && !request.confirmFrozenHorizon();
                 if (shiftStarted || shiftHasActuals || keepWithinFrozenHorizon) {
                     keepLocked.add(assignment);
+                }
+                if (!originallyLocked && insideWindow && !selected && assignment.getId() != null) {
+                    outsideSelectionIds.add(assignment.getId());
+                }
+                if (originallyLocked || !insideWindow || !selected || shiftStarted || shiftHasActuals
+                        || keepWithinFrozenHorizon) {
+                    mustStayIds.add(assignment.getId());
                 }
                 if (!originallyLocked && (!insideWindow || !selected || shiftStarted || shiftHasActuals
                         || keepWithinFrozenHorizon)) {
@@ -1152,6 +1165,13 @@ public class ScheduleService extends CodeAssignableTenantService<Long, Schedule,
             schedule.setReoptimizationStartDate(request.startDate());
             schedule.setReoptimizationEndDate(request.endDate());
             schedule.setReoptimizationEmployeeId(request.employeeId());
+            if (schedule.getReoptimizationFixedAssignmentIds() == null) {
+                schedule.setReoptimizationFixedAssignmentIds(new LinkedHashSet<>());
+            }
+            schedule.getReoptimizationFixedAssignmentIds().clear();
+            schedule.getReoptimizationFixedAssignmentIds().addAll(outsideSelectionIds);
+            schedule.setReoptimizationBaseline(
+                    ReoptimizationStability.encode(currentAssignments, mustStayIds, this::employeeLabel));
             submitted = true;
         } finally {
             for (Map.Entry<ScheduleAssignment, Boolean> entry : originalLocks.entrySet()) {
@@ -1202,7 +1222,7 @@ public class ScheduleService extends CodeAssignableTenantService<Long, Schedule,
         return supervisor == null ? null : supervisor.runId();
     }
 
-    private Set<String> productionRunTasksForOrder(Long orderId, Schedule schedule, ApsProductionModel model,
+    private Set<String> productionRunTasksForOrder(Long orderId, Schedule schedule, ProductionModelDto model,
                                                    List<ScheduleLineRun> runs,
                                                    List<ScheduleOrderAllocation> allocations) {
         if (model == null || model.getOrders() == null) {
@@ -1215,16 +1235,16 @@ public class ScheduleService extends CodeAssignableTenantService<Long, Schedule,
         }
         Map<Long, ScheduleOrderAllocation> allocationByOrder = allocations.stream()
                 .collect(Collectors.toMap(ScheduleOrderAllocation::getOrderId, value -> value, (left, right) -> left));
-        List<ApsProductionOrder> orderedOrders = model.getOrders().stream()
+        List<ProductionOrderDto> orderedOrders = model.getOrders().stream()
                 .filter(order -> order.getId() != null && order.getLine() != null
                         && Objects.equals(order.getLine().getId(), targetAllocation.getLineId())
                         && order.getQuantity() != null && order.getQuantity() > 0
                         && order.getDueDate() != null && !order.getDueDate().isAfter(schedule.getEndDate()))
-                .sorted(Comparator.comparing(ApsProductionOrder::getDueDate)
+                .sorted(Comparator.comparing(ProductionOrderDto::getDueDate)
                         .thenComparing((left, right) -> Integer.compare(
                                 ProductionRequestBuilder.prizeWeight(right.getPriority()),
                                 ProductionRequestBuilder.prizeWeight(left.getPriority())))
-                        .thenComparing(ApsProductionOrder::getId))
+                        .thenComparing(ProductionOrderDto::getId))
                 .toList();
         List<ScheduleLineRun> orderedRuns = runs.stream()
                 .filter(run -> Objects.equals(run.getLineId(), targetAllocation.getLineId()))
@@ -1237,13 +1257,13 @@ public class ScheduleService extends CodeAssignableTenantService<Long, Schedule,
                 .filter(actual -> Objects.equals(actual.getLineId(), targetAllocation.getLineId())
                         && actual.getWorkDate() != null
                         && !actual.getWorkDate().isAfter(schedule.getEndDate()))
-                .map(ApsProductionActual::getProducedQuantity).filter(Objects::nonNull)
+                .map(ProductionActualDto::getProducedQuantity).filter(Objects::nonNull)
                 .reduce(0L, Math::addExact);
         long consumedForecast = 0;
         long targetForecastStart = 0;
         long targetForecastEnd = 0;
         boolean foundTarget = false;
-        for (ApsProductionOrder order : orderedOrders) {
+        for (ProductionOrderDto order : orderedOrders) {
             ScheduleOrderAllocation allocation = allocationByOrder.get(order.getId());
             if (allocation == null) {
                 continue;
@@ -1493,7 +1513,8 @@ public class ScheduleService extends CodeAssignableTenantService<Long, Schedule,
             if (!blockers.isEmpty()) {
                 throw new BadRequestException("Scenario is blocked by unsupported planning inputs: " + blockers);
             }
-            PlanningRequest scenarioRequest = scenarioRequest(built.request(), request);
+            PlanningRequest scenarioRequest = scenarioRequest(built.request(), request, schedule.getId(),
+                    java.time.ZoneId.of(schedule.getSite().getTimezone()));
             var scenarioResponse = planJobs.createScenario(new PlanScenarioCreateRequest(
                     request.name().trim(), null, scenarioRequest));
             if (scenarioResponse == null || scenarioResponse.getBody() == null
@@ -1518,6 +1539,11 @@ public class ScheduleService extends CodeAssignableTenantService<Long, Schedule,
     }
 
     PlanningRequest scenarioRequest(PlanningRequest base, ScheduleScenarioRequest request) {
+        return scenarioRequest(base, request, null, null);
+    }
+
+    PlanningRequest scenarioRequest(PlanningRequest base, ScheduleScenarioRequest request, Long scheduleId,
+                                    java.time.ZoneId zone) {
         validateScenarioWeight(request.preferencePenaltyWeight(), "preference penalty");
         validateScenarioWeight(request.loadBalanceWeight(), "load-balance");
         validateScenarioWeight(request.planStabilityWeight(), "plan-stability");
@@ -1571,9 +1597,10 @@ public class ScheduleService extends CodeAssignableTenantService<Long, Schedule,
                 request.preferencePenaltyWeight(), 1, Map.of());
         applyObjectiveWeight(objectives, "workforce-load-balance", "minimize_max_normalized_load",
                 request.loadBalanceWeight(), 2, Map.of("metric", "TICKS"));
-        return new PlanningRequest(base.meta(), base.domain(), base.horizon(), base.slots(), base.calendars(),
-                base.setupMatrices(), base.resources(), base.tasks(), constraints, objectives,
+        PlanningRequest weighted = new PlanningRequest(base.meta(), base.domain(), base.horizon(), base.slots(),
+                base.calendars(), base.setupMatrices(), base.resources(), base.tasks(), constraints, objectives,
                 base.solverOptions(), base.initialSolution());
+        return ScenarioWhatIfApplier.apply(weighted, request.whatIf(), scheduleId, zone);
     }
 
     private void applyObjectiveWeight(List<Objective> objectives, String id, String type, Integer weight,
@@ -1696,7 +1723,7 @@ public class ScheduleService extends CodeAssignableTenantService<Long, Schedule,
         if (!Boolean.TRUE.equals(schedule.getIncludeProduction())) {
             return new ProductionOutcomeCalculator.Outcome(0, 0, 0, List.of(), List.of(), List.of());
         }
-        ApsProductionModel productionModel = requireProductionSnapshot(schedule);
+        ProductionModelDto productionModel = requireProductionSnapshot(schedule);
         if (schedule.getProductionDataVersion() == null || productionModel.getDataVersion() == null
                 || !Objects.equals(schedule.getProductionDataVersion(), productionModel.getDataVersion())) {
             throw new BadRequestException(
@@ -2282,7 +2309,7 @@ public class ScheduleService extends CodeAssignableTenantService<Long, Schedule,
     private List<ScheduleVerifier.Violation> verifyAssignments(String tenant, Schedule schedule,
                                                                 List<ScheduleAssignment> currentAssignments,
                                                                 List<ScheduleLineRun> productionRuns) {
-        ApsProductionModel productionModel = null;
+        ProductionModelDto productionModel = null;
         if (Boolean.TRUE.equals(schedule.getIncludeProduction())) {
             if (lineRuns == null) {
                 throw new IllegalStateException(
@@ -2352,13 +2379,18 @@ public class ScheduleService extends CodeAssignableTenantService<Long, Schedule,
                 || assignment.getWorkDate().isAfter(schedule.getReoptimizationEndDate());
         boolean outsideEmployeeScope = schedule.getReoptimizationEmployeeId() != null
                 && !Objects.equals(schedule.getReoptimizationEmployeeId(), assignment.getEmployee().getId());
-        return outsideDateWindow || outsideEmployeeScope;
+        boolean outsideSelection = assignment.getId() != null && schedule.getReoptimizationFixedAssignmentIds() != null
+                && schedule.getReoptimizationFixedAssignmentIds().contains(assignment.getId());
+        return outsideDateWindow || outsideEmployeeScope || outsideSelection;
     }
 
     private void clearReoptimizationWindow(Schedule schedule) {
         schedule.setReoptimizationStartDate(null);
         schedule.setReoptimizationEndDate(null);
         schedule.setReoptimizationEmployeeId(null);
+        if (schedule.getReoptimizationFixedAssignmentIds() != null) {
+            schedule.getReoptimizationFixedAssignmentIds().clear();
+        }
     }
 
     private IllegalStateException importDivergence(Schedule schedule, Long jobId, String reason) {
@@ -2437,7 +2469,7 @@ public class ScheduleService extends CodeAssignableTenantService<Long, Schedule,
                         "LeaveRequest", leave.getId()));
             }
         }
-        eu.isygoit.remote.aps.ApsProductionModel productionModel = null;
+        ProductionModelDto productionModel = null;
         if (Boolean.TRUE.equals(schedule.getIncludeProduction())) {
             try {
                 productionModel = requireProductionSnapshot(schedule);
@@ -2672,7 +2704,7 @@ public class ScheduleService extends CodeAssignableTenantService<Long, Schedule,
      * @throws BadRequestException when APS cannot answer: a schedule that includes production is never generated
      *                             from partial data
      */
-    private eu.isygoit.remote.aps.ApsProductionModel requireProductionSnapshot(Schedule schedule) {
+    private ProductionModelDto requireProductionSnapshot(Schedule schedule) {
         if (productionClient == null) {
             throw new BadRequestException("The production data service (APS) is not configured.");
         }
@@ -2691,7 +2723,7 @@ public class ScheduleService extends CodeAssignableTenantService<Long, Schedule,
 
     private PlanningRequestBuilder.BuildResult buildRequest(String tenant, Schedule schedule,
                                                             PlanningRequestBuilder.ReoptimizationScope scope) {
-        eu.isygoit.remote.aps.ApsProductionModel productionModel = null;
+        ProductionModelDto productionModel = null;
         if (Boolean.TRUE.equals(schedule.getIncludeProduction())) {
             productionModel = requireProductionSnapshot(schedule);
             schedule.setProductionDataVersion(productionModel.getDataVersion());
@@ -2704,7 +2736,7 @@ public class ScheduleService extends CodeAssignableTenantService<Long, Schedule,
 
     private PlanningRequestBuilder.BuildResult buildRequest(String tenant, Schedule schedule,
                                                               List<ScheduleAssignment> initialAssignments,
-                                                              ApsProductionModel productionModel,
+                                                              ProductionModelDto productionModel,
                                                               List<ProductionEvent> events,
                                                               List<ScheduleMaterialReservation> reservations) {
         return buildRequest(tenant, schedule, initialAssignments, productionModel, events, reservations, null);
@@ -2712,7 +2744,7 @@ public class ScheduleService extends CodeAssignableTenantService<Long, Schedule,
 
     private PlanningRequestBuilder.BuildResult buildRequest(String tenant, Schedule schedule,
                                                             List<ScheduleAssignment> initialAssignments,
-                                                            ApsProductionModel productionModel,
+                                                            ProductionModelDto productionModel,
                                                             List<ProductionEvent> events,
                                                             List<ScheduleMaterialReservation> reservations,
                                                             PlanningRequestBuilder.ReoptimizationScope scope) {
@@ -2765,9 +2797,9 @@ public class ScheduleService extends CodeAssignableTenantService<Long, Schedule,
                     }
                     return copy;
                 }).toList();
-        ApsProductionModel productionModel = null;
+        ProductionModelDto productionModel = null;
         if (Boolean.TRUE.equals(schedule.getIncludeProduction())) {
-            ApsProductionModel snapshot = requireProductionSnapshot(schedule);
+            ProductionModelDto snapshot = requireProductionSnapshot(schedule);
             if (schedule.getProductionDataVersion() != null
                     && !Objects.equals(schedule.getProductionDataVersion(), snapshot.getDataVersion())) {
                 throw new BadRequestException("APS production data changed while rolling windows were being planned.");
@@ -2783,14 +2815,14 @@ public class ScheduleService extends CodeAssignableTenantService<Long, Schedule,
                 eventsForSchedule(tenant, windowSchedule), reservations);
     }
 
-    private ApsProductionModel rollingProductionSnapshot(String tenant, Schedule schedule,
+    private ProductionModelDto rollingProductionSnapshot(String tenant, Schedule schedule,
                                                           RollingPlanningWindow window,
-                                                          ApsProductionModel snapshot) {
-        ApsProductionModel rolling = new ApsProductionModel();
+                                                          ProductionModelDto snapshot) {
+        ProductionModelDto rolling = new ProductionModelDto();
         BeanUtils.copyProperties(snapshot, rolling);
         rolling.setMaterials(snapshot.getMaterials() == null ? new ArrayList<>()
                 : snapshot.getMaterials().stream().map(material -> {
-                    eu.isygoit.remote.aps.ApsMaterial copy = new eu.isygoit.remote.aps.ApsMaterial();
+                    MaterialDto copy = new MaterialDto();
                     BeanUtils.copyProperties(material, copy);
                     return copy;
                 }).collect(Collectors.toCollection(ArrayList::new)));
@@ -2801,19 +2833,19 @@ public class ScheduleService extends CodeAssignableTenantService<Long, Schedule,
                         MachineShiftRequirement::getShiftTemplate, (left, right) -> left));
         ZoneId zone = schedule.getSite().getTimezone() == null ? ZoneId.of("UTC")
                 : ZoneId.of(schedule.getSite().getTimezone());
-        Map<Long, eu.isygoit.remote.aps.ApsMaterial> materialsById = rolling.getMaterials().stream()
+        Map<Long, MaterialDto> materialsById = rolling.getMaterials().stream()
                 .filter(Objects::nonNull).filter(value -> value.getId() != null)
-                .collect(Collectors.toMap(eu.isygoit.remote.aps.ApsMaterial::getId, value -> value,
+                .collect(Collectors.toMap(MaterialDto::getId, value -> value,
                         (left, right) -> left));
-        Map<Long, eu.isygoit.remote.aps.ApsProductionLine> linesById = rolling.getLines() == null ? Map.of()
+        Map<Long, ProductionLineDto> linesById = rolling.getLines() == null ? Map.of()
                 : rolling.getLines().stream().filter(Objects::nonNull).filter(value -> value.getId() != null)
-                .collect(Collectors.toMap(eu.isygoit.remote.aps.ApsProductionLine::getId, value -> value,
+                .collect(Collectors.toMap(ProductionLineDto::getId, value -> value,
                         (left, right) -> left));
         Map<Long, Long> openingStockUnits = new HashMap<>();
-        for (eu.isygoit.remote.aps.ApsMaterial material : rolling.getMaterials()) {
+        for (MaterialDto material : rolling.getMaterials()) {
             long opening = ProductionRequestBuilder.stockUnits(material.getInitialStock() == null
                     ? BigDecimal.ZERO : material.getInitialStock());
-            for (var delivery : snapshot.getDeliveries() == null ? List.<eu.isygoit.remote.aps.ApsMaterialDelivery>of()
+            for (var delivery : snapshot.getDeliveries() == null ? List.<MaterialDeliveryDto>of()
                     : snapshot.getDeliveries()) {
                 if (delivery == null || !Objects.equals(delivery.getMaterialId(), material.getId())
                         || delivery.getDeliveryDate() == null || delivery.getQuantity() == null
@@ -2825,11 +2857,11 @@ public class ScheduleService extends CodeAssignableTenantService<Long, Schedule,
                                         ? java.time.LocalTime.MIDNIGHT
                                         : shiftsById.get(delivery.getShiftTemplateId()).getStartTime())
                         .atZone(zone).toInstant();
-                if (delivery.getStatus() == eu.isygoit.remote.aps.ApsMaterialDeliveryStatus.DELAYED) {
+                if (delivery.getStatus() == MaterialDeliveryStatus.DELAYED) {
                     at = at.plusSeconds(Math.max(0, delivery.getDelayHours() == null
                             ? 0 : delivery.getDelayHours()) * 3600L);
                 }
-                if (delivery.getStatus() == eu.isygoit.remote.aps.ApsMaterialDeliveryStatus.RECEIVED
+                if (delivery.getStatus() == MaterialDeliveryStatus.RECEIVED
                         && at.isBefore(window.start().atStartOfDay(zone).toInstant())) {
                     opening = Math.addExact(opening, ProductionRequestBuilder.stockUnits(delivery.getQuantity()));
                 }
@@ -2840,25 +2872,25 @@ public class ScheduleService extends CodeAssignableTenantService<Long, Schedule,
                 : lineRuns.findByTenantIgnoreCaseAndScheduleId(tenant, schedule.getId()).stream()
                 .filter(run -> run.getWorkDate() != null && run.getWorkDate().isBefore(window.start())).toList();
         for (ScheduleLineRun run : priorRuns) {
-            eu.isygoit.remote.aps.ApsProductionLine line = linesById.get(run.getLineId());
+            ProductionLineDto line = linesById.get(run.getLineId());
             if (line == null) {
                 continue;
             }
             for (var flow : line.getMaterialFlows() == null
-                    ? List.<eu.isygoit.remote.aps.ApsLineMaterialFlow>of() : line.getMaterialFlows()) {
+                    ? List.<LineMaterialFlowDto>of() : line.getMaterialFlows()) {
                 if (flow == null || flow.getMaterialId() == null || flow.getQuantityPerRun() == null
                         || flow.getDirection() == null) {
                     continue;
                 }
-                eu.isygoit.remote.aps.ApsMaterial material = materialsById.get(flow.getMaterialId());
-                long quantity = flow.getDirection() == eu.isygoit.remote.aps.ApsLineMaterialDirection.INPUT
+                MaterialDto material = materialsById.get(flow.getMaterialId());
+                long quantity = flow.getDirection() == LineMaterialDirection.INPUT
                         ? ProductionRequestBuilder.stockUnits(flow.getQuantityPerRun())
                         : ProductionRequestBuilder.netOutputUnits(flow.getQuantityPerRun(), line, material);
                 if (quantity <= 0) {
                     continue;
                 }
                 openingStockUnits.merge(flow.getMaterialId(),
-                        flow.getDirection() == eu.isygoit.remote.aps.ApsLineMaterialDirection.INPUT
+                        flow.getDirection() == LineMaterialDirection.INPUT
                                 ? -quantity : quantity, Math::addExact);
             }
         }
@@ -2873,7 +2905,7 @@ public class ScheduleService extends CodeAssignableTenantService<Long, Schedule,
                                             ? java.time.LocalTime.MIDNIGHT
                                             : shiftsById.get(delivery.getShiftTemplateId()).getStartTime())
                             .atZone(zone).toInstant();
-                    if (delivery.getStatus() == eu.isygoit.remote.aps.ApsMaterialDeliveryStatus.DELAYED) {
+                    if (delivery.getStatus() == MaterialDeliveryStatus.DELAYED) {
                         at = at.plusSeconds(Math.max(0, delivery.getDelayHours() == null
                                 ? 0 : delivery.getDelayHours()) * 3600L);
                     }
@@ -2885,10 +2917,11 @@ public class ScheduleService extends CodeAssignableTenantService<Long, Schedule,
                 .collect(Collectors.toCollection(ArrayList::new)));
         long syntheticId = Long.MIN_VALUE;
         for (ScheduleLineRun run : priorRuns) {
-            rolling.getActuals().add(new eu.isygoit.remote.aps.ApsProductionActual(syntheticId++,
-                    run.getLineId(), run.getWorkDate(), run.getShiftTemplate() == null
-                    ? null : run.getShiftTemplate().getId(), run.getShiftTemplate() == null
-                    ? null : run.getShiftTemplate().getName(), run.getPlannedQuantity(), 0L));
+            rolling.getActuals().add(ProductionActualDto.builder().id(syntheticId++)
+                    .lineId(run.getLineId()).workDate(run.getWorkDate())
+                    .shiftTemplateId(run.getShiftTemplate() == null ? null : run.getShiftTemplate().getId())
+                    .shiftName(run.getShiftTemplate() == null ? null : run.getShiftTemplate().getName())
+                    .producedQuantity(run.getPlannedQuantity()).scrapQuantity(0L).build());
         }
         return rolling;
     }
@@ -3251,7 +3284,7 @@ public class ScheduleService extends CodeAssignableTenantService<Long, Schedule,
     }
 
     private List<ScheduleProductionLineSnapshot> snapshotProductionLines(
-            String tenant, Schedule schedule, ApsProductionModel model) {
+            String tenant, Schedule schedule, ProductionModelDto model) {
         return (List<ScheduleProductionLineSnapshot>) model.getLines().stream().filter(line -> line.getId() != null)
                 .map(line -> ScheduleProductionLineSnapshot.builder()
                         .tenant(tenant).schedule(schedule).lineId(line.getId()).lineCode(line.getCode())
@@ -3265,7 +3298,7 @@ public class ScheduleService extends CodeAssignableTenantService<Long, Schedule,
     }
 
     private List<ScheduleProductionActualSnapshot> snapshotProductionActuals(
-            String tenant, Schedule schedule, ApsProductionModel model) {
+            String tenant, Schedule schedule, ProductionModelDto model) {
         if (model.getActuals() == null) {
             return List.of();
         }

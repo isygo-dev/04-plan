@@ -6,6 +6,7 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
 
 import java.util.List;
+import eu.isygoit.dto.data.ProjectDto;
 
 /**
  * Read access to the APS project list for the Workforce screens ({@code GET /api/v1/private/project/list}).
@@ -15,5 +16,5 @@ import java.util.List;
 public interface ApsProjectFeignService {
 
     @GetMapping("/list")
-    ResponseEntity<List<ApsProjectRef>> findAllList();
+    ResponseEntity<List<ProjectDto>> findAllList();
 }

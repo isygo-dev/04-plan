@@ -117,6 +117,13 @@
             <version>PLAN-1.0.261129-T0903</version>
         </dependency>
 
+        <!-- APS contract DTOs and enums (production model): shared, not copied -->
+        <dependency>
+            <groupId>eu.isygo-it.services</groupId>
+            <artifactId>aps-shared</artifactId>
+            <version>PLAN-1.0.261129-T0903</version>
+        </dependency>
+
         <!-- Employee record PDF (AGPL, version managed by plan-root) -->
         <dependency>
             <groupId>com.itextpdf</groupId>

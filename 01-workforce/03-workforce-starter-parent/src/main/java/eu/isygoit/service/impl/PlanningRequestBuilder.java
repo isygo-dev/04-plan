@@ -9,7 +9,6 @@ import eu.isygoit.enums.LeaveRequestStatus;
 import eu.isygoit.enums.ProductionEventStatus;
 import eu.isygoit.enums.ProductionEventType;
 import eu.isygoit.enums.ShiftCategory;
-import eu.isygoit.enums.WorkforceRuleType;
 import eu.isygoit.model.*;
 import org.springframework.stereotype.Component;
 
@@ -21,6 +20,7 @@ import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.*;
 import java.util.regex.Pattern;
+import eu.isygoit.dto.data.ProductionModelDto;
 
 @Component
 public class PlanningRequestBuilder {
@@ -156,7 +156,7 @@ public class PlanningRequestBuilder {
                              List<WorkforceCalendarEntry> calendarEntries,
                              List<EmployeePreference> preferences,
                              List<ScheduleAssignment> lockedAssignments,
-                             eu.isygoit.remote.aps.ApsProductionModel productionModel) {
+                             ProductionModelDto productionModel) {
         return build(schedule, employees, requirements, machineRequirements, teams, availabilities, blocks, leaves,
                 contracts, calendarEntries, preferences, lockedAssignments, productionModel, List.of());
     }
@@ -172,7 +172,7 @@ public class PlanningRequestBuilder {
                              List<WorkforceCalendarEntry> calendarEntries,
                              List<EmployeePreference> preferences,
                              List<ScheduleAssignment> lockedAssignments,
-                             eu.isygoit.remote.aps.ApsProductionModel productionModel,
+                             ProductionModelDto productionModel,
                              List<ProductionEvent> productionEvents) {
         return build(schedule, employees, requirements, machineRequirements, teams, availabilities, blocks, leaves,
                 contracts, calendarEntries, preferences, lockedAssignments, productionModel, productionEvents,
@@ -190,7 +190,7 @@ public class PlanningRequestBuilder {
                              List<WorkforceCalendarEntry> calendarEntries,
                              List<EmployeePreference> preferences,
                              List<ScheduleAssignment> lockedAssignments,
-                             eu.isygoit.remote.aps.ApsProductionModel productionModel,
+                             ProductionModelDto productionModel,
                              List<ProductionEvent> productionEvents,
                              List<ScheduleMaterialReservation> materialReservations) {
         return build(schedule, employees, requirements, machineRequirements, teams, availabilities, blocks, leaves,
@@ -209,7 +209,7 @@ public class PlanningRequestBuilder {
                              List<WorkforceCalendarEntry> calendarEntries,
                              List<EmployeePreference> preferences,
                              List<ScheduleAssignment> lockedAssignments,
-                             eu.isygoit.remote.aps.ApsProductionModel productionModel,
+                             ProductionModelDto productionModel,
                              List<ProductionEvent> productionEvents,
                              List<ScheduleMaterialReservation> materialReservations,
                              List<MachineUnavailability> machineUnavailabilities) {
@@ -229,7 +229,7 @@ public class PlanningRequestBuilder {
                       List<WorkforceCalendarEntry> calendarEntries,
                       List<EmployeePreference> preferences,
                       List<ScheduleAssignment> lockedAssignments,
-                      eu.isygoit.remote.aps.ApsProductionModel productionModel,
+                      ProductionModelDto productionModel,
                       List<ProductionEvent> productionEvents,
                       List<ScheduleMaterialReservation> materialReservations,
                       List<MachineUnavailability> machineUnavailabilities,
@@ -774,7 +774,7 @@ public class PlanningRequestBuilder {
     }
 
     private static List<SetupMatrix> setupMatrices(
-            eu.isygoit.remote.aps.ApsProductionModel model, Long siteId) {
+            ProductionModelDto model, Long siteId) {
         if (model == null || model.getSetupMatrixEntries() == null) {
             return List.of();
         }

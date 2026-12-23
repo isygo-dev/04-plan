@@ -12,7 +12,6 @@ import eu.isygoit.dto.data.ScheduleCreateRequest;
 import eu.isygoit.dto.data.SiteDto;
 import eu.isygoit.i18n.I18n;
 import eu.isygoit.plan.feign.aps.ApsProductionModelFeignService;
-import eu.isygoit.plan.feign.aps.ApsProductionModelSummary;
 import eu.isygoit.plan.feign.workforce.RuleSetFeignService;
 import eu.isygoit.plan.feign.workforce.OptimizationProfileFeignService;
 import eu.isygoit.plan.feign.workforce.ScheduleFeignService;
@@ -26,6 +25,7 @@ import org.springframework.http.ResponseEntity;
 import java.time.LocalDate;
 import java.util.List;
 import java.util.Objects;
+import eu.isygoit.dto.data.ProductionModelSummaryDto;
 
 @Slf4j
 public class ScheduleCreateDialog extends AbstractEditionDialog {
@@ -175,8 +175,8 @@ public class ScheduleCreateDialog extends AbstractEditionDialog {
             return;
         }
         try {
-            ResponseEntity<ApsProductionModelSummary> response = productionModels.getSummary(selectedSite.getId());
-            ApsProductionModelSummary summary = response == null ? null : response.getBody();
+            ResponseEntity<ProductionModelSummaryDto> response = productionModels.getSummary(selectedSite.getId());
+            ProductionModelSummaryDto summary = response == null ? null : response.getBody();
             if (summary == null || (summary.getSiteId() != null
                     && !Objects.equals(summary.getSiteId(), selectedSite.getId()))) {
                 throw new IllegalStateException("APS returned no production summary for the selected site.");

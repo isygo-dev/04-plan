@@ -5,15 +5,15 @@ import eu.isygoit.dto.request.Task;
 import eu.isygoit.dto.response.Assignment;
 import eu.isygoit.dto.response.ResourceAssignment;
 import eu.isygoit.model.*;
-import eu.isygoit.remote.aps.ApsLineMachineNeed;
-import eu.isygoit.remote.aps.ApsLineNeedMachine;
-import eu.isygoit.remote.aps.ApsProductionLine;
-import eu.isygoit.remote.aps.ApsProductionModel;
 
 import java.time.Instant;
 import java.time.LocalDate;
 import java.util.*;
 import java.util.stream.Collectors;
+import eu.isygoit.dto.data.LineMachineNeedDto;
+import eu.isygoit.dto.data.LineNeedMachineDto;
+import eu.isygoit.dto.data.ProductionLineDto;
+import eu.isygoit.dto.data.ProductionModelDto;
 
 /**
  * Turns the production tasks of a Plan Core result (runs, operators and supervisors) into Workforce data and
@@ -33,7 +33,7 @@ final class ProductionResultImporter {
                               Map<String, Task> submittedTasks, Map<String, Employee> employeesByResource,
                               Map<String, Machine> machinesByResource, List<Team> teams,
                               Map<Long, ShiftTemplate> shifts, Set<String> lockedTaskIds,
-                              ApsProductionModel productionModel) {
+                              ProductionModelDto productionModel) {
         Map<String, Assignment> selected = new HashMap<>();
         production.forEach(assignment -> selected.put(assignment.taskId(), assignment));
         Map<String, Map<Integer, List<Machine>>> machinesByRun = new HashMap<>();
@@ -75,7 +75,7 @@ final class ProductionResultImporter {
             if (shift == null) {
                 throw new IllegalArgumentException("A production run references an unknown shift.");
             }
-            ApsProductionLine line = productionModel.getLines().stream()
+            ProductionLineDto line = productionModel.getLines().stream()
                     .filter(value -> Objects.equals(value.getId(), longOf(attributes.get("lineId"))))
                     .findFirst().orElseThrow(() ->
                             new IllegalArgumentException("A production run references an unknown APS line."));
@@ -169,7 +169,7 @@ final class ProductionResultImporter {
      * Every staff task of a selected run is selected, and no staff task is selected without its run.
      */
     private static void checkFullyStaffed(Map<String, Task> submittedTasks, Map<String, Assignment> selected,
-                                          ApsProductionModel productionModel) {
+                                          ProductionModelDto productionModel) {
         Map<String, Integer> expected = new HashMap<>();
         for (Task task : submittedTasks.values()) {
             if (ProductionTaskIds.isOperator(task.id())) {
@@ -189,16 +189,16 @@ final class ProductionResultImporter {
                 throw new IllegalArgumentException("A production run is not fully staffed.");
             }
         }
-        Map<Long, ApsProductionLine> linesById = productionModel.getLines().stream()
+        Map<Long, ProductionLineDto> linesById = productionModel.getLines().stream()
                 .filter(Objects::nonNull).filter(line -> line.getId() != null)
-                .collect(Collectors.toMap(ApsProductionLine::getId, line -> line, (left, right) -> left));
+                .collect(Collectors.toMap(ProductionLineDto::getId, line -> line, (left, right) -> left));
         for (String taskId : selected.keySet()) {
             if (!ProductionTaskIds.isRun(taskId)) {
                 continue;
             }
             Task run = submittedTasks.get(taskId);
             Long lineId = run == null ? null : longOf(run.attributes().get("lineId"));
-            ApsProductionLine line = linesById.get(lineId);
+            ProductionLineDto line = linesById.get(lineId);
             int expectedSupervisors = line != null && line.getSupervisorSkillId() != null ? 1 : 0;
             long actualSupervisors = selected.keySet().stream().filter(ProductionTaskIds::isSupervisor)
                     .map(submittedTasks::get).filter(Objects::nonNull)
@@ -226,7 +226,7 @@ final class ProductionResultImporter {
                            Instant start, Instant end) {
     }
 
-    private static long plannedQuantity(ApsProductionLine line, Map<Integer, List<Machine>> machinesByNeed) {
+    private static long plannedQuantity(ProductionLineDto line, Map<Integer, List<Machine>> machinesByNeed) {
         if (line.getRatePerShift() == null || line.getRatePerShift() < 1
                 || line.getMachineNeeds() == null || line.getMachineNeeds().isEmpty()
                 || line.getNeedMachines() == null || machinesByNeed.size() != line.getMachineNeeds().size()) {
@@ -238,12 +238,12 @@ final class ProductionResultImporter {
             if (needIndex < 0 || needIndex >= line.getMachineNeeds().size()) {
                 throw new IllegalArgumentException("A production run references an unknown machine need.");
             }
-            ApsLineMachineNeed need = line.getMachineNeeds().get(needIndex);
+            LineMachineNeedDto need = line.getMachineNeeds().get(needIndex);
             if (need.getMachineCount() == null || need.getMachineCount() != entry.getValue().size()) {
                 throw new IllegalArgumentException("A production run does not satisfy its APS machine need.");
             }
             for (Machine machine : entry.getValue()) {
-                ApsLineNeedMachine selected = line.getNeedMachines().stream()
+                LineNeedMachineDto selected = line.getNeedMachines().stream()
                         .filter(value -> Objects.equals(value.getMachineId(), machine.getId())
                                 && value.getNeedLabel() != null && need.getLabel() != null
                                 && value.getNeedLabel().equalsIgnoreCase(need.getLabel()))

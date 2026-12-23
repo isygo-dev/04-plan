@@ -10,7 +10,6 @@ import eu.isygoit.model.AppNextCode;
 import eu.isygoit.model.Machine;
 import eu.isygoit.model.Site;
 import eu.isygoit.model.schema.SchemaColumnConstantName;
-import eu.isygoit.remote.aps.ApsLineUsage;
 import eu.isygoit.remote.aps.ApsUnavailableException;
 import eu.isygoit.repository.MachineRepository;
 import eu.isygoit.repository.SiteRepository;
@@ -23,6 +22,7 @@ import org.springframework.transaction.annotation.Transactional;
 import java.math.BigDecimal;
 import java.util.List;
 import java.util.stream.Collectors;
+import eu.isygoit.dto.data.LineUsageDto;
 
 @Slf4j
 @Service
@@ -72,7 +72,7 @@ public class MachineService extends CodeAssignableTenantService<Long, Machine, M
         if (production == null || machine.getId() == null) {
             return;
         }
-        List<ApsLineUsage> usage;
+        List<LineUsageDto> usage;
         try {
             usage = production.machineUsage(machine.getId());
         } catch (ApsUnavailableException exception) {
@@ -81,7 +81,7 @@ public class MachineService extends CodeAssignableTenantService<Long, Machine, M
             return;
         }
         if (!usage.isEmpty()) {
-            String lines = usage.stream().map(ApsLineUsage::getLineName).sorted().collect(Collectors.joining(", "));
+            String lines = usage.stream().map(LineUsageDto::getLineName).sorted().collect(Collectors.joining(", "));
             throw new BadRequestException("The machine " + machine.getName()
                     + " is used by active production lines (" + lines
                     + "). Remove it from these lines before deactivating it.");

@@ -32,7 +32,6 @@ import eu.isygoit.repository.ShiftTemplateRepository;
 import eu.isygoit.repository.SiteRepository;
 import eu.isygoit.repository.SkillRepository;
 import eu.isygoit.repository.TeamRepository;
-import eu.isygoit.remote.aps.ApsProductionLine;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.context.annotation.Profile;
 import org.springframework.stereotype.Service;
@@ -53,6 +52,7 @@ import java.util.Objects;
 import java.util.Set;
 import java.util.function.Function;
 import java.util.function.Predicate;
+import eu.isygoit.dto.data.ProductionLineDto;
 
 /**
  * Demonstration data (profile {@code demo} only) for the production scenarios: the site "Usine Démo", its three shifts,
@@ -230,7 +230,7 @@ public class WorkforceDemoService {
         if (productionModel == null || productionModel.getLines() == null) {
             throw new BadRequestException("APS returned no production lines for the S2 stress test.");
         }
-        ApsProductionLine bottleneckLine = productionModel.getLines().stream()
+        ProductionLineDto bottleneckLine = productionModel.getLines().stream()
                 .filter(value -> Boolean.TRUE.equals(value.getActive()) && value.getId() != null)
                 .filter(value -> value.getNeedMachines() != null && value.getNeedMachines().stream()
                         .anyMatch(need -> Objects.equals(need.getMachineId(), laboratory.getId())))

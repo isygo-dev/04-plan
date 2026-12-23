@@ -8,7 +8,6 @@ import eu.isygoit.enums.LeaveRequestStatus;
 import eu.isygoit.enums.ShiftCategory;
 import eu.isygoit.enums.WorkforceRuleType;
 import eu.isygoit.model.*;
-import eu.isygoit.remote.aps.ApsProductionModel;
 
 import java.time.DayOfWeek;
 import java.time.Duration;
@@ -28,6 +27,7 @@ import java.util.Objects;
 import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import eu.isygoit.dto.data.ProductionModelDto;
 
 /**
  * Independent checks for schedule assignments that do not call Plan Core.
@@ -75,7 +75,7 @@ public class ScheduleVerifier {
                                   List<WorkforceCalendarEntry> calendarEntries,
                                   List<MachineShiftRequirement> machineRequirements,
                                   List<Team> teams,
-                                  ApsProductionModel productionModel,
+                                  ProductionModelDto productionModel,
                                   List<ScheduleLineRun> productionRuns) {
         ZoneId zone = ZoneId.of(schedule.getSite().getTimezone());
         List<Violation> violations = new ArrayList<>();
