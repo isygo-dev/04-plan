@@ -5,6 +5,7 @@ import com.vaadin.flow.component.html.Div;
 import com.vaadin.flow.component.html.Span;
 import eu.isygoit.dto.data.ScheduleCriticalPathDto;
 import eu.isygoit.i18n.I18n;
+import eu.isygoit.ui.common.navigation.DeepLink;
 
 import java.util.List;
 import java.util.Objects;
@@ -32,14 +33,16 @@ final class ScheduleCriticalPathPanel extends Div {
                     Objects.toString(path.orderCode(), String.valueOf(path.orderId())),
                     Objects.toString(path.lineName(), ""), String.valueOf(path.dueDate())));
             title.addClassName("schedule-critical-path__title");
-            Div block = new Div(title);
+            Div block = new Div(title, DeepLink.link(I18n.t("workforce.link.aps.order.open"), "aps/production-orders",
+                    path.orderCode(), I18n.t("workforce.link.aps.order")));
             if (path.late()) {
                 Span late = new Span(I18n.t("schedule.analytics.criticalPath.late"));
                 late.addClassName("schedule-critical-path__late");
                 block.add(late);
             }
             Grid<ScheduleCriticalPathDto.Step> grid = new Grid<>(ScheduleCriticalPathDto.Step.class, false);
-            grid.addColumn(step -> Objects.toString(step.lineName(), step.lineCode()))
+            grid.addComponentColumn(step -> DeepLink.link(Objects.toString(step.lineName(), step.lineCode()),
+                            "aps/production-lines", step.lineName(), I18n.t("workforce.link.aps.line")))
                     .setHeader(I18n.t("schedule.analytics.criticalPath.line"));
             grid.addColumn(ScheduleCriticalPathDto.Step::start)
                     .setHeader(I18n.t("schedule.analytics.criticalPath.start"));

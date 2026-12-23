@@ -10,6 +10,7 @@ import eu.isygoit.i18n.I18n;
 import eu.isygoit.ui.common.card.BaseCard;
 import eu.isygoit.ui.plan.aps.views.common.ApsCardActions;
 import eu.isygoit.ui.plan.aps.views.common.ApsCardContent;
+import eu.isygoit.ui.plan.aps.views.common.ApsCardLinks;
 import eu.isygoit.ui.plan.aps.views.common.ApsEnumTag;
 
 import java.util.List;
@@ -20,6 +21,8 @@ import java.util.stream.Collectors;
  * lines, status.
  */
 public final class ProductionLineCard extends BaseCard<ProductionLineView, Void> {
+
+    private static final int MAX_LINKED_MACHINES = 4;
 
     private final ProductionLineDto item;
 
@@ -64,11 +67,28 @@ public final class ProductionLineCard extends BaseCard<ProductionLineView, Void>
         if (dependencies > 0) {
             String upstream = item.getDependencies().stream().map(LineDependencyDto::getUpstreamLineName)
                     .filter(value -> value != null && !value.isBlank()).distinct().collect(Collectors.joining(", "));
-            add(ApsCardContent.detail(I18n.t("aps.line.card.upstream", upstream)));
+            add(ApsCardLinks.row(I18n.t("aps.line.card.upstream.label"), "aps/production-lines",
+                    java.util.Arrays.asList(upstream.split(", ")), I18n.t("aps.link.line")));
         }
+        addWorkforceLinks();
         add(ApsEnumTag.ofLabel(I18n.t(Boolean.TRUE.equals(item.getActive())
                         ? "grid.status.active" : "grid.status.inactive"),
                 Boolean.TRUE.equals(item.getActive()) ? "ACTIVE" : "INACTIVE"));
+    }
+
+    /** Machines and site come from Workforce: link to their screen when this application serves it. */
+    private void addWorkforceLinks() {
+        List<String> machines = item.getNeedMachines() == null ? List.of() : item.getNeedMachines().stream()
+                .map(machine -> machine.getMachineName()).filter(value -> value != null && !value.isBlank())
+                .distinct().limit(MAX_LINKED_MACHINES).toList();
+        if (!machines.isEmpty()) {
+            add(ApsCardLinks.row(I18n.t("aps.line.card.machines"), "workforce/machines", machines,
+                    I18n.t("aps.link.machine")));
+        }
+        if (item.getSiteName() != null && !item.getSiteName().isBlank()) {
+            add(ApsCardLinks.row(I18n.t("aps.line.card.site"), "workforce/sites", List.of(item.getSiteName()),
+                    I18n.t("aps.link.site")));
+        }
     }
 
     private Span projectRow() {

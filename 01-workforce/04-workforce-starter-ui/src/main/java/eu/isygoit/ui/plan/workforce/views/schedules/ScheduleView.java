@@ -262,6 +262,9 @@ public class ScheduleView extends Div {
         long blocking = schedule.findings().stream()
                 .filter(value -> value.severity() == ScheduleFindingSeverity.BLOCKING).count();
         tabs.add(tab("schedule.tab.overview", blocking, true), overview(schedule, metrics));
+        if (hasResult) {
+            tabs.add(tab("schedule.tab.insights", 0, false), new ScheduleInsightsPanel(schedule, metrics));
+        }
         if (schedule.includeProduction()) {
             tabs.add(tab("schedule.tab.production",
                             schedule.productionRuns().size() + schedule.productionOrderAllocations().size()

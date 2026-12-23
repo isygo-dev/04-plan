@@ -98,7 +98,11 @@ public final class TeamFormDialog extends AbstractEditionDialog {
 
     private void loadReferences(SiteFeignService siteService, EmployeeFeignService employeeService) {
         try {
-            List<SiteDto> sites = requireContent(siteService.findAll(0, 1000), "sites");
+            // Only active sites can receive a team; the team's current site stays selectable when it was deactivated.
+            List<SiteDto> sites = requireContent(siteService.findAll(0, 1000), "sites").stream()
+                    .filter(site -> Boolean.TRUE.equals(site.getActive()) || original != null
+                            && original.getSite() != null && java.util.Objects.equals(site.getId(), original.getSite().getId()))
+                    .toList();
             employees = requireContent(employeeService.findAll(0, 1000), "employees");
             siteField.setItems(sites);
             managerField.setItems(employees);

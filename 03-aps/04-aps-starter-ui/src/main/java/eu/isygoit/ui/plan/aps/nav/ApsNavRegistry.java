@@ -12,6 +12,8 @@ public final class ApsNavRegistry implements INavRegistry {
             new NavTarget("plan.aps.nav.start", "aps/dashboard", VaadinIcon.HOME, "aps"),
 
             // Production data.
+            new NavTarget("plan.aps.nav.overview", "aps/overview", VaadinIcon.CHART, "aps",
+                    ApsSection.PRODUCTION.labelKey, null),
             new NavTarget("plan.aps.nav.projects", "aps/projects", VaadinIcon.ROCKET, "aps",
                     ApsSection.PRODUCTION.labelKey, null),
             new NavTarget("plan.aps.nav.production-lines", "aps/production-lines", VaadinIcon.CLUSTER, "aps",

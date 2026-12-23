@@ -8,10 +8,13 @@ import eu.isygoit.i18n.I18n;
 import eu.isygoit.ui.common.card.BaseCodeAssignableCard;
 import eu.isygoit.ui.plan.workforce.views.common.WorkforceCardActions;
 import eu.isygoit.ui.plan.workforce.views.common.WorkforceCardContent;
+import eu.isygoit.ui.common.navigation.DeepLink;
 
 import java.util.List;
 
 public final class TeamCard extends BaseCodeAssignableCard<TeamView, Void, TeamDto> {
+
+    private static final String APS_PROJECTS = "aps/projects";
 
     public TeamCard(TeamView parentView, TeamDto team) {
         super(parentView, null, team);
@@ -45,7 +48,10 @@ public final class TeamCard extends BaseCodeAssignableCard<TeamView, Void, TeamD
                         Integer.toString(item.getMembers() == null ? 0 : item.getMembers().size()))));
         String project = parentView.projectName(item.getHomeProjectId());
         if (project != null) {
-            add(WorkforceCardContent.detail(I18n.t("team.card.homeProject", project)));
+            String text = I18n.t("team.card.homeProject", project);
+            add(DeepLink.isAvailable(APS_PROJECTS)
+                    ? DeepLink.link(text, APS_PROJECTS, project, I18n.t("workforce.link.aps.project"))
+                    : WorkforceCardContent.detail(text));
         }
     }
 
