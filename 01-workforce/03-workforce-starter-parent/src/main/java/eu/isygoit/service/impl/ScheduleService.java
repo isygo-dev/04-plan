@@ -3219,6 +3219,9 @@ public class ScheduleService extends CodeAssignableTenantService<Long, Schedule,
                     "Workforce fairness, preference and stability objectives are not supported by Timefold.";
             case "MACHINE_SHIFT_UNAVAILABLE" ->
                     "The shift template referenced by a machine requirement is inactive.";
+            case "MACHINE_UNAVAILABLE_DURING_SHIFT" ->
+                    "A maintenance or breakdown window overlaps this machine shift, so the shift is left out of the "
+                            + "planning request (requirement and day shown in the object id).";
             case "SHIFT_TIME_NOT_REPRESENTABLE" ->
                     "A shift could not be represented on the minute-based planning time grid.";
             case "UNSUPPORTED_WORKFORCE_RULE" ->

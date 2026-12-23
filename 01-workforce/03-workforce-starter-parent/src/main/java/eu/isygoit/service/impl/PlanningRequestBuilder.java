@@ -420,6 +420,15 @@ public class PlanningRequestBuilder {
                     warnings.add("SHIFT_TIME_NOT_REPRESENTABLE:" + requirement.getId() + ":" + day);
                     continue;
                 }
+                // A machine shift is one uninterrupted task: a maintenance or breakdown inside it makes the task
+                // impossible (Plan Core would refuse the whole job with "all candidates were pruned (CALENDAR)").
+                // The shift is left out and reported instead, so the rest of the schedule can still be solved.
+                if (machineUnavailableWindows(productionEvents, requirement.getMachine().getId(), zone,
+                        horizonStart, horizonEnd, machineUnavailabilities).stream()
+                        .anyMatch(window -> window.start().isBefore(end) && window.end().isAfter(start))) {
+                    warnings.add("MACHINE_UNAVAILABLE_DURING_SHIFT:" + requirement.getId() + ":" + day);
+                    continue;
+                }
                 if (!modelsBreaks(schedule) && shift.getPauseMinutes() != null && shift.getPauseMinutes() > 0) {
                     warnings.add("SHIFT_PAUSE_NOT_MODELED:" + shift.getId());
                 }
