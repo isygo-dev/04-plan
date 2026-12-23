@@ -65,6 +65,54 @@ public class PlanningRequestBuilder {
         }
     }
 
+    record ReoptimizationScope(LocalDate startDate, LocalDate endDate, Long employeeId, Long projectId,
+                              Long lineId, Long machineId, Long orderId, Set<String> existingTaskIds,
+                              Set<String> existingProductionRunIds, Set<String> selectedOrderRunIds) {
+        ReoptimizationScope {
+            existingTaskIds = Set.copyOf(existingTaskIds);
+            existingProductionRunIds = Set.copyOf(existingProductionRunIds);
+            selectedOrderRunIds = Set.copyOf(selectedOrderRunIds);
+        }
+
+        boolean allowsWorkforceTask(String taskId, LocalDate workDate, Long machineResourceId) {
+            if (existingTaskIds.contains(taskId)) {
+                return true;
+            }
+            if (workDate.isBefore(startDate) || workDate.isAfter(endDate)
+                    || employeeId != null || projectId != null || lineId != null || orderId != null) {
+                return false;
+            }
+            return machineId == null || Objects.equals(machineId, machineResourceId);
+        }
+
+        boolean allowsWorkforceRequirement(LocalDate workDate, Long machineResourceId, String taskPrefix) {
+            if (existingTaskIds.stream().anyMatch(taskId -> taskId.startsWith(taskPrefix))) {
+                return true;
+            }
+            if (workDate.isBefore(startDate) || workDate.isAfter(endDate)
+                    || employeeId != null || projectId != null || lineId != null || orderId != null) {
+                return false;
+            }
+            return machineId == null || Objects.equals(machineId, machineResourceId);
+        }
+
+        boolean allowsProductionRun(String runTaskId, LocalDate workDate, Long lineId, Long projectId,
+                                    boolean selectedMachineCandidate) {
+            if (existingProductionRunIds.contains(runTaskId)) {
+                return true;
+            }
+            if (workDate.isBefore(startDate) || workDate.isAfter(endDate) || employeeId != null
+                    || this.lineId != null && !Objects.equals(this.lineId, lineId)
+                    || this.projectId != null && !Objects.equals(this.projectId, projectId)) {
+                return false;
+            }
+            if (orderId != null) {
+                return selectedOrderRunIds.contains(runTaskId);
+            }
+            return machineId == null || selectedMachineCandidate;
+        }
+    }
+
     public BuildResult build(Schedule schedule, List<Employee> employees,
                              List<CoverageRequirement> requirements,
                              List<EmployeeAvailability> availabilities,
@@ -165,6 +213,27 @@ public class PlanningRequestBuilder {
                              List<ProductionEvent> productionEvents,
                              List<ScheduleMaterialReservation> materialReservations,
                              List<MachineUnavailability> machineUnavailabilities) {
+        return build(schedule, employees, requirements, machineRequirements, teams, availabilities, blocks, leaves,
+                contracts, calendarEntries, preferences, lockedAssignments, productionModel, productionEvents,
+                materialReservations, machineUnavailabilities, null);
+    }
+
+    BuildResult build(Schedule schedule, List<Employee> employees,
+                      List<CoverageRequirement> requirements,
+                      List<MachineShiftRequirement> machineRequirements,
+                      List<Team> teams,
+                      List<EmployeeAvailability> availabilities,
+                      List<EmployeeAvailabilityBlock> blocks,
+                      List<LeaveRequest> leaves,
+                      List<EmployeeContract> contracts,
+                      List<WorkforceCalendarEntry> calendarEntries,
+                      List<EmployeePreference> preferences,
+                      List<ScheduleAssignment> lockedAssignments,
+                      eu.isygoit.remote.aps.ApsProductionModel productionModel,
+                      List<ProductionEvent> productionEvents,
+                      List<ScheduleMaterialReservation> materialReservations,
+                      List<MachineUnavailability> machineUnavailabilities,
+                      ReoptimizationScope reoptimizationScope) {
         Objects.requireNonNull(schedule, "schedule");
         Set<Long> chainMachineIds = ProductionRequestBuilder.chainMachineIds(productionModel,
                 schedule.getSite().getId());
@@ -256,7 +325,9 @@ public class PlanningRequestBuilder {
             }
             for (LocalDate day = first; !day.isAfter(last); day = day.plusDays(1)) {
                 if (!matchesDay(requirement.getDayType(), day.getDayOfWeek())
-                        || isClosed(day, schedule, calendarEntries)) {
+                        || isClosed(day, schedule, calendarEntries)
+                        || reoptimizationScope != null && !reoptimizationScope.allowsWorkforceRequirement(
+                        day, null, "coverage-" + requirement.getId() + "-" + day + "-")) {
                     continue;
                 }
                 ShiftTemplate shift = requirement.getShiftTemplate();
@@ -290,15 +361,23 @@ public class PlanningRequestBuilder {
                     continue;
                 }
                 for (int ordinal = 0; ordinal < requirement.getMinimum(); ordinal++) {
-                    addTask(tasks, taskIds, requirement, day, ordinal, start, end, (int) ticks,
-                            eligible, schedule.getId(), false, 1, preferences, availabilities, zone,
-                            taskBreaks(schedule, requirement.getShiftTemplate()));
+                    String taskId = taskId(requirement.getId(), day, ordinal);
+                    if (reoptimizationScope == null
+                            || reoptimizationScope.allowsWorkforceTask(taskId, day, null)) {
+                        addTask(tasks, taskIds, requirement, day, ordinal, start, end, (int) ticks,
+                                eligible, schedule.getId(), false, 1, preferences, availabilities, zone,
+                                taskBreaks(schedule, requirement.getShiftTemplate()));
+                    }
                 }
                 int target = Math.max(requirement.getMinimum(), requirement.getTarget());
                 for (int ordinal = requirement.getMinimum(); ordinal < target; ordinal++) {
-                    addTask(tasks, taskIds, requirement, day, ordinal, start, end, (int) ticks,
-                            eligible, schedule.getId(), true, 1, preferences, availabilities, zone,
-                            taskBreaks(schedule, requirement.getShiftTemplate()));
+                    String taskId = taskId(requirement.getId(), day, ordinal);
+                    if (reoptimizationScope == null
+                            || reoptimizationScope.allowsWorkforceTask(taskId, day, null)) {
+                        addTask(tasks, taskIds, requirement, day, ordinal, start, end, (int) ticks,
+                                eligible, schedule.getId(), true, 1, preferences, availabilities, zone,
+                                taskBreaks(schedule, requirement.getShiftTemplate()));
+                    }
                 }
             }
         }
@@ -327,7 +406,10 @@ public class PlanningRequestBuilder {
             for (LocalDate day = first; !day.isAfter(last); day = day.plusDays(1)) {
                 LocalDate shiftStartDate = day;
                 if (!matchesDay(requirement.getDayType(), day.getDayOfWeek())
-                        || isClosed(day, schedule, calendarEntries)) {
+                        || isClosed(day, schedule, calendarEntries)
+                        || reoptimizationScope != null && !reoptimizationScope.allowsWorkforceRequirement(
+                        day, requirement.getMachine().getId(),
+                        "machine-" + requirement.getId() + "-" + day + "-")) {
                     continue;
                 }
                 Instant start = day.atTime(shift.getStartTime()).atZone(zone).toInstant();
@@ -382,11 +464,15 @@ public class PlanningRequestBuilder {
                 List<String> operationTaskIds = new ArrayList<>();
                 for (int ordinal = 0; ordinal < requirement.getOperatorCount(); ordinal++) {
                     String taskId = machineTaskId(requirement.getId(), day, ordinal);
-                    addMachineTask(tasks, taskIds, taskId, requirement, day, ordinal, start, end, (int) ticks,
-                            eligibleEmployeeIds, eligibleTeamIds,
-                            machineResourceIds.get(requirement.getMachine().getId()), schedule.getId(), preferences,
-                            availabilities, zone, taskBreaks(schedule, requirement.getShiftTemplate()));
-                    operationTaskIds.add(taskId);
+                    if (reoptimizationScope == null
+                            || reoptimizationScope.allowsWorkforceTask(taskId, day,
+                            requirement.getMachine().getId())) {
+                        addMachineTask(tasks, taskIds, taskId, requirement, day, ordinal, start, end, (int) ticks,
+                                eligibleEmployeeIds, eligibleTeamIds,
+                                machineResourceIds.get(requirement.getMachine().getId()), schedule.getId(), preferences,
+                                availabilities, zone, taskBreaks(schedule, requirement.getShiftTemplate()));
+                        operationTaskIds.add(taskId);
+                    }
                 }
                 for (MachineOperationWindow previous : operationWindows) {
                     if (Objects.equals(previous.machineId(), requirement.getMachine().getId())
@@ -444,7 +530,8 @@ public class PlanningRequestBuilder {
                     zone, horizon, horizonEnd, sortedEmployees, resourceIds, sortedTeams, contracts, availabilities,
                     blocks, calendarEntries, preferences, productionRequirements, resources, tasks, taskIds,
                     constraints, productionObjectives, warnings, forbiddenTeamEmployeePairs, addedTeamResourceIds,
-                    productionEvents, materialReservations, machineUnavailabilities, setupMatrices));
+                    productionEvents, materialReservations, machineUnavailabilities, setupMatrices,
+                    reoptimizationScope));
         }
         tagCompleteWeekTasks(tasks, schedule, zone);
         if (!forbiddenTeamEmployeePairs.isEmpty()) {

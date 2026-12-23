@@ -1472,13 +1472,55 @@ public class ScheduleView extends Div {
         DatePicker end = new DatePicker(I18n.t("schedule.reoptimization.end"));
         start.setValue(schedule.startDate());
         end.setValue(schedule.endDate());
+        ScheduleProductionGlobalDto global = Boolean.TRUE.equals(schedule.includeProduction())
+                ? requireBody(service.productionGlobal(schedule.id()), "Production filters are unavailable.")
+                : null;
+        Map<Long, String> projectLabels = global == null ? Map.of() : global.projects().stream()
+                .filter(value -> value.projectId() != null)
+                .collect(Collectors.toMap(ScheduleProductionProjectDto::projectId,
+                        value -> Objects.toString(value.projectName(), String.valueOf(value.projectId())),
+                        (left, right) -> left));
+        Map<Long, String> lineLabels = global == null ? Map.of() : global.lines().stream()
+                .filter(value -> value.lineId() != null)
+                .collect(Collectors.toMap(ScheduleProductionLineDto::lineId,
+                        value -> Objects.toString(value.lineName(), Objects.toString(value.lineCode(),
+                                String.valueOf(value.lineId()))), (left, right) -> left));
+        Map<Long, String> machineLabels = schedule.assignments().stream()
+                .filter(value -> value.machineId() != null)
+                .collect(Collectors.toMap(ScheduleAssignmentDto::machineId,
+                        value -> Objects.toString(value.machineName(), Objects.toString(value.machineCode(),
+                                String.valueOf(value.machineId()))), (left, right) -> left));
+        Map<Long, String> orderLabels = schedule.productionOrderAllocations().stream()
+                .filter(value -> value.orderId() != null)
+                .collect(Collectors.toMap(ScheduleOrderAllocationDto::orderId,
+                        value -> Objects.toString(value.orderReference(), Objects.toString(value.orderCode(),
+                                String.valueOf(value.orderId()))), (left, right) -> left));
+        Map<Long, String> employeeLabels = schedule.assignments().stream()
+                .filter(value -> value.employeeId() != null)
+                .collect(Collectors.toMap(ScheduleAssignmentDto::employeeId,
+                        value -> (Objects.toString(value.firstName(), "") + " "
+                                + Objects.toString(value.lastName(), "")).trim(),
+                        (left, right) -> left.isBlank() ? right : left));
+        ComboBox<Long> project = reoptimizationFilter("schedule.reoptimization.project",
+                projectLabels, global == null ? List.of() : global.projects().stream()
+                        .map(ScheduleProductionProjectDto::projectId).filter(Objects::nonNull).distinct().toList());
+        ComboBox<Long> line = reoptimizationFilter("schedule.reoptimization.line",
+                lineLabels, global == null ? List.of() : global.lines().stream()
+                        .map(ScheduleProductionLineDto::lineId).filter(Objects::nonNull).distinct().toList());
+        ComboBox<Long> machine = reoptimizationFilter("schedule.reoptimization.machine",
+                machineLabels, List.copyOf(machineLabels.keySet()));
+        ComboBox<Long> order = reoptimizationFilter("schedule.reoptimization.order",
+                orderLabels, List.copyOf(orderLabels.keySet()));
+        ComboBox<Long> employee = reoptimizationFilter("schedule.reoptimization.employee",
+                employeeLabels, List.copyOf(employeeLabels.keySet()));
         Checkbox confirmFrozenHorizon = new Checkbox(
                 I18n.t("schedule.reoptimization.confirmFrozenHorizon"));
         confirmFrozenHorizon.setTooltipText(I18n.t("schedule.reoptimization.confirmFrozenHorizon.help"));
         Button submit = new Button(I18n.t("schedule.action.reoptimize"), event -> {
             try {
                 service.reoptimize(schedule.id(), new ScheduleReoptimizationRequest(
-                        start.getValue(), end.getValue(), null, confirmFrozenHorizon.getValue()));
+                        start.getValue(), end.getValue(), employee.getValue(), confirmFrozenHorizon.getValue(),
+                        project.getValue(), line.getValue(), machine.getValue(), order.getValue()));
                 dialog.close();
                 refresh();
                 AppNotifications.success(I18n.t("schedule.reoptimization.success"));
@@ -1489,9 +1531,20 @@ public class ScheduleView extends Div {
                 AppNotifications.error(I18n.t("schedule.reoptimization.error", detail));
             }
         });
-        dialog.add(new HorizontalLayout(start, end), confirmFrozenHorizon);
+        dialog.add(new HorizontalLayout(start, end), confirmFrozenHorizon,
+                new HorizontalLayout(project, line, machine), new HorizontalLayout(order, employee));
         dialog.getFooter().add(new Button(I18n.t("schedule.assignment.delete.cancel"), event -> dialog.close()), submit);
         return dialog;
+    }
+
+    private static ComboBox<Long> reoptimizationFilter(String labelKey, Map<Long, String> labels, List<Long> ids) {
+        ComboBox<Long> filter = new ComboBox<>(I18n.t(labelKey));
+        filter.setItems(ids);
+        filter.setItemLabelGenerator(id -> labels.getOrDefault(id, String.valueOf(id)));
+        filter.setClearButtonVisible(true);
+        filter.setPlaceholder(I18n.t("schedule.reoptimization.filter.any"));
+        filter.setWidth("16rem");
+        return filter;
     }
 
     private Dialog scenarioDialog(ScheduleDto schedule) {

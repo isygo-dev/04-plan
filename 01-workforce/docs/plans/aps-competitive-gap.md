@@ -49,7 +49,7 @@ Légende : ✅ couvert par le plan v5 · 🟡 partiel · ⬜ absent.
 | Charge vs capacité (rough-cut) | 🟡 charge/capacité machine hebdomadaire partielle | personnel par compétence et comparaison capacité finie/infinie → G2 |
 | Direction avant/arrière | ⬜ (le solveur choisit, sans notion de direction) | → G3 |
 | What-if | 🟡 L10-B4 : scénarios par profil, déclenchés par un événement | what-if libre persistant → G8 |
-| Replanification partielle | 🟡 L10 : déclenchée par événement, verrous shifts commencés ; gel G9 de 48 h par défaut ; demande utilisateur couvrant l'horizon gelé refusée sans confirmation (les événements gardent le gel sans rejet) | sélection par projet/chaîne/ressource/commande et métrique/rapport de stabilité → G9 |
+| Replanification partielle | 🟡 L10 : déclenchée par événement, sélection par fenêtre/projet/chaîne/machine/employé/commande ; gel G9 de 48 h par défaut ; demande utilisateur couvrant l'horizon gelé refusée sans confirmation (les événements gardent le gel sans rejet) | métrique « engagements déplacés » et rapport avant/après → G9 |
 | Explication des décisions | 🟡 findings, `RUN_WAITING_MATERIAL` ; panneau « Pourquoi ? » pour les créneaux libres avec causes machine, matière, personnel, plafond atteint et dépendances conditionnelles, simultanées et temporaires sans run amont ; retard de commande avec `LOWER_PRIORITY_PREFERRED` si une commande moins prioritaire, mais plus urgente, reçoit une allocation avant elle | rejeu de faisabilité, causes de non-sélection vérifiées et dépendances restantes → G1 |
 | Pegging commande → run → matière | 🟡 `ScheduleOrderAllocation` (commande ↔ run) | chaîne complète → G1 |
 | Gantt / charge | ✅ L11 (non écrit) | — |
@@ -122,7 +122,7 @@ Dépend de L10-B3.
 - **Sélection** par projet, chaîne, ressource, période ou commande : seul ce sous-ensemble est ré-optimisé, le reste est verrouillé (mécanisme de verrous de L10-B3 réutilisé).
 - **Horizon gelé** paramétrable (ex. 48 h) : plus aucun run ni affectation de cette zone n'est modifié sans confirmation explicite.
 - **Stabilité** : métrique « engagements déplacés » et garde `minimize_plan_changes` (existant) ; affichage avant/après (équivalent de l'outil de comparaison Asprova).
-- **État d'implémentation (2026-12-23)** : le gel fixe de 48 h est actif ; les appels utilisateur qui couvrent des affectations futures déverrouillées sont rejetés sans confirmation explicite. Les événements de production continuent à déclencher une replanification en conservant le gel. Les filtres de sélection et le rapport de stabilité restent non implémentés.
+- **État d'implémentation (2026-12-23)** : les filtres de période, projet, chaîne, machine, employé et commande verrouillent les affectations hors sélection ; l'affectation d'une commande à ses runs est recalculée par l'ordre d'allocation courant. Le gel fixe de 48 h est actif ; les appels utilisateur qui couvrent des affectations futures déverrouillées sont rejetés sans confirmation explicite. Les événements de production continuent à déclencher une replanification en conservant le gel. La métrique « engagements déplacés » et le rapport de stabilité avant/après restent non implémentés.
 - *Livrable* : une panne n'altère aucune affectation hors de son impact ; le rapport liste les engagements déplacés et pourquoi (G1).
 
 ### G10 — Vue consolidée multi-usines (P3)
@@ -175,6 +175,7 @@ Aujourd'hui un planning = un site. Vue lecture seule agrégeant plusieurs planni
 - Le tableau comparatif donne, par scénario : commandes en retard, retard cumulé, coût, goulot, engagements déplacés.
 
 **G9-S1 — Replanifier un sous-ensemble.**
+- Le scope de replanification est transmis aux requêtes de validation et de soumission ; les nouveaux runs candidats sont bornés par la fenêtre et les filtres applicables, tandis que les tâches existantes restent représentées pour préserver les affectations verrouillées. Implémentation partielle, à confirmer sur S2.
 - En sélectionnant un projet, aucune affectation d'un autre projet n'est modifiée (comparaison avant/après vide pour ces projets).
 - Les affectations de l'horizon gelé ne changent pas ; une demande qui les toucherait est refusée avec un message actionnable.
 

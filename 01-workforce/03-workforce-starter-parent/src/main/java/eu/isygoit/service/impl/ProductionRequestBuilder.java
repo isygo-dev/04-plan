@@ -46,7 +46,8 @@ final class ProductionRequestBuilder {
                  List<Objective> objectives, List<String> warnings,
                  List<Map<String, String>> forbiddenTeamEmployeePairs, Set<String> addedTeamResourceIds,
                  List<ProductionEvent> productionEvents, List<ScheduleMaterialReservation> materialReservations,
-                 List<MachineUnavailability> machineUnavailabilities, List<SetupMatrix> setupMatrices) {
+                 List<MachineUnavailability> machineUnavailabilities, List<SetupMatrix> setupMatrices,
+                 PlanningRequestBuilder.ReoptimizationScope reoptimizationScope) {
     }
 
     private record Slot(int index, LocalDate day, ShiftTemplate shift, Instant start, Instant end, int ticks,
@@ -74,6 +75,12 @@ final class ProductionRequestBuilder {
                     : line.getNeedMachines()) {
                 if (row.getNeedLabel() == null || !row.getNeedLabel().equalsIgnoreCase(need.getLabel())
                         || candidateIds.contains(row.getMachineId())) {
+                    continue;
+                }
+                if (in.reoptimizationScope() != null && in.reoptimizationScope().machineId() != null
+                        && !in.reoptimizationScope().existingProductionRunIds().contains(
+                        ProductionTaskIds.runId(line.getId(), slot.day(), slot.shift().getId()))
+                        && !Objects.equals(row.getMachineId(), in.reoptimizationScope().machineId())) {
                     continue;
                 }
                 MachineShiftRequirement requirement = requirementFor(in, row.getMachineId(), slot);
@@ -245,6 +252,18 @@ final class ProductionRequestBuilder {
                     .map(shift -> shift.getShiftTemplateId()).collect(Collectors.toSet());
             for (Slot slot : slots) {
                 if (!allowed.isEmpty() && !allowed.contains(slot.shift().getId())) {
+                    continue;
+                }
+                String runTaskId = ProductionTaskIds.runId(line.getId(), slot.day(), slot.shift().getId());
+                boolean selectedMachineCandidate = in.reoptimizationScope() == null
+                        || in.reoptimizationScope().machineId() == null
+                        || line.getNeedMachines() != null && line.getNeedMachines().stream()
+                        .filter(Objects::nonNull)
+                        .anyMatch(need -> Objects.equals(need.getMachineId(),
+                                in.reoptimizationScope().machineId()));
+                if (in.reoptimizationScope() != null
+                        && !in.reoptimizationScope().allowsProductionRun(runTaskId, slot.day(), line.getId(),
+                        line.getProject() == null ? null : line.getProject().getId(), selectedMachineCandidate)) {
                     continue;
                 }
                 Plan plan = plan(in, line, slot, quantity);
