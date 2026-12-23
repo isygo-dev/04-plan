@@ -78,7 +78,7 @@ public class ProductionEventApplicationService {
         event.setAppliedAt(LocalDateTime.now(ZoneId.of(schedule.getSite().getTimezone())));
         events.save(event);
         LocalDate reoptimizationStart = reoptimizationStart(schedule, event);
-        scheduleService.reoptimize(tenant, schedule.getId(),
+        scheduleService.reoptimizeFromProductionEvent(tenant, schedule.getId(),
                 new eu.isygoit.dto.data.ScheduleReoptimizationRequest(
                         reoptimizationStart, schedule.getEndDate(), null));
         log.info("Applied production event {} to schedule {}", event.getId(), schedule.getId());

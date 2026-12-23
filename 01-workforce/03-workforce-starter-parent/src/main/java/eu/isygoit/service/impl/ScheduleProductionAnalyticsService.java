@@ -1,22 +1,6 @@
 package eu.isygoit.service.impl;
 
-import eu.isygoit.dto.data.ScheduleDependencyGraphDto;
-import eu.isygoit.dto.data.ScheduleFindingDto;
-import eu.isygoit.dto.data.ScheduleMetricsDto;
-import eu.isygoit.dto.data.ScheduleProductionDashboardDto;
-import eu.isygoit.dto.data.ScheduleProductionEmployeeDto;
-import eu.isygoit.dto.data.ScheduleProductionGlobalDto;
-import eu.isygoit.dto.data.ScheduleProductionLineDto;
-import eu.isygoit.dto.data.ScheduleProductionLineMetricDto;
-import eu.isygoit.dto.data.ScheduleLineSlotExplanationDto;
-import eu.isygoit.dto.data.ScheduleProductionMachineSlotDto;
-import eu.isygoit.dto.data.ScheduleProductionOrderMetricDto;
-import eu.isygoit.dto.data.ScheduleProductionProjectDto;
-import eu.isygoit.dto.data.ScheduleProductionRunDto;
-import eu.isygoit.dto.data.ScheduleProductionShiftDto;
-import eu.isygoit.dto.data.ScheduleProductionStockPointDto;
-import eu.isygoit.dto.data.ScheduleProductionStockSeriesDto;
-import eu.isygoit.dto.data.ScheduleSetupChecklistDto;
+import eu.isygoit.dto.data.*;
 import eu.isygoit.enums.ProductionEventType;
 import eu.isygoit.enums.ScheduleFindingSeverity;
 import eu.isygoit.exception.BadRequestException;
@@ -42,7 +26,10 @@ import eu.isygoit.remote.aps.ApsMaterialDelivery;
 import eu.isygoit.remote.aps.ApsMaterialDeliveryStatus;
 import eu.isygoit.remote.aps.ApsProductionLine;
 import eu.isygoit.remote.aps.ApsProductionModel;
+import eu.isygoit.remote.aps.ApsProductionActual;
+import eu.isygoit.remote.aps.ApsProductionOrder;
 import eu.isygoit.remote.aps.ApsProject;
+import eu.isygoit.remote.aps.ApsTargetPeriod;
 import eu.isygoit.repository.EmployeeContractRepository;
 import eu.isygoit.repository.MachineRepository;
 import eu.isygoit.repository.MachineUnavailabilityRepository;
@@ -98,6 +85,12 @@ public class ScheduleProductionAnalyticsService {
     }
 
     private record MachineShiftKey(Long machineId, LocalDate date, Long shiftId) {
+    }
+
+    private record RunSlotKey(Long lineId, LocalDate date, Long shiftId) {
+    }
+
+    private record MachineWeekKey(Long machineId, LocalDate weekStart) {
     }
 
     private record EmployeeRowKey(Long employeeId, Long lineId, Long projectId, Long machineId,
@@ -210,6 +203,42 @@ public class ScheduleProductionAnalyticsService {
         return machineSlots(tenant, load(tenant, scheduleId));
     }
 
+    public List<ScheduleMachineCapacityWeekDto> machineCapacityWeeks(String tenant, Long scheduleId) {
+        Data data = load(tenant, scheduleId);
+        Map<MachineWeekKey, int[]> totals = new LinkedHashMap<>();
+        Map<MachineWeekKey, ScheduleProductionMachineSlotDto> labels = new HashMap<>();
+        machineSlots(tenant, data).stream()
+                .filter(slot -> !"BREAKDOWN".equals(slot.status()) && !"MAINTENANCE".equals(slot.status()))
+                .forEach(slot -> {
+                    LocalDate weekStart = slot.workDate().with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY));
+                    MachineWeekKey key = new MachineWeekKey(slot.machineId(), weekStart);
+                    int[] total = totals.computeIfAbsent(key, ignored -> new int[2]);
+                    total[0] += slot.usedCapacity();
+                    total[1] += slot.capacity();
+                    labels.putIfAbsent(key, slot);
+                });
+        Map<LocalDate, Double> maximumUtilizationByWeek = new HashMap<>();
+        totals.forEach((key, total) -> maximumUtilizationByWeek.merge(key.weekStart(),
+                total[1] == 0 ? 0 : total[0] * 100.0 / total[1], Math::max));
+        return totals.entrySet().stream()
+                .map(entry -> {
+                    int load = entry.getValue()[0];
+                    int capacity = entry.getValue()[1];
+                    double utilization = capacity == 0 ? 0 : load * 100.0 / capacity;
+                    ScheduleProductionMachineSlotDto label = labels.get(entry.getKey());
+                    return new ScheduleMachineCapacityWeekDto(entry.getKey().machineId(), label.machineCode(),
+                            label.machineName(), entry.getKey().weekStart(), load, capacity, utilization,
+                            Double.compare(utilization, maximumUtilizationByWeek.get(entry.getKey().weekStart())) == 0
+                                    && utilization > 0);
+                })
+                .sorted(Comparator.comparing(ScheduleMachineCapacityWeekDto::weekStart)
+                        .thenComparing(ScheduleMachineCapacityWeekDto::utilizationPercent,
+                                Comparator.reverseOrder())
+                        .thenComparing(ScheduleMachineCapacityWeekDto::machineName,
+                                Comparator.nullsLast(String.CASE_INSENSITIVE_ORDER)))
+                .toList();
+    }
+
     public ScheduleLineSlotExplanationDto explainLineSlot(String tenant, Long scheduleId, Long lineId,
                                                            LocalDate workDate, Long shiftTemplateId) {
         Data data = load(tenant, scheduleId);
@@ -263,6 +292,10 @@ public class ScheduleProductionAnalyticsService {
                 .forEach(causes::add);
 
         List<ScheduleProductionMachineSlotDto> slots = machineSlots(tenant, data);
+        machineNeedCauses(line, slots, workDate, shiftTemplateId).forEach(causes::add);
+        dependencyCauses(line, data, workDate, shiftTemplateId).forEach(causes::add);
+        lineCapCause(tenant, data, model, line, productionEventDemand(tenant, data, lineId),
+                workDate, shiftTemplateId).ifPresent(causes::add);
         List<ScheduleProductionStockSeriesDto> stock = stockSeries(data, model, tenant);
         runWaitingMaterialFindings(data, model, stock, slots, tenant).stream()
                 .filter(finding -> slotFindingMatches(finding, lineId, workDate, shiftTemplateId))
@@ -278,11 +311,400 @@ public class ScheduleProductionAnalyticsService {
             case INFO -> 2;
         }));
         String summary = causes.isEmpty()
-                ? "No verified blocking cause was found in the saved findings or current material balance. "
-                + "The planning objective or priority may have left this slot unused."
-                : causes.size() + " verified planning cause(s) were found for this slot.";
+                ? "@schedule.production.explanation.noCauses"
+                : "@schedule.production.explanation.causesFound";
         return new ScheduleLineSlotExplanationDto(lineId, Objects.toString(line.getName(), line.getCode()),
                 workDate, shiftTemplateId, shift.getName(), summary, causes);
+    }
+
+    private List<ScheduleLineSlotExplanationDto.Cause> machineNeedCauses(
+            ApsProductionLine line, List<ScheduleProductionMachineSlotDto> slots,
+            LocalDate workDate, Long shiftTemplateId) {
+        if (line.getMachineNeeds() == null || line.getNeedMachines() == null) {
+            return List.of();
+        }
+        List<ScheduleLineSlotExplanationDto.Cause> causes = new ArrayList<>();
+        for (ApsLineMachineNeed need : line.getMachineNeeds()) {
+            if (need == null || need.getLabel() == null || need.getMachineCount() == null
+                    || need.getMachineCount() < 1) {
+                continue;
+            }
+            List<Long> candidateIds = line.getNeedMachines().stream()
+                    .filter(Objects::nonNull)
+                    .filter(candidate -> Objects.equals(candidate.getNeedLabel(), need.getLabel()))
+                    .map(ApsLineNeedMachine::getMachineId).filter(Objects::nonNull).distinct().toList();
+            List<ScheduleProductionMachineSlotDto> candidateSlots = slots.stream()
+                    .filter(slot -> candidateIds.contains(slot.machineId()))
+                    .filter(slot -> Objects.equals(slot.workDate(), workDate)
+                            && Objects.equals(slot.shiftTemplateId(), shiftTemplateId)).toList();
+            long operational = candidateIds.stream().filter(machineId -> candidateSlots.stream()
+                    .filter(slot -> Objects.equals(slot.machineId(), machineId))
+                    .anyMatch(slot -> !"BREAKDOWN".equals(slot.status())
+                            && !"MAINTENANCE".equals(slot.status()))).count();
+            long available = candidateIds.stream().filter(machineId -> candidateSlots.stream()
+                    .filter(slot -> Objects.equals(slot.machineId(), machineId))
+                    .anyMatch(slot -> !"BREAKDOWN".equals(slot.status())
+                            && !"MAINTENANCE".equals(slot.status())
+                            && slot.usedCapacity() < slot.capacity())).count();
+            if (operational < need.getMachineCount()) {
+                causes.add(machineNeedCause("MACHINE_UNAVAILABLE", need.getLabel(), line.getId()));
+            } else if (available < need.getMachineCount()) {
+                causes.add(machineNeedCause("MACHINE_CAPACITY_FULL", need.getLabel(), line.getId()));
+            }
+        }
+        return causes;
+    }
+
+    private ScheduleLineSlotExplanationDto.Cause machineNeedCause(String code, String needLabel, Long lineId) {
+        boolean unavailable = "MACHINE_UNAVAILABLE".equals(code);
+        String messageKey = unavailable ? "schedule.production.explanation.machineUnavailable.message"
+                : "schedule.production.explanation.machineCapacityFull.message";
+        String actionKey = unavailable ? "schedule.production.explanation.machineUnavailable.action"
+                : "schedule.production.explanation.machineCapacityFull.action";
+        return new ScheduleLineSlotExplanationDto.Cause(code, ScheduleFindingSeverity.BLOCKING,
+                "@" + messageKey, "MachineNeed", lineId + ":" + needLabel, needLabel, "@" + actionKey);
+    }
+
+    public ScheduleOrderExplanationDto explainProductionOrder(String tenant, Long scheduleId, Long orderId) {
+        Data data = load(tenant, scheduleId);
+        ScheduleOrderAllocation target = data.orders().stream()
+                .filter(order -> Objects.equals(order.getOrderId(), orderId))
+                .findFirst().orElseThrow(() -> new ObjectNotFoundException(
+                        "The production order is not part of this schedule."));
+        ApsProductionModel model = productionModels.snapshot(data.schedule().getSite().getId());
+        if (data.schedule().getProductionDataVersion() != null
+                && !Objects.equals(data.schedule().getProductionDataVersion(), model.getDataVersion())) {
+            throw new BadRequestException("APS production data changed after this schedule was generated.");
+        }
+        ApsProductionLine line = model.getLines() == null ? null : model.getLines().stream()
+                .filter(Objects::nonNull).filter(value -> Objects.equals(value.getId(), target.getLineId()))
+                .findFirst().orElse(null);
+
+        Comparator<ScheduleOrderAllocation> orderComparator = Comparator
+                .comparing(ScheduleOrderAllocation::getDueDate)
+                .thenComparingInt(value -> priorityRank(value.getPriority()))
+                .thenComparing(ScheduleOrderAllocation::getOrderId);
+        List<ScheduleOrderAllocation> lineOrders = data.orders().stream()
+                .filter(order -> Objects.equals(order.getLineId(), target.getLineId()))
+                .sorted(orderComparator).toList();
+        List<ScheduleLineRun> lineRuns = data.runs().stream()
+                .filter(run -> Objects.equals(run.getLineId(), target.getLineId()))
+                .sorted(Comparator.comparing(ScheduleLineRun::getWorkDate)
+                        .thenComparing(run -> run.getShiftTemplate().getStartTime())
+                        .thenComparing(ScheduleLineRun::getSourceTaskId,
+                                Comparator.nullsLast(String::compareTo))).toList();
+        List<ApsProductionActual> actuals = model.getActuals() == null ? List.of()
+                : model.getActuals().stream()
+                .filter(actual -> Objects.equals(actual.getLineId(), target.getLineId())
+                        && actual.getWorkDate() != null
+                        && !actual.getWorkDate().isAfter(data.schedule().getEndDate()))
+                .sorted(Comparator.comparing(ApsProductionActual::getWorkDate)
+                        .thenComparing(ApsProductionActual::getShiftTemplateId,
+                                Comparator.nullsLast(Long::compareTo))
+                        .thenComparing(ApsProductionActual::getId, Comparator.nullsLast(Long::compareTo)))
+                .toList();
+        Map<RunSlotKey, ScheduleProductionRunDto> runDetails = runDtos(data).stream()
+                .collect(Collectors.toMap(run -> new RunSlotKey(run.lineId(), run.workDate(),
+                                run.shiftTemplateId()), run -> run, (left, right) -> left));
+
+        long totalRunQuantity = lineRuns.stream()
+                .map(run -> Objects.requireNonNullElse(run.getPlannedQuantity(), 0L))
+                .reduce(0L, ScheduleProductionAnalyticsService::addQuantities);
+        long unallocatedActual = actuals.stream().map(ApsProductionActual::getProducedQuantity)
+                .map(value -> Objects.requireNonNullElse(value, 0L))
+                .reduce(0L, ScheduleProductionAnalyticsService::addQuantities);
+        long consumedForecast = 0;
+        boolean allocationBlocked = false;
+        long targetForecastStart = 0;
+        long targetForecastQuantity = 0;
+        int targetPriority = priorityRank(target.getPriority());
+        boolean lowerPriorityOrderAllocatedFirst = false;
+        boolean lowerPriorityPreferred = false;
+        for (ScheduleOrderAllocation order : lineOrders) {
+            long requested = Objects.requireNonNullElse(order.getRequestedQuantity(), 0L);
+            long actualAllocated = Math.min(unallocatedActual, requested);
+            unallocatedActual -= actualAllocated;
+            long outstanding = requested - actualAllocated;
+            long available = totalRunQuantity - consumedForecast;
+            long minimumLot = order.getMinLotSize() == null || order.getMinLotSize() < 1
+                    ? 1 : order.getMinLotSize();
+            long forecastAllocated = 0;
+            if (!allocationBlocked && available > 0 && outstanding > 0) {
+                if (available >= outstanding) {
+                    forecastAllocated = outstanding;
+                } else if (Boolean.TRUE.equals(order.getSplitAllowed()) && available >= minimumLot) {
+                    forecastAllocated = available;
+                } else {
+                    allocationBlocked = true;
+                }
+            }
+            if (Objects.equals(order.getOrderId(), target.getOrderId())) {
+                targetForecastStart = consumedForecast;
+                targetForecastQuantity = forecastAllocated;
+                lowerPriorityPreferred = outstanding > forecastAllocated
+                        && lowerPriorityOrderAllocatedFirst;
+            } else if (forecastAllocated > 0 && priorityRank(order.getPriority()) > targetPriority) {
+                lowerPriorityOrderAllocatedFirst = true;
+            }
+            consumedForecast = addQuantities(consumedForecast, forecastAllocated);
+        }
+
+        List<ScheduleOrderExplanationDto.RunPegging> peggedRuns = new ArrayList<>();
+        long runStart = 0;
+        long runEnd;
+        long targetForecastEnd = addQuantities(targetForecastStart, targetForecastQuantity);
+        for (ScheduleLineRun run : lineRuns) {
+            runEnd = addQuantities(runStart, Objects.requireNonNullElse(run.getPlannedQuantity(), 0L));
+            long contribution = Math.max(0, Math.min(runEnd, targetForecastEnd)
+                    - Math.max(runStart, targetForecastStart));
+            if (contribution > 0) {
+                ScheduleProductionRunDto details = runDetails.get(new RunSlotKey(run.getLineId(),
+                        run.getWorkDate(), run.getShiftTemplate().getId()));
+                peggedRuns.add(new ScheduleOrderExplanationDto.RunPegging(run.getWorkDate(),
+                        run.getShiftTemplate().getId(), run.getShiftTemplate().getName(), contribution,
+                        details == null ? List.of() : details.machineNames(),
+                        details == null ? List.of() : details.teamNames(),
+                        materialPegging(line, contribution,
+                                Objects.requireNonNullElse(run.getPlannedQuantity(), 0L))));
+            }
+            runStart = runEnd;
+        }
+
+        List<ScheduleLineSlotExplanationDto.Cause> causes = new ArrayList<>();
+        if (lowerPriorityPreferred) {
+            causes.add(new ScheduleLineSlotExplanationDto.Cause(
+                    "LOWER_PRIORITY_PREFERRED", ScheduleFindingSeverity.WARNING,
+                    "@schedule.production.explanation.lowerPriorityPreferred.message",
+                    "ProductionOrder", String.valueOf(target.getOrderId()),
+                    Objects.toString(target.getOrderReference(), target.getOrderCode()),
+                    "@schedule.production.explanation.lowerPriorityPreferred.action"));
+        }
+        if (line != null) {
+            long eventDemand = productionEventDemand(tenant, data, line.getId());
+            data.findings().stream()
+                    .filter(finding -> "ProductionLine".equals(finding.getObjectType()))
+                    .filter(finding -> finding.getObjectId() != null
+                            && (finding.getObjectId().equals(String.valueOf(target.getLineId()))
+                            || finding.getObjectId().startsWith(target.getLineId() + ":")))
+                    .filter(finding -> !Set.of("TARGET_NOT_MET", "OVERPRODUCTION").contains(finding.getCode()))
+                    .map(finding -> slotCause(finding, line))
+                    .forEach(causes::add);
+            List<ScheduleProductionMachineSlotDto> machineSlotRows = machineSlots(tenant, data);
+            List<ScheduleProductionStockSeriesDto> stockRows = stockSeries(data, model, tenant);
+            List<ScheduleFindingDto> materialFindings =
+                    runWaitingMaterialFindings(data, model, stockRows, machineSlotRows, tenant);
+            Set<RunSlotKey> occupiedSlots = lineRuns.stream()
+                    .map(run -> new RunSlotKey(run.getLineId(), run.getWorkDate(), run.getShiftTemplate().getId()))
+                    .collect(Collectors.toSet());
+            LocalDate lastRelevantDate = target.getDueDate() == null
+                    || target.getDueDate().isAfter(data.schedule().getEndDate())
+                    ? data.schedule().getEndDate() : target.getDueDate();
+            List<Long> allowedShiftIds = line.getAllowedShifts() == null ? List.of()
+                    : line.getAllowedShifts().stream().filter(Objects::nonNull)
+                    .map(value -> value.getShiftTemplateId()).filter(Objects::nonNull).distinct().toList();
+            List<Long> shiftIds = productionShifts(tenant, data).stream()
+                    .map(ScheduleProductionShiftDto::shiftTemplateId).filter(Objects::nonNull)
+                    .filter(shiftId -> allowedShiftIds.isEmpty() || allowedShiftIds.contains(shiftId)).toList();
+            for (LocalDate day = data.schedule().getStartDate();
+                 !day.isAfter(lastRelevantDate); day = day.plusDays(1)) {
+                LocalDate slotDate = day;
+                for (Long shiftId : shiftIds) {
+                    if (occupiedSlots.contains(new RunSlotKey(target.getLineId(), slotDate, shiftId))) {
+                        continue;
+                    }
+                    machineNeedCauses(line, machineSlotRows, slotDate, shiftId).forEach(causes::add);
+                    dependencyCauses(line, data, slotDate, shiftId).forEach(causes::add);
+                    lineCapCause(tenant, data, model, line, eventDemand, slotDate, shiftId)
+                            .ifPresent(causes::add);
+                    materialFindings.stream()
+                            .filter(finding -> slotFindingMatches(finding, target.getLineId(), slotDate, shiftId))
+                            .map(finding -> new ScheduleLineSlotExplanationDto.Cause(
+                                    "MATERIAL_SHORTAGE", finding.severity(), finding.message(), finding.objectType(),
+                                    finding.objectId(), target.getLineName(),
+                                    "Review the material balance, replenishment timing, or reservation."))
+                            .forEach(causes::add);
+                }
+            }
+        }
+        Map<String, ScheduleLineSlotExplanationDto.Cause> distinctCauses = new LinkedHashMap<>();
+        causes.forEach(cause -> distinctCauses.putIfAbsent(cause.code() + ":" + cause.objectId(), cause));
+        causes.clear();
+        causes.addAll(distinctCauses.values());
+        causes.sort(Comparator.comparingInt(cause -> switch (cause.severity()) {
+            case BLOCKING -> 0;
+            case WARNING -> 1;
+            case INFO -> 2;
+        }));
+        String rootCause = causes.isEmpty() ? "CAUSE_NOT_IDENTIFIED" : causes.get(0).code();
+        return new ScheduleOrderExplanationDto(target.getOrderId(),
+                Objects.toString(target.getOrderReference(), target.getOrderCode()), target.getLineId(),
+                target.getLineName(), target.getRequestedQuantity(), target.getPlannedQuantity(),
+                target.getDueDate(), target.getPlannedFinishDate(), target.getLateDays(), rootCause,
+                causes.isEmpty() ? "CAUSE_NOT_IDENTIFIED" : "CAUSES_FOUND", causes, peggedRuns);
+    }
+
+    private List<ScheduleLineSlotExplanationDto.Cause> dependencyCauses(
+            ApsProductionLine line, Data data, LocalDate workDate, Long shiftTemplateId) {
+        if (line.getDependencies() == null) {
+            return List.of();
+        }
+        List<ScheduleLineSlotExplanationDto.Cause> causes = new ArrayList<>();
+        for (ApsLineDependency dependency : line.getDependencies()) {
+            if (dependency == null || dependency.getType() == null) {
+                continue;
+            }
+            boolean unmet = switch (dependency.getType()) {
+                case CONDITIONAL -> !Boolean.TRUE.equals(dependency.getConditionSatisfied());
+                case SIMULTANEOUS -> data.runs().stream().noneMatch(run ->
+                        Objects.equals(run.getLineId(), dependency.getUpstreamLineId())
+                                && Objects.equals(run.getWorkDate(), workDate)
+                                && run.getShiftTemplate() != null
+                                && Objects.equals(run.getShiftTemplate().getId(), shiftTemplateId));
+                case TEMPORAL -> data.runs().stream().noneMatch(run ->
+                        Objects.equals(run.getLineId(), dependency.getUpstreamLineId()));
+                default -> false;
+            };
+            if (unmet) {
+                String label = dependency.getType() == eu.isygoit.remote.aps.ApsLineDependencyType.CONDITIONAL
+                        ? Objects.toString(dependency.getConditionLabel(), "condition")
+                        : Objects.toString(dependency.getUpstreamLineName(),
+                        Objects.toString(dependency.getUpstreamLineCode(), "upstream line"));
+                causes.add(new ScheduleLineSlotExplanationDto.Cause("DEPENDENCY_NOT_MET",
+                        ScheduleFindingSeverity.BLOCKING,
+                        "@schedule.production.explanation.dependencyNotMet.message",
+                        "ProductionLine", line.getId() + ":" + workDate + ":" + shiftTemplateId + ":"
+                        + Objects.toString(dependency.getUpstreamLineId(), "condition"),
+                        label, "@schedule.production.explanation.dependencyNotMet.action"));
+            }
+        }
+        return causes;
+    }
+
+    private java.util.Optional<ScheduleLineSlotExplanationDto.Cause> lineCapCause(
+            String tenant, Data data, ApsProductionModel model, ApsProductionLine line, long eventDemand,
+            LocalDate workDate, Long shiftTemplateId) {
+        long quantityPerRun = ProductionRequestBuilder.guaranteedQuantity(line);
+        if (quantityPerRun <= 0) {
+            return java.util.Optional.empty();
+        }
+        ShiftTemplate targetShift = data.runs().stream().map(ScheduleLineRun::getShiftTemplate)
+                .filter(Objects::nonNull).filter(value -> Objects.equals(value.getId(), shiftTemplateId))
+                .findFirst().orElseGet(() -> shiftTemplates.findByTenantIgnoreCase(tenant).stream()
+                        .filter(value -> Boolean.TRUE.equals(value.getActive()))
+                        .filter(value -> value.getSite() != null
+                                && Objects.equals(value.getSite().getId(), data.schedule().getSite().getId()))
+                        .filter(value -> Objects.equals(value.getId(), shiftTemplateId))
+                        .findFirst().orElse(null));
+        if (targetShift == null || targetShift.getStartTime() == null) {
+            return java.util.Optional.empty();
+        }
+        long demand = 0;
+        if (line.getTargetQuantity() != null && line.getTargetQuantity() > 0 && line.getTargetPeriod() != null) {
+            int periodDays = line.getTargetPeriod() == ApsTargetPeriod.WEEK ? 7 : 1;
+            LocalDate firstPeriod = periodDays == 7
+                    ? data.schedule().getStartDate().with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))
+                    : data.schedule().getStartDate();
+            for (LocalDate periodStart = firstPeriod; !periodStart.isAfter(data.schedule().getEndDate());
+                 periodStart = periodStart.plusDays(periodDays)) {
+                LocalDate from = periodStart.isBefore(data.schedule().getStartDate())
+                        ? data.schedule().getStartDate() : periodStart;
+                LocalDate until = periodStart.plusDays(periodDays);
+                LocalDate to = until.isAfter(data.schedule().getEndDate().plusDays(1))
+                        ? data.schedule().getEndDate().plusDays(1) : until;
+                long days = java.time.temporal.ChronoUnit.DAYS.between(from, to);
+                long target = (long) Math.ceil(line.getTargetQuantity() * (days / (double) periodDays));
+                target = Math.max(0, target - actualQuantity(model, line.getId(), from, to));
+                demand = addQuantities(demand, target);
+            }
+        }
+        long totalActual = actualQuantity(model, line.getId(), null, null);
+        long orderDemand = model.getOrders() == null ? 0 : model.getOrders().stream()
+                .filter(Objects::nonNull)
+                .filter(order -> order.getLine() != null && Objects.equals(order.getLine().getId(), line.getId()))
+                .filter(order -> order.getQuantity() != null && order.getQuantity() > 0
+                        && order.getDueDate() != null
+                        && !order.getDueDate().isAfter(data.schedule().getEndDate()))
+                .map(ApsProductionOrder::getQuantity)
+                .reduce(0L, ScheduleProductionAnalyticsService::addQuantities);
+        demand = addQuantities(demand, Math.max(0, orderDemand - totalActual));
+        demand = addQuantities(demand, eventDemand);
+        if (demand <= 0) {
+            return java.util.Optional.empty();
+        }
+        long capRuns = addQuantities(demand, quantityPerRun - 1) / quantityPerRun;
+        long cap;
+        try {
+            cap = Math.multiplyExact(capRuns, quantityPerRun);
+        } catch (ArithmeticException exception) {
+            throw new IllegalStateException("Production cap exceeds the supported quantity range.", exception);
+        }
+        LocalDateTime targetStart = workDate.atTime(targetShift.getStartTime());
+        long planned = data.runs().stream()
+                .filter(run -> Objects.equals(run.getLineId(), line.getId()))
+                .filter(run -> run.getWorkDate() != null && run.getShiftTemplate() != null
+                        && run.getShiftTemplate().getStartTime() != null)
+                .filter(run -> !run.getWorkDate().atTime(run.getShiftTemplate().getStartTime())
+                        .isAfter(targetStart))
+                .map(ScheduleLineRun::getPlannedQuantity)
+                .filter(Objects::nonNull)
+                .reduce(0L, ScheduleProductionAnalyticsService::addQuantities);
+        if (planned < cap) {
+            return java.util.Optional.empty();
+        }
+        String label = Objects.toString(line.getName(), line.getCode());
+        return java.util.Optional.of(new ScheduleLineSlotExplanationDto.Cause(
+                "CAP_REACHED", ScheduleFindingSeverity.BLOCKING,
+                "@schedule.production.explanation.capReached.message", "ProductionLine",
+                String.valueOf(line.getId()), label, "@schedule.production.explanation.capReached.action"));
+    }
+
+    private long productionEventDemand(String tenant, Data data, Long lineId) {
+        return productionEvents.findByTenantIgnoreCaseAndScheduleIdOrderByOccurredAtDesc(
+                        tenant, data.schedule().getId()).stream()
+                .filter(event -> event.getStatus() == eu.isygoit.enums.ProductionEventStatus.APPLIED
+                        && event.getType() == ProductionEventType.TARGET_MISSED
+                        && Objects.equals(event.getLineId(), lineId)
+                        && event.getQuantity() != null && event.getQuantity() > 0)
+                .map(ProductionEvent::getQuantity)
+                .reduce(0L, ScheduleProductionAnalyticsService::addQuantities);
+    }
+
+    private long actualQuantity(ApsProductionModel model, Long lineId, LocalDate from, LocalDate until) {
+        if (model.getActuals() == null) {
+            return 0;
+        }
+        return model.getActuals().stream()
+                .filter(actual -> Objects.equals(actual.getLineId(), lineId))
+                .filter(actual -> actual.getWorkDate() != null
+                        && (from == null || !actual.getWorkDate().isBefore(from))
+                        && (until == null || actual.getWorkDate().isBefore(until)))
+                .map(ApsProductionActual::getProducedQuantity)
+                .filter(Objects::nonNull)
+                .reduce(0L, ScheduleProductionAnalyticsService::addQuantities);
+    }
+
+    private List<ScheduleOrderExplanationDto.MaterialPegging> materialPegging(ApsProductionLine line,
+                                                                                long quantity, long runQuantity) {
+        if (line == null || line.getMaterialFlows() == null || runQuantity <= 0) {
+            return List.of();
+        }
+        return line.getMaterialFlows().stream()
+                .filter(Objects::nonNull)
+                .filter(flow -> flow.getDirection() != null && flow.getQuantityPerRun() != null)
+                .map(flow -> new ScheduleOrderExplanationDto.MaterialPegging(flow.getMaterialId(),
+                        flow.getMaterialCode(), flow.getMaterialName(), flow.getDirection().name(),
+                        flow.getQuantityPerRun().multiply(BigDecimal.valueOf(quantity))
+                                .divide(BigDecimal.valueOf(runQuantity), 6, RoundingMode.HALF_UP)
+                                .stripTrailingZeros()))
+                .toList();
+    }
+
+    private static long addQuantities(long left, long right) {
+        try {
+            return Math.addExact(left, right);
+        } catch (ArithmeticException exception) {
+            throw new IllegalStateException("Production pegging exceeds the supported quantity range.", exception);
+        }
     }
 
     public List<ScheduleProductionStockSeriesDto> stocks(String tenant, Long scheduleId) {
@@ -319,19 +741,28 @@ public class ScheduleProductionAnalyticsService {
         String code = switch (finding.getCode()) {
             case "DEPENDENCY_ON_INACTIVE_LINE" -> "DEPENDENCY_NOT_MET";
             case "LINE_NO_QUALIFIED_OPERATOR" -> "NO_QUALIFIED_STAFF";
+            case "LINE_NO_QUALIFIED_SUPERVISOR" -> "NO_QUALIFIED_STAFF";
+            case "LINE_STAFF_ABSENT" -> "STAFF_ABSENT";
             default -> finding.getCode();
         };
         String action = switch (code) {
             case "DEPENDENCY_NOT_MET" -> "Review the upstream line status and its dependency configuration.";
-            case "NO_QUALIFIED_STAFF" -> "Review shift staffing, required skills, and employee availability.";
+            case "NO_QUALIFIED_STAFF" -> "@schedule.production.explanation.noQualifiedStaff.action";
+            case "STAFF_ABSENT" -> "@schedule.production.explanation.staffAbsent.action";
             case "LINE_SHIFT_NOT_OPERABLE" ->
                     "Review the machine/operator profile and machine requirements for this shift.";
             case "LINE_EVENT_UNAVAILABLE" -> "Review the production event that blocks this line or resource.";
             default -> "Review the underlying planning finding before changing the schedule.";
         };
+        String objectLabel = Objects.toString(line.getName(), line.getCode());
+        if ("NO_QUALIFIED_STAFF".equals(code) || "STAFF_ABSENT".equals(code)) {
+            String[] objectParts = Objects.toString(finding.getObjectId(), "").split(":", 4);
+            if (objectParts.length == 4) {
+                objectLabel = objectParts[3];
+            }
+        }
         return new ScheduleLineSlotExplanationDto.Cause(code, finding.getSeverity(), finding.getMessage(),
-                finding.getObjectType(), finding.getObjectId(),
-                Objects.toString(line.getName(), line.getCode()), action);
+                finding.getObjectType(), finding.getObjectId(), objectLabel, action);
     }
 
     private List<ScheduleProductionStockSeriesDto> stockSeries(Data data, ApsProductionModel model, String tenant) {
@@ -868,7 +1299,7 @@ public class ScheduleProductionAnalyticsService {
                 && Objects.equals(parseId(lineIdPrefix(finding.getObjectId())), lineId)
                 && (finding.getSeverity() == ScheduleFindingSeverity.BLOCKING
                 || Set.of("LINE_NO_QUALIFIED_OPERATOR", "LINE_SHIFT_NOT_OPERABLE",
-                "LINE_EVENT_UNAVAILABLE").contains(finding.getCode())));
+                "LINE_STAFF_ABSENT", "LINE_EVENT_UNAVAILABLE").contains(finding.getCode())));
     }
 
     private static String lineIdPrefix(String objectId) {

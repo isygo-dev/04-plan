@@ -83,6 +83,10 @@ public interface ScheduleServiceApi {
     @GetMapping("/{id}/production/machines")
     ResponseEntity<List<ScheduleProductionMachineSlotDto>> productionMachines(@PathVariable("id") Long id);
 
+    @GetMapping("/{id}/production/machine-capacity-weeks")
+    ResponseEntity<List<ScheduleMachineCapacityWeekDto>> productionMachineCapacityWeeks(
+            @PathVariable("id") Long id);
+
     @GetMapping("/{id}/production/stocks")
     ResponseEntity<List<ScheduleProductionStockSeriesDto>> productionStocks(@PathVariable("id") Long id);
 
@@ -124,6 +128,10 @@ public interface ScheduleServiceApi {
             @PathVariable("id") Long id, @RequestParam("lineId") Long lineId,
             @RequestParam("workDate") java.time.LocalDate workDate,
             @RequestParam("shiftTemplateId") Long shiftTemplateId);
+
+    @GetMapping("/{id}/explain/order")
+    ResponseEntity<ScheduleOrderExplanationDto> explainProductionOrder(
+            @PathVariable("id") Long id, @RequestParam("orderId") Long orderId);
 
     @GetMapping("/mine")
     ResponseEntity<List<MyScheduleDto>> mySchedules();

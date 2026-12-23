@@ -977,6 +977,15 @@ public class ScheduleService extends CodeAssignableTenantService<Long, Schedule,
     }
 
     public ScheduleDto reoptimize(String tenant, Long id, ScheduleReoptimizationRequest request) {
+        return reoptimize(tenant, id, request, true);
+    }
+
+    ScheduleDto reoptimizeFromProductionEvent(String tenant, Long id, ScheduleReoptimizationRequest request) {
+        return reoptimize(tenant, id, request, false);
+    }
+
+    private ScheduleDto reoptimize(String tenant, Long id, ScheduleReoptimizationRequest request,
+                                   boolean requireFrozenHorizonConfirmation) {
         Schedule schedule = requireScheduleForUpdate(tenant, id);
         if (schedule.getStatus() != ScheduleStatus.GENERATED
                 && schedule.getStatus() != ScheduleStatus.VALIDATED) {
@@ -991,6 +1000,7 @@ public class ScheduleService extends CodeAssignableTenantService<Long, Schedule,
         List<ScheduleAssignment> currentAssignments =
                 assignments.findByTenantIgnoreCaseAndScheduleId(tenant, schedule.getId());
         java.time.Instant reoptimizationAt = java.time.Instant.now();
+        java.time.Instant frozenHorizonEnd = reoptimizationAt.plus(java.time.Duration.ofHours(48));
         Set<String> actualShiftKeys = new HashSet<>();
         if (Boolean.TRUE.equals(schedule.getIncludeProduction())) {
             ApsProductionModel productionModel = requireProductionSnapshot(schedule);
@@ -1000,6 +1010,23 @@ public class ScheduleService extends CodeAssignableTenantService<Long, Schedule,
                         .forEach(actual -> actualShiftKeys.add(actualShiftKey(
                                 actual.getWorkDate(), actual.getShiftTemplateId())));
             }
+        }
+        if (requireFrozenHorizonConfirmation && !request.confirmFrozenHorizon()
+                && currentAssignments.stream().anyMatch(assignment -> {
+                    boolean insideWindow = !assignment.getWorkDate().isBefore(request.startDate())
+                            && !assignment.getWorkDate().isAfter(request.endDate());
+                    boolean selectedEmployee = request.employeeId() == null
+                            || Objects.equals(request.employeeId(), assignment.getEmployee().getId());
+                    boolean insideFrozenHorizon = assignment.getStartAt() != null
+                            && assignment.getStartAt().isAfter(reoptimizationAt)
+                            && !assignment.getStartAt().isAfter(frozenHorizonEnd);
+                    boolean shiftHasActuals = assignment.getShiftTemplate() != null
+                            && actualShiftKeys.contains(actualShiftKey(assignment.getWorkDate(),
+                            assignment.getShiftTemplate().getId()));
+                    return insideWindow && selectedEmployee && insideFrozenHorizon && !shiftHasActuals
+                            && !Boolean.TRUE.equals(assignment.getLocked());
+                })) {
+            throw new BadRequestException("FROZEN_HORIZON_CONFIRMATION_REQUIRED");
         }
         Map<ScheduleAssignment, Boolean> originalLocks = new IdentityHashMap<>();
         Set<ScheduleAssignment> keepLocked = Collections.newSetFromMap(new IdentityHashMap<>());
@@ -1014,13 +1041,17 @@ public class ScheduleService extends CodeAssignableTenantService<Long, Schedule,
                         || Objects.equals(request.employeeId(), assignment.getEmployee().getId());
                 boolean shiftStarted = assignment.getStartAt() != null
                         && !assignment.getStartAt().isAfter(reoptimizationAt);
+                boolean insideFrozenHorizon = assignment.getStartAt() != null
+                        && !assignment.getStartAt().isAfter(frozenHorizonEnd);
                 boolean shiftHasActuals = assignment.getShiftTemplate() != null
                         && actualShiftKeys.contains(actualShiftKey(assignment.getWorkDate(),
                         assignment.getShiftTemplate().getId()));
-                if (shiftStarted || shiftHasActuals) {
+                boolean keepWithinFrozenHorizon = insideFrozenHorizon && !request.confirmFrozenHorizon();
+                if (shiftStarted || shiftHasActuals || keepWithinFrozenHorizon) {
                     keepLocked.add(assignment);
                 }
-                if (!originallyLocked && (!insideWindow || !selectedEmployee || shiftStarted || shiftHasActuals)) {
+                if (!originallyLocked && (!insideWindow || !selectedEmployee || shiftStarted || shiftHasActuals
+                        || keepWithinFrozenHorizon)) {
                     assignment.setLocked(true);
                 }
             });

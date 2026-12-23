@@ -255,7 +255,7 @@ final class ScheduleProductionGanttChart extends Div {
                 throw new IllegalStateException("No production-slot explanation was returned.");
             }
             ScheduleLineSlotExplanationDto explanation = response.getBody();
-            dialog.add(new Span(explanation.summary()));
+            dialog.add(new Span(explanationText(explanation.summary())));
             if (explanation.causes().isEmpty()) {
                 dialog.add(new Span(I18n.t("schedule.production.explanation.noCauses")));
             } else {
@@ -263,11 +263,11 @@ final class ScheduleProductionGanttChart extends Div {
                         new Grid<>(ScheduleLineSlotExplanationDto.Cause.class, false);
                 causes.addColumn(ScheduleLineSlotExplanationDto.Cause::code)
                         .setHeader(I18n.t("schedule.production.explanation.code"));
-                causes.addColumn(ScheduleLineSlotExplanationDto.Cause::message)
+                causes.addColumn(cause -> explanationText(cause.message()))
                         .setHeader(I18n.t("schedule.production.explanation.message"));
                 causes.addColumn(ScheduleLineSlotExplanationDto.Cause::objectLabel)
                         .setHeader(I18n.t("schedule.production.explanation.object"));
-                causes.addColumn(ScheduleLineSlotExplanationDto.Cause::suggestedAction)
+                causes.addColumn(cause -> explanationText(cause.suggestedAction()))
                         .setHeader(I18n.t("schedule.production.explanation.action"));
                 causes.setItems(explanation.causes());
                 causes.addClassNames("schedule-grid", "schedule-grid--dialog");
@@ -295,6 +295,10 @@ final class ScheduleProductionGanttChart extends Div {
                 && (filters.machineId() == null || line.machineIds().contains(filters.machineId())
                 || data.runs().stream().anyMatch(run -> Objects.equals(run.lineId(), line.lineId())
                 && run.machineIds().contains(filters.machineId())));
+    }
+
+    private static String explanationText(String value) {
+        return value != null && value.startsWith("@") ? I18n.t(value.substring(1)) : value;
     }
 
     private boolean inRange(LocalDate date) {

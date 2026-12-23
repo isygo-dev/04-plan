@@ -4,6 +4,7 @@ import com.vaadin.flow.component.Component;
 import com.vaadin.flow.component.AttachEvent;
 import com.vaadin.flow.component.datepicker.DatePicker;
 import com.vaadin.flow.component.dialog.Dialog;
+import com.vaadin.flow.component.checkbox.Checkbox;
 import com.vaadin.flow.component.checkbox.CheckboxGroup;
 import com.vaadin.flow.component.combobox.ComboBox;
 import com.vaadin.flow.component.textfield.TextArea;
@@ -92,6 +93,7 @@ public class ScheduleView extends Div {
                                             ScheduleAnalyticsFilterBar filterBar,
                                             ScheduleProductionGanttChart gantt,
                                             ScheduleProductionMachineGrid machines,
+                                            ScheduleMachineCapacityWeekGrid capacity,
                                             ScheduleProductionEmployeeGrid employees,
                                             ScheduleDependencyGraphDto dependencies) {
     }
@@ -272,6 +274,7 @@ public class ScheduleView extends Div {
             if (schedule.includeProduction() && analytics != null) {
                 Tab ganttTab = tab("schedule.tab.gantt", 0, false);
                 tabs.add(ganttTab, analyticsGanttPanel(schedule, analytics));
+                tabs.add(tab("schedule.analytics.tab.capacity", 0, false), analytics.capacity());
                 tabs.add(tab("schedule.analytics.tab.machines", 0, false),
                         analytics.machines());
                 tabs.add(tab("schedule.analytics.tab.dependencies", analytics.dependencies().edges().size(), false),
@@ -284,6 +287,7 @@ public class ScheduleView extends Div {
         tabs.add(ganttTab, analytics == null ? ganttPanel(schedule) : analyticsGanttPanel(schedule, analytics));
         tabs.add(tab("schedule.tab.tables", 0, false), tablesPanel(schedule, analytics));
         if (schedule.includeProduction() && analytics != null) {
+            tabs.add(tab("schedule.analytics.tab.capacity", 0, false), analytics.capacity());
             tabs.add(tab("schedule.analytics.tab.machines", 0, false),
                     analytics.machines());
             tabs.add(tab("schedule.analytics.tab.dependencies", analytics.dependencies().edges().size(), false),
@@ -299,6 +303,8 @@ public class ScheduleView extends Div {
                 "Production global data is unavailable.");
         List<ScheduleProductionMachineSlotDto> machineSlots = requireBody(
                 service.productionMachines(schedule.id()), "Production machine data is unavailable.");
+        List<ScheduleMachineCapacityWeekDto> capacityWeeks = requireBody(
+                service.productionMachineCapacityWeeks(schedule.id()), "Machine capacity data is unavailable.");
         List<ScheduleProductionEmployeeDto> productionEmployees = requireBody(
                 service.productionEmployees(schedule.id()), "Production employee data is unavailable.");
         ScheduleDependencyGraphDto graph = requireBody(
@@ -316,6 +322,7 @@ public class ScheduleView extends Div {
                 new ScheduleProductionGanttChart(global, schedule.id(), service, machineSlots,
                         schedule.startDate(), schedule.endDate(), filters),
                 new ScheduleProductionMachineGrid(machineSlots, filters),
+                new ScheduleMachineCapacityWeekGrid(capacityWeeks),
                 new ScheduleProductionEmployeeGrid(productionEmployees, filters), graph);
     }
 
@@ -659,8 +666,9 @@ public class ScheduleView extends Div {
         findingGrid.addColumn(ScheduleFindingDto::code).setHeader(I18n.t("schedule.finding.code"))
                 .setAutoWidth(true).setFlexGrow(0).setResizable(true);
         // The message may be cut by the column width: the full text is always available as a tooltip.
-        findingGrid.addColumn(ScheduleFindingDto::message).setHeader(I18n.t("schedule.finding.message"))
-                .setTooltipGenerator(ScheduleFindingDto::message).setFlexGrow(4).setResizable(true);
+        findingGrid.addColumn(value -> explanationText(value.message()))
+                .setHeader(I18n.t("schedule.finding.message"))
+                .setTooltipGenerator(value -> explanationText(value.message())).setFlexGrow(4).setResizable(true);
         findingGrid.addColumn(value -> findingObjectTypeLabel(value.objectType()))
                 .setHeader(I18n.t("schedule.finding.objectType"))
                 .setTooltipGenerator(value -> findingObjectTypeLabel(value.objectType()))
@@ -934,9 +942,87 @@ public class ScheduleView extends Div {
                 .setHeader(I18n.t("schedule.production.order.finish")).setAutoWidth(true).setFlexGrow(1);
         grid.addComponentColumn(this::productionOrderStatus)
                 .setHeader(I18n.t("schedule.production.order.delay")).setAutoWidth(true).setFlexGrow(1);
+        grid.addComponentColumn(order -> {
+                    if (Objects.requireNonNullElse(order.lateDays(), 0L) < 1
+                            && Objects.requireNonNullElse(order.plannedQuantity(), 0L)
+                            >= Objects.requireNonNullElse(order.requestedQuantity(), 0L)) {
+                        return new Span("—");
+                    }
+                    Button explain = new Button(I18n.t("schedule.production.order.explanation.button"));
+                    explain.addClickListener(event -> showOrderExplanation(schedule.id(), order));
+                    return explain;
+                })
+                .setHeader(I18n.t("schedule.production.order.explanation.button")).setAutoWidth(true).setFlexGrow(0);
         grid.setItems(orders);
         grid.setAllRowsVisible(orders.size() <= 10);
         return ScheduleWidgets.panel(I18n.t("schedule.production.tab.orders"), null, grid);
+    }
+
+    private void showOrderExplanation(Long scheduleId, ScheduleOrderAllocationDto order) {
+        Dialog dialog = new Dialog();
+        dialog.setHeaderTitle(I18n.t("schedule.production.order.explanation.title"));
+        try {
+            ResponseEntity<ScheduleOrderExplanationDto> response =
+                    service.explainProductionOrder(scheduleId, order.orderId());
+            if (response == null || response.getBody() == null) {
+                throw new IllegalStateException("No production-order explanation was returned.");
+            }
+            ScheduleOrderExplanationDto explanation = response.getBody();
+            dialog.add(new Span(I18n.t("schedule.production.order.explanation.reference",
+                    Objects.toString(explanation.orderReference(), String.valueOf(explanation.orderId())))));
+            dialog.add(new Span(I18n.t("schedule.production.order.explanation.rootCause",
+                    Objects.toString(explanation.rootCause(), "—"))));
+            if ("CAUSE_NOT_IDENTIFIED".equals(explanation.summaryCode())) {
+                dialog.add(new Span(I18n.t("schedule.production.order.explanation.unattributed")));
+            }
+            if (!explanation.causes().isEmpty()) {
+                dialog.add(new Span(I18n.t("schedule.production.order.explanation.causeCount",
+                        String.valueOf(explanation.causes().size()))));
+                Grid<ScheduleLineSlotExplanationDto.Cause> causes =
+                        new Grid<>(ScheduleLineSlotExplanationDto.Cause.class, false);
+                causes.addColumn(ScheduleLineSlotExplanationDto.Cause::code)
+                        .setHeader(I18n.t("schedule.production.explanation.code"));
+                causes.addColumn(cause -> explanationText(cause.message()))
+                        .setHeader(I18n.t("schedule.production.explanation.message"));
+                causes.addColumn(ScheduleLineSlotExplanationDto.Cause::objectLabel)
+                        .setHeader(I18n.t("schedule.production.explanation.object"));
+                causes.addColumn(cause -> explanationText(cause.suggestedAction()))
+                        .setHeader(I18n.t("schedule.production.explanation.action"));
+                causes.setItems(explanation.causes());
+                causes.addClassNames("schedule-grid", "schedule-grid--dialog");
+                dialog.add(causes);
+            }
+            Grid<ScheduleOrderExplanationDto.RunPegging> runs =
+                    new Grid<>(ScheduleOrderExplanationDto.RunPegging.class, false);
+            runs.addColumn(value -> Objects.toString(value.workDate(), "—"))
+                    .setHeader(I18n.t("schedule.production.day"));
+            runs.addColumn(value -> Objects.toString(value.shiftName(), "—"))
+                    .setHeader(I18n.t("schedule.production.shift"));
+            runs.addColumn(value -> Objects.toString(value.quantity(), "0"))
+                    .setHeader(I18n.t("schedule.production.quantity"));
+            runs.addColumn(value -> String.join(", ", value.machineNames()))
+                    .setHeader(I18n.t("schedule.analytics.machine"));
+            runs.addColumn(value -> String.join(", ", value.teamNames()))
+                    .setHeader(I18n.t("schedule.production.order.explanation.team"));
+            runs.addColumn(value -> value.materials().stream()
+                            .map(material -> Objects.toString(material.materialName(), material.materialCode())
+                                    + " (" + material.direction() + ", "
+                                    + material.allocatedQuantity().toPlainString() + ")")
+                            .collect(Collectors.joining("; ")))
+                    .setHeader(I18n.t("schedule.production.order.explanation.materials"));
+            runs.setItems(explanation.runs());
+            runs.addClassNames("schedule-grid", "schedule-grid--dialog");
+            dialog.add(runs);
+        } catch (RuntimeException exception) {
+            log.error("Failed to load explanation for schedule {} order {}", scheduleId, order.orderId(), exception);
+            dialog.add(new Span(I18n.t("schedule.production.order.explanation.error")));
+        }
+        dialog.getFooter().add(new Button(I18n.t("schedule.assignment.delete.cancel"), event -> dialog.close()));
+        dialog.open();
+    }
+
+    private static String explanationText(String value) {
+        return value != null && value.startsWith("@") ? I18n.t(value.substring(1)) : value;
     }
 
     private Span productionOrderStatus(ScheduleOrderAllocationDto order) {
@@ -1386,19 +1472,24 @@ public class ScheduleView extends Div {
         DatePicker end = new DatePicker(I18n.t("schedule.reoptimization.end"));
         start.setValue(schedule.startDate());
         end.setValue(schedule.endDate());
+        Checkbox confirmFrozenHorizon = new Checkbox(
+                I18n.t("schedule.reoptimization.confirmFrozenHorizon"));
+        confirmFrozenHorizon.setTooltipText(I18n.t("schedule.reoptimization.confirmFrozenHorizon.help"));
         Button submit = new Button(I18n.t("schedule.action.reoptimize"), event -> {
             try {
                 service.reoptimize(schedule.id(), new ScheduleReoptimizationRequest(
-                        start.getValue(), end.getValue(), null));
+                        start.getValue(), end.getValue(), null, confirmFrozenHorizon.getValue()));
                 dialog.close();
                 refresh();
                 AppNotifications.success(I18n.t("schedule.reoptimization.success"));
             } catch (RuntimeException exception) {
                 log.error("Failed to reoptimize Workforce schedule {}", schedule.id(), exception);
-                AppNotifications.error(I18n.t("schedule.reoptimization.error", exception.getMessage()));
+                String detail = "FROZEN_HORIZON_CONFIRMATION_REQUIRED".equals(exception.getMessage())
+                        ? I18n.t("schedule.reoptimization.frozenHorizon.required") : exception.getMessage();
+                AppNotifications.error(I18n.t("schedule.reoptimization.error", detail));
             }
         });
-        dialog.add(new HorizontalLayout(start, end));
+        dialog.add(new HorizontalLayout(start, end), confirmFrozenHorizon);
         dialog.getFooter().add(new Button(I18n.t("schedule.assignment.delete.cancel"), event -> dialog.close()), submit);
         return dialog;
     }

@@ -45,12 +45,12 @@ Légende : ✅ couvert par le plan v5 · 🟡 partiel · ⬜ absent.
 | Réglage dépendant de la séquence | 🟡 L6 : matrice classe × classe, **spike** avec repli post-résolution | multi-attributs, cyclique, regroupement → G5 |
 | Matières | ⬜ L5 prévu (`stock_balance`) | pénurie « contrainte / ignorée » → amendement L5 (G4) |
 | Ressources auxiliaires (outillage, moules) | 🟡 L6-B3 : capacité > 1 seulement | besoins d'outillage par chaîne → G4 |
-| Goulots | 🟡 L6-B4 : alerte > 90 % sur machines | goulots personnel/compétences, chemin critique, marge → G2 |
-| Charge vs capacité (rough-cut) | ⬜ | → G2 |
+| Goulots | 🟡 L6-B4 : alerte > 90 % sur machines ; G2 affiche aussi la charge/capacité machine hebdomadaire | goulots personnel/compétences, causalité des pertes, chemin critique, marge → G2 |
+| Charge vs capacité (rough-cut) | 🟡 charge/capacité machine hebdomadaire partielle | personnel par compétence et comparaison capacité finie/infinie → G2 |
 | Direction avant/arrière | ⬜ (le solveur choisit, sans notion de direction) | → G3 |
 | What-if | 🟡 L10-B4 : scénarios par profil, déclenchés par un événement | what-if libre persistant → G8 |
-| Replanification partielle | 🟡 L10 : déclenchée par événement, verrous shifts commencés | sélection par le planificateur + horizon gelé → G9 |
-| Explication des décisions | 🟡 findings, `RUN_WAITING_MATERIAL` | requêtes « pourquoi » complètes → G1 |
+| Replanification partielle | 🟡 L10 : déclenchée par événement, verrous shifts commencés ; gel G9 de 48 h par défaut ; demande utilisateur couvrant l'horizon gelé refusée sans confirmation (les événements gardent le gel sans rejet) | sélection par projet/chaîne/ressource/commande et métrique/rapport de stabilité → G9 |
+| Explication des décisions | 🟡 findings, `RUN_WAITING_MATERIAL` ; panneau « Pourquoi ? » pour les créneaux libres avec causes machine, matière, personnel, plafond atteint et dépendances conditionnelles, simultanées et temporaires sans run amont ; retard de commande avec `LOWER_PRIORITY_PREFERRED` si une commande moins prioritaire, mais plus urgente, reçoit une allocation avant elle | rejeu de faisabilité, causes de non-sélection vérifiées et dépendances restantes → G1 |
 | Pegging commande → run → matière | 🟡 `ScheduleOrderAllocation` (commande ↔ run) | chaîne complète → G1 |
 | Gantt / charge | ✅ L11 (non écrit) | — |
 | Multi-usines | 🟡 un planning = un site | vue consolidée multi-sites → G10 (P3) |
@@ -122,6 +122,7 @@ Dépend de L10-B3.
 - **Sélection** par projet, chaîne, ressource, période ou commande : seul ce sous-ensemble est ré-optimisé, le reste est verrouillé (mécanisme de verrous de L10-B3 réutilisé).
 - **Horizon gelé** paramétrable (ex. 48 h) : plus aucun run ni affectation de cette zone n'est modifié sans confirmation explicite.
 - **Stabilité** : métrique « engagements déplacés » et garde `minimize_plan_changes` (existant) ; affichage avant/après (équivalent de l'outil de comparaison Asprova).
+- **État d'implémentation (2026-12-23)** : le gel fixe de 48 h est actif ; les appels utilisateur qui couvrent des affectations futures déverrouillées sont rejetés sans confirmation explicite. Les événements de production continuent à déclencher une replanification en conservant le gel. Les filtres de sélection et le rapport de stabilité restent non implémentés.
 - *Livrable* : une panne n'altère aucune affectation hors de son impact ; le rapport liste les engagements déplacés et pourquoi (G1).
 
 ### G10 — Vue consolidée multi-usines (P3)
@@ -185,12 +186,15 @@ Aujourd'hui un planning = un site. Vue lecture seule agrégeant plusieurs planni
 - **Replanification** : mesurer le temps d'une replanification partielle vs complète sur S2 ; objectif à fixer avec le PO après la première mesure (aucun seuil inventé ici).
 - **Tests** : conformément à `AGENTS.md`, aucun test automatisé n'est créé par l'agent ; les scénarios ci-dessus sont exécutés par l'humain.
 
-## 9. Questions ouvertes pour le PO
+## 9. Décisions produit
 
-1. G3 (direction) : le besoin « au plus tard » est-il réel, ou le juste-à-temps est-il déjà obtenu par les échéances ? (le spike peut attendre la réponse)
-2. G6 : garde-t-on les tiers 1–3 fixes (décision actuelle) sans clés de priorité ?
-3. G10 : multi-usines = consolidation en lecture seule, ou optimisation inter-sites avec employés mobiles ?
-4. Obtenir, si possible, un accès licencié aux manuels Opcenter/Asprova/Ortems pour lever les « non documenté » ?
+1. **G3 — Direction :** le spike G3-B0 est conclu négativement : les objectifs actuels incluent `minimize_makespan`, mais pas de minimisation d'avance/début. Un décalage post-résolution ne garantit pas la faisabilité ; `AU_PLUS_TARD` et `MIXTE` ne seront pas exposés avant l'ajout d'un objectif générique vérifiable dans Plan Core.
+2. **G6 — Priorités :** conserver les tiers de relaxation 1–3 ; à l'intérieur d'un même tier, ordonner par priorité de commande, échéance, puis priorité de projet. Ne pas augmenter le poids d'une contrainte dure ni déplacer une relaxation entre tiers.
+3. **G10 — Multi-usines :** consolidation strictement en lecture seule de plannings sélectionnés ; aucune optimisation inter-sites ni réservation automatique d'employés.
+4. **G4 — Auxiliaires et matières :** APS déclare les besoins et candidats ; Workforce `Machine` porte capacité et indisponibilité, avec la catégorie `AUXILIARY`. La pénurie matière reste `CONTRAINTE_DURE` par défaut ; `SOUPLE` et `IGNOREE` sont des choix explicites par planning.
+5. **G5 — Réglages :** `MAX` est l'agrégation par défaut des attributs ; `SOMME` exige des poids explicites. Les changements cycliques ne sont livrés que s'ils se traduisent par des contraintes génériques vérifiables.
+6. **G8/G9 — Isolation et gel :** une simulation travaille sur une copie de la requête et n'applique jamais ses résultats au planning publié ; une replanification protège par défaut les 48 prochaines heures et refuse un changement qui touche cette zone tant qu'il n'est pas explicitement confirmé.
+7. Les manuels sous licence restent une piste de recherche, pas un prérequis fonctionnel ; aucune capacité concurrente non documentée ne sera présentée comme vérifiée.
 
 ## 10. Sources
 

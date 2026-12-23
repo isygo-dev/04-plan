@@ -3,34 +3,8 @@ package eu.isygoit.controller;
 import eu.isygoit.api.ScheduleServiceApi;
 import eu.isygoit.com.rest.controller.ResponseFactory;
 import eu.isygoit.com.rest.controller.impl.ControllerUtils;
-import eu.isygoit.dto.data.ScheduleAssignmentLockRequest;
-import eu.isygoit.dto.data.ScheduleAssignmentUpdateRequest;
-import eu.isygoit.dto.data.ScheduleCreateRequest;
-import eu.isygoit.dto.data.ScheduleArchiveSummaryDto;
-import eu.isygoit.dto.data.ScheduleDto;
-import eu.isygoit.dto.data.UserPreferenceDto;
-import eu.isygoit.dto.data.ScheduleOptionsDto;
-import eu.isygoit.dto.data.ScheduleReoptimizationRequest;
-import eu.isygoit.dto.data.ScheduleAssignmentAuditDto;
-import eu.isygoit.dto.data.SchedulePublicationDto;
-import eu.isygoit.dto.data.SchedulePublishRequest;
-import eu.isygoit.dto.data.ScheduleMetricsDto;
-import eu.isygoit.dto.data.ScheduleQualificationAlertDto;
-import eu.isygoit.dto.data.ScheduleScenarioDto;
-import eu.isygoit.dto.data.ScheduleScenarioRequest;
-import eu.isygoit.dto.data.ScheduleScenarioComparisonDto;
-import eu.isygoit.dto.data.ScheduleProductionDashboardDto;
-import eu.isygoit.dto.data.ScheduleProductionEmployeeDto;
-import eu.isygoit.dto.data.ScheduleProductionGlobalDto;
-import eu.isygoit.dto.data.ScheduleProductionMachineSlotDto;
-import eu.isygoit.dto.data.ScheduleProductionStockSeriesDto;
-import eu.isygoit.dto.data.ScheduleMaterialReservationDto;
-import eu.isygoit.dto.data.ScheduleDependencyGraphDto;
+import eu.isygoit.dto.data.*;
 import eu.isygoit.dto.response.ScenarioComparison;
-import eu.isygoit.dto.data.MyScheduleDto;
-import eu.isygoit.dto.data.ScheduleExplanationDto;
-import eu.isygoit.dto.data.ScheduleLineSlotExplanationDto;
-import eu.isygoit.dto.data.SchedulePublicationNotificationDto;
 import eu.isygoit.service.impl.ScheduleService;
 import eu.isygoit.service.impl.ScheduleArchiveService;
 import eu.isygoit.service.impl.SchedulePublicationService;
@@ -232,6 +206,12 @@ public class ScheduleController extends ControllerUtils implements ScheduleServi
     }
 
     @Override
+    public ResponseEntity<List<ScheduleMachineCapacityWeekDto>> productionMachineCapacityWeeks(Long id) {
+        return ResponseEntity.ok(productionAnalytics.machineCapacityWeeks(
+                requestContextService().getCurrentContext().getSenderTenant(), id));
+    }
+
+    @Override
     public ResponseEntity<List<ScheduleProductionStockSeriesDto>> productionStocks(Long id) {
         return ResponseEntity.ok(productionAnalytics.stocks(
                 requestContextService().getCurrentContext().getSenderTenant(), id));
@@ -298,6 +278,12 @@ public class ScheduleController extends ControllerUtils implements ScheduleServi
         return ResponseEntity.ok(productionAnalytics.explainLineSlot(
                 requestContextService().getCurrentContext().getSenderTenant(),
                 id, lineId, workDate, shiftTemplateId));
+    }
+
+    @Override
+    public ResponseEntity<ScheduleOrderExplanationDto> explainProductionOrder(Long id, Long orderId) {
+        return ResponseEntity.ok(productionAnalytics.explainProductionOrder(
+                requestContextService().getCurrentContext().getSenderTenant(), id, orderId));
     }
 
     @Override

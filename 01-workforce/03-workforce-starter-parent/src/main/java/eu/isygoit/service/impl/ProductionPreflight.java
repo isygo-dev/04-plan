@@ -23,6 +23,7 @@ final class ProductionPreflight {
             "LINE_ZERO_OUTPUT",
             "LINE_SHIFT_NOT_OPERABLE",
             "LINE_NO_QUALIFIED_OPERATOR",
+            "LINE_STAFF_ABSENT",
             "LINE_NO_QUALIFIED_SUPERVISOR",
             "ALTERNATIVE_MACHINES_PROFILE_MISMATCH",
             "DEPENDENCY_ON_INACTIVE_LINE",
@@ -119,9 +120,15 @@ final class ProductionPreflight {
             Long lineId = parseLong(parts[1]);
             ApsProductionLine line = lines.stream().filter(Objects::nonNull)
                     .filter(value -> Objects.equals(value.getId(), lineId)).findFirst().orElse(null);
+            String objectId = lineId == null ? parts[1] : lineId.toString();
+            if (parts.length > 2 && ("LINE_NO_QUALIFIED_OPERATOR".equals(parts[0])
+                    || "LINE_NO_QUALIFIED_SUPERVISOR".equals(parts[0])
+                    || "LINE_STAFF_ABSENT".equals(parts[0]))) {
+                objectId += ":" + parts[2];
+            }
             result.add(new Finding(parts[0], warningSeverity(parts[0]),
                     warningMessage(parts[0], line, parts.length > 2 ? parts[2] : null),
-                    "ProductionLine", lineId == null ? parts[1] : lineId.toString()));
+                    "ProductionLine", objectId));
         }
         return distinct(result);
     }
@@ -325,8 +332,8 @@ final class ProductionPreflight {
                 yield label + "has no operable machine/operator profile"
                         + (slot.length == 2 ? " on " + slot[0] + " (shift " + slot[1] + ")." : ".");
             }
-            case "LINE_NO_QUALIFIED_OPERATOR" -> label + "has insufficient qualified operators"
-                    + (detail == null ? "." : " for need " + detail + ".");
+            case "LINE_NO_QUALIFIED_OPERATOR" -> "@schedule.production.explanation.noQualifiedStaff.message";
+            case "LINE_STAFF_ABSENT" -> "@schedule.production.explanation.staffAbsent.message";
             case "LINE_NO_QUALIFIED_SUPERVISOR" ->
                     label + "has no available employee with the required supervisor skill.";
             case "ALTERNATIVE_MACHINES_PROFILE_MISMATCH" ->

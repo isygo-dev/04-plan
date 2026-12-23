@@ -111,7 +111,18 @@ final class ProductionRequestBuilder {
                     .map(employee -> in.employeeResourceIds().get(employee.getId()))
                     .filter(Objects::nonNull).toList();
             if (validTeams.isEmpty() || eligible.size() < operators) {
-                once(in, "LINE_NO_QUALIFIED_OPERATOR:" + line.getId());
+                long qualifiedTeamMembers = in.employees().stream()
+                        .filter(employee -> helpers.eligibleForShift(employee, slot.day(), slot.lastDate(),
+                                in.contracts()))
+                        .filter(employee -> helpers.qualifies(employee, operatorProfile, slot.start(),
+                                slot.end(), in.zone()))
+                        .filter(employee -> in.teams().stream().anyMatch(team ->
+                                helpers.isTeamMemberForShift(team, employee, slot.day(), slot.lastDate())))
+                        .map(Employee::getId).distinct().count();
+                String warningCode = qualifiedTeamMembers >= operators && eligible.size() < operators
+                        ? "LINE_STAFF_ABSENT" : "LINE_NO_QUALIFIED_OPERATOR";
+                once(in, warningCode + ":" + line.getId() + ":" + slot.day() + ":"
+                        + slot.shift().getId() + ":" + need.getLabel());
                 return null;
             }
             needPlans.add(new NeedPlan(index, need, List.copyOf(candidateIds), machines, profile, operators,
@@ -121,7 +132,8 @@ final class ProductionRequestBuilder {
         if (line.getSupervisorSkillId() != null) {
             Integer minimumLevel = line.getSupervisorMinLevel();
             if (minimumLevel == null || minimumLevel < 1 || minimumLevel > 5) {
-                once(in, "LINE_NO_QUALIFIED_SUPERVISOR:" + line.getId());
+                once(in, "LINE_NO_QUALIFIED_OPERATOR:" + line.getId() + ":" + slot.day() + ":"
+                        + slot.shift().getId() + ":SUPERVISOR");
                 return null;
             }
             supervisorEmployeeIds = in.employees().stream()
@@ -134,7 +146,16 @@ final class ProductionRequestBuilder {
                     .map(employee -> in.employeeResourceIds().get(employee.getId()))
                     .filter(Objects::nonNull).distinct().sorted().toList();
             if (supervisorEmployeeIds.isEmpty()) {
-                once(in, "LINE_NO_QUALIFIED_SUPERVISOR:" + line.getId());
+                long qualifiedSupervisors = in.employees().stream()
+                        .filter(employee -> helpers.eligibleForShift(employee, slot.day(), slot.lastDate(),
+                                in.contracts()))
+                        .filter(employee -> helpers.hasSkill(employee, line.getSupervisorSkillId(), minimumLevel,
+                                slot.day(), slot.lastDate()))
+                        .map(Employee::getId).distinct().count();
+                String warningCode = qualifiedSupervisors > 0
+                        ? "LINE_STAFF_ABSENT" : "LINE_NO_QUALIFIED_OPERATOR";
+                once(in, warningCode + ":" + line.getId() + ":" + slot.day() + ":"
+                        + slot.shift().getId() + ":SUPERVISOR");
                 return null;
             }
         }

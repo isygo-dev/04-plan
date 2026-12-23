@@ -33,7 +33,7 @@ La feuille de route (`04-plan/docs/Analyse-PLAN.md`, §16 « P8 — APS ») rés
 - **D12** : références entre services par identifiants + libellés de capture (§4.2). **D13** : **aucune dépendance Maven croisée** — couche anti-corruption (voir D13).
 - Conséquences : lots L1 et L2 scindés en **A** (APS) et **W** (Workforce) ; ajout des préflights `APS_UNAVAILABLE` et `PRODUCTION_REFERENCE_BROKEN` ; case « Inclure la production » à la création d'un planning ; le tableau de bord de production reste dans Workforce (il lit les résultats de planning).
 
-### État d'avancement (au 2026-12-22)
+### État d'avancement (au 2026-12-23)
 **Légende des user stories :** (X) fait (implémentation complète, code non compilé) · (🟡) en cours · (->) prochaine à traiter · (O) pas fait.
 
 **Légende :** ✅ code écrit · 🟡 partiel · ⬜ à faire. Les compilations et validations confirmées par l'utilisateur sont précisées dans le détail ; les validations restantes sont listées plus bas.
@@ -79,7 +79,7 @@ La feuille de route (`04-plan/docs/Analyse-PLAN.md`, §16 « P8 — APS ») rés
 | **L11** vues de pilotage | B1-B3, F1-F3 (X) | ✅ | Analytics backend et coûts par projet ; dashboard (KPI, projets, alertes, checklist) ; Gantt global, grilles Machines/Employés, dépendances en couches avec arêtes ; filtres communs mémorisés ; export CSV runs/commandes/coûts livré. Limites explicites : Stocks reste informatif (L5), graphe fondé sur le snapshot APS courant et rendu en composants Vaadin (pas SVG), coûts estimatifs basés sur les taux employé/machine, les changements de série et le prix matière lorsqu’il est renseigné ; aucune majoration n’est appliquée. Code écrit, compilation et validation manuelle S2 en attente. |
 | **L12** fenêtres glissantes | B1-B3, F1 | 🟡 | Implémentation écrite (mise à jour du 2026-12-22) : fenêtres de 7 jours avec 2 jours de recouvrement, chaînage séquentiel des jobs, report des affectations/runs, stocks et cibles, agrégation et progression UI. Compilation et démonstration S2 sur 8 semaines (11 fenêtres) à valider par l'humain. |
 | **L13** import CSV | B1-B2, F1 (X) | ✅ | Implémentation complète, dont le socle minimal Matières/Livraisons confirmé par l'utilisateur ; L5 pourra l'étendre ensuite. Compilation et validation manuelle en attente. |
-| **G1–G10** (addendum concurrentiel) | user stories §7bis | ⬜ | analyse et justification : `aps-competitive-gap.md` ; G1/G2 prioritaires, aucune évolution de Plan Core |
+| **G1–G10** (addendum concurrentiel) | user stories §7bis | 🟡 | G1 (explications) et G2 (charge machine) partiels ; G3-S0 conclut de ne pas livrer la direction sans extension Plan Core ; G9-S2 (gel 48 h) partiel, avec refus des demandes utilisateur sans confirmation. Dernière mise à jour G1 : causes `CAP_REACHED` (plafond dur avant le créneau) et `LOWER_PRIORITY_PREFERRED` (allocation antérieure selon échéance/priorité) explicitées. Détails et limites en §7bis ; aucune évolution de Plan Core |
 | **Hors lots** | Configuration Docker de l'APS | ✅ | `00-root/01-docker/config-files/aps-service.yml` et `aps-ui.yml` : délais d'attente des clients Workforce (contexts `aps-workforce-*` et `aps-ui-workforce-*`), commentaire du profil `demo` |
 | | Configuration Docker de Workforce pour le client APS | ✅ | `workforce-service.yml` (`workforce-aps-production-model`) et `workforce-ui.yml` (`workforce-ui-aps-project`) |
 | | Écrans provisoires | ✅ | `WorkforcePlaceholderView` (4 routes) ; `ApsPlaceholderView` conserve la route changements de série. La route `aps/materials` est maintenant portée par `MaterialView`. |
@@ -95,7 +95,7 @@ La feuille de route (`04-plan/docs/Analyse-PLAN.md`, §16 « P8 — APS ») rés
 
 **L3 — état et limites connues :** (1) la quantité de chaque run est la quantité **garantie** (cadence × vitesse minimale × rendement) ; (2) l'import et la validation indépendante recontrôlent les dépendances, la capacité machine et l'effectif complet d'un run ; les compétences de chaîne restent garanties par le constructeur des tâches ; (3) le préflight contrôle désormais les capacités annoncées par `getCapabilities()` et bloque si elles sont absentes ou insuffisantes ; (4) CP-SAT est requis pour la production et l'UI signale les autres moteurs ; (5) l'onglet Production construit les cases sans run à partir des shifts présents dans les runs persistés, sans inventer des shifts non observés ; (6) les affectations machine peuvent être déplacées manuellement uniquement vers une date qui satisfait la même exigence ; les findings de couverture donnent l'affecté/le requis et empêchent d'aggraver silencieusement un déficit ; (7) H06/H09 hebdomadaires et l'overtime ne s'appliquent qu'aux semaines civiles complètes, de façon cohérente entre solveur, vérificateur et métrique ; (8) le code reste à compiler et à valider manuellement avec S1.
 
-**Prochaine étape recommandée :** compiler Workforce, puis valider L12 sur S2 pendant huit semaines : confirmer les 11 fenêtres, le chaînage automatique, la progression, les verrous des deux jours de recouvrement, l'absence de doublons et la continuité des stocks et des cibles. En cas de succès, reprendre la validation manuelle de L11 sur S2 (analytics, filtres mémorisés, graphe, alertes et export CSV). L12 reste non validé tant que cette compilation et cette démonstration humaine ne sont pas confirmées ; L3/L4, L9, ainsi que les bancs g15/g16 restent également en attente.
+**Prochaine étape d'implémentation recommandée :** terminer G1 avec les autres dépendances et un rejeu de faisabilité indépendant ; poursuivre G2 avec charge du personnel par compétence, attribution causale des pertes et chemin critique ; puis compléter la sélection ciblée et le rapport de stabilité G9 avant le what-if G8. G9-S2 verrouille les affectations futures par défaut et refuse maintenant une demande utilisateur couvrant ces affectations sans confirmation ; les replanifications déclenchées par événement conservent le verrouillage sans être rejetées. Les validations humaines de L12 sur S2 et des incréments précédents restent en attente séparément ; aucune compilation ni aucun test n'a été exécuté pour les changements G récents, conformément à la consigne de l'utilisateur.
 
 ---
 
@@ -589,20 +589,20 @@ Source et justification (Ortems, Opcenter APS, Asprova ; points « non document�
 
 ### G1 — Explication des décisions et pegging (P1, palier 2)
 Dépend de L3, L4, L10.
-- **G1-S1 (en cours, validation incomplète) — Expliquer un créneau sans run.** Le premier incrément ajoute « Pourquoi ? » dans les cases vides du Gantt de production, `GET …/{id}/explain/line` et un panneau alimenté par les findings de ligne et les pénuries matière recalculées. Les lignes APS du snapshot sont maintenant affichées même sans run, avec leurs machines candidates et shifts autorisés. Il ne couvre pas encore toutes les causes typées ni le rejeu de faisabilité indépendant ; ne pas considérer la story comme terminée.
+- **G1-S1 (en cours, compilation/tests des incréments précédents confirmés par validation humaine ; critères fonctionnels incomplets) — Expliquer un créneau sans run.** Le premier incrément ajoute « Pourquoi ? » dans les cases vides du Gantt de production, `GET …/{id}/explain/line` et un panneau alimenté par les findings de ligne, les pénuries matière recalculées et la disponibilité/capacité des machines candidates. Les lignes APS du snapshot sont affichées même sans run, avec leurs machines candidates et shifts autorisés. Les findings de besoin opérateur et de supervision sont associés à une date et un shift, y compris les warnings de supervision historiques ; les dépendances `CONDITIONAL` non satisfaites, `SIMULTANEOUS` sans run amont au même créneau et `TEMPORAL` sans aucun run amont dans le planning sont maintenant explicitées. Le plafond strict de demande est aussi recalculé à partir des cibles, commandes, actuals et événements `TARGET_MISSED` ; `CAP_REACHED` n'est présenté que si le cumul planifié a atteint ce plafond avant le créneau demandé. En l’absence de cause vérifiée, le panneau indique désormais explicitement que la faisabilité et la raison de non-sélection ne sont pas établies ; il ne prétend pas qu’un run était faisable. Le rejeu de faisabilité indépendant, les cas « possible mais non retenu » prouvés et les autres types de dépendance restent à couvrir.
   - Le panneau liste au moins une cause typée (`DEPENDENCY_NOT_MET`, `MACHINE_UNAVAILABLE`, `MACHINE_CAPACITY_FULL`, `NO_QUALIFIED_STAFF`, `STAFF_ABSENT`, `MATERIAL_SHORTAGE` après L5, `CAP_REACHED`, `LOWER_PRIORITY_PREFERRED`, `CONSTRAINT_RELAXED`) avec l'objet concerné.
   - Plusieurs causes : toutes listées, triées par impact.
   - Aucune cause de faisabilité : message « possible mais non retenu » avec la raison (prix inférieur, plafond atteint).
   - *Backend* : `ProductionExplainer` (Workforce), tests de faisabilité unitaires rejoués sur le modèle APS ; endpoints `…/explain/run|order|line`. *Frontend* : bouton « Pourquoi ? » + panneau latéral, tooltip sur l'icône.
-- **G1-S2 (O) — Expliquer un retard de commande.**
+- **G1-S2 (partiel ; compilation/tests précédents confirmés par validation humaine, incréments récents à valider) — Expliquer un retard de commande.** `GET …/{id}/explain/order` répartit les quantités planifiées entre commandes selon l'ordre d'allocation existant et affiche les runs, machines, équipes et une quote-part estimée des matières consommées/produites. Si une commande en retard reste partiellement couverte après qu'une commande de priorité inférieure mais d'échéance antérieure a reçu une allocation, le panneau ajoute `LOWER_PRIORITY_PREFERRED` et précise que la capacité a été répartie selon l'ordre d'échéance/priorité actuel. Pour les créneaux libres avant l'échéance, les blocages machine, matière, personnel enregistrés dans les findings, ainsi que les dépendances `CONDITIONAL` et `SIMULTANEOUS`, sont collectés. Cette cause d'allocation ne prouve pas qu'une autre solution était faisable ; la preuve causale, les autres types de dépendance et les causes absentes des findings restent incomplètes. Ne pas considérer la story comme terminée.
   - Chaîne de pegging commande → runs → machines → équipes (→ matières après L5) affichée.
   - Cause racine nommée ; l'action suggérée ne contredit aucune contrainte dure.
 - **G1-S3 (O) — Explications vérifiables.** Lever la cause annoncée rend le run faisable (contrôle par le vérificateur indépendant) ; sinon l'explication est un défaut.
 - *Livrable vérifiable :* S2 : chaque commande en retard et chaque créneau sans run a au moins une cause typée.
 
-### G2 — Charge vs capacité, goulots, chemin critique (P1, palier 2)
+### G2 — Charge vs capacité, goulots, chemin critique (P1, palier 2) — en cours
 Dépend de L3 ; complète L11 (ne remplace pas L6-B4).
-- **G2-S1 (O) — Voir le goulot.**
+- **G2-S1 (en cours) — Voir le goulot.** Premier incrément non encore validé : endpoint `…/production/machine-capacity-weeks` et onglet « Charge » affichent la charge/capacité machine agrégée par semaine et signalent la machine au taux d'utilisation maximal de chaque semaine. Cela ne démontre pas encore les pertes attribuables au goulot.
   - Charge et capacité par ressource et par semaine, **personnel par compétence inclus**.
   - Goulot désigné avec le nombre de runs ou d'unités perdus qu'il explique.
   - Bascule « capacité infinie » : même demande sans contraintes de ressources, écart de retard affiché par rapport au mode fini.
@@ -613,13 +613,13 @@ Dépend de L3 ; complète L11 (ne remplace pas L6-B4).
   - *Backend* : `CriticalPathCalculator`.
 - *Livrable vérifiable :* S2 : le laboratoire partagé (capacité 2) ressort comme goulot ; chemin critique de la commande « lundi matin » affiché.
 
-### G3 — Direction de planification (P2, palier 3) — spike obligatoire
+### G3 — Direction de planification (P2, palier 3) — non livrable sans extension Plan Core
 Dépend de L3.
-- **G3-S0 (O) — Spike.** Vérifier si un objectif générique d'avance est réalisable dans Plan Core, ou si un second passage (décalage des runs non critiques vers la fin de leur marge sans toucher à la faisabilité du personnel) suffit ; décision consignée avant G3-S1. Si infaisable : G3 non livré.
+- **G3-S0 (terminé — infaisable avec les objectifs actuels).** Plan Core expose notamment `minimize_makespan` (minimise le dernier achèvement), mais aucun objectif de minimisation d'avance / de dates de début. Un déplacement post-résolution des runs ne peut pas garantir les mêmes contraintes de personnel, ressources et présences ; il est donc écarté. Décision : ne pas exposer `AU_PLUS_TARD` ni `MIXTE` jusqu'à l'ajout d'un objectif générique vérifiable dans Plan Core.
 - **G3-S1 (O) — Choisir la direction.** Option par planning `AU_PLUS_TOT` (défaut = comportement actuel) · `AU_PLUS_TARD` · `MIXTE` (goulot au plus tôt, amont en arrière, aval en avant).
   - Aucune régression avec la valeur par défaut.
   - En « au plus tard », aucun run non critique n'est avancé inutilement et toutes les échéances restent tenues.
-  - *Frontend* : liste « Direction » avec « ? ».
+  - *Frontend* : liste « Direction » avec « ? » — non implémentée, aucun choix non pris en charge n'est exposé.
 
 ### G4 — Ressources auxiliaires et option matières (P2, palier 3)
 Dépend de L3 ; la partie matières dépend de L5 (amende L5 et L6-B3).
@@ -653,11 +653,11 @@ Dépend de L10-B4 et G1.
 - **G8-S2 (O) — Comparaison.** Par scénario : commandes en retard, retard cumulé, coût, goulot (G2), engagements déplacés, cause de l'écart (G1) ; réutilise L10-F5.
 - *Frontend* : écran « Simulations », assistant « Que se passe-t-il si… ? ».
 
-### G9 — Replanification pilotée et horizon gelé (P2, palier 2)
+### G9 — Replanification pilotée et horizon gelé (P2, palier 2) — partiel
 Dépend de L10-B3.
 - **G9-S1 (O) — Replanifier un sous-ensemble.** Sélection par projet, chaîne, ressource, période ou commande ; le reste est verrouillé (mécanisme L10-B3).
   - Aucune affectation hors sélection ne change (comparaison avant/après vide).
-- **G9-S2 (O) — Horizon gelé.** Paramètre (ex. 48 h) ; rien dans la zone n'est modifié sans confirmation ; une demande qui la toucherait est refusée avec un message actionnable.
+- **G9-S2 (partiel ; incrément récent à valider) — Horizon gelé de 48 h.** Les affectations qui commencent dans les 48 prochaines heures sont conservées verrouillées pendant une replanification ; une case de confirmation explicite permet de les inclure dans les changements futurs. L'API refuse désormais une demande utilisateur qui couvre des affectations déverrouillées dans cette fenêtre sans confirmation, avec un message localisé. Les replanifications automatiques déclenchées par un événement gardent l'horizon verrouillé sans être rejetées. Les affectations déjà commencées ou portant des actuals restent toujours verrouillées. La sélection ciblée G9-S1 et le rapport de stabilité G9-S3 restent à faire.
 - **G9-S3 (O) — Stabilité.** Métrique « engagements déplacés » (avec `minimize_plan_changes`) et rapport avant/après avec la raison de chaque déplacement (G1).
 
 ### G10 — Vue consolidée multi-usines (P3, palier 3)
@@ -665,7 +665,7 @@ Dépend de L10-B3.
 
 **Codes complémentaires (préflight et explications)** : `AUXILIARY_UNAVAILABLE`, `MAX_LAG_UNREACHABLE` (G7), `FROZEN_HORIZON_VIOLATION` (G9) ; à ajouter au catalogue §8 au moment du lot concerné.
 
-**Questions ouvertes PO** : besoin réel de « au plus tard » (G3) ; clés de priorité vs tiers fixes (G6) ; portée du multi-usines (G10) — voir `aps-competitive-gap.md` §9.
+**Décisions produit (prises en l'absence du PO)** : G3 garde `AU_PLUS_TOT` par défaut et n'expose `AU_PLUS_TARD`/`MIXTE` que si le spike démontre une implémentation générique vérifiable ; G4 utilise les machines Workforce de catégorie `AUXILIARY`, avec pénurie matière dure par défaut ; G5 agrège par `MAX` par défaut et n'autorise `SOMME` qu'avec poids explicites ; G6 conserve les tiers de relaxation et départage à l'intérieur d'un tier par priorité de commande, échéance, puis priorité de projet ; G8 simule sur une copie sans modifier le planning publié ; G9 gèle les 48 prochaines heures par défaut ; G10 reste une consolidation strictement en lecture seule. Détails et limites dans `aps-competitive-gap.md` §9.
 
 ---
 
