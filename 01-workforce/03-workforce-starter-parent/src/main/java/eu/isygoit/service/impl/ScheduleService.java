@@ -328,13 +328,28 @@ public class ScheduleService extends CodeAssignableTenantService<Long, Schedule,
         }
     }
 
+    /**
+     * Lists the blocking findings by code and count so the refusal says what to fix (the findings themselves are rolled
+     * back with the failed request).
+     */
+    private static String blockingSummary(List<ScheduleFinding> findings) {
+        Map<String, List<ScheduleFinding>> byCode = findings.stream()
+                .filter(finding -> finding.getSeverity() == ScheduleFindingSeverity.BLOCKING)
+                .collect(Collectors.groupingBy(ScheduleFinding::getCode, java.util.TreeMap::new, Collectors.toList()));
+        return byCode.entrySet().stream().map(entry -> {
+            String message = entry.getValue().get(0).getMessage();
+            String shown = message == null ? "" : " - " + (message.length() > 160 ? message.substring(0, 160) + "..." : message);
+            return entry.getKey() + " (" + entry.getValue().size() + ")" + shown;
+        }).collect(Collectors.joining("; "));
+    }
+
     public ScheduleDto generate(String tenant, Long id) {
         Schedule schedule = requireScheduleForUpdate(tenant, id);
         ensureDraft(schedule);
         List<ScheduleFinding> currentFindings = evaluatePreflight(tenant, schedule, true);
         if (currentFindings.stream().anyMatch(finding ->
                 finding.getSeverity() == ScheduleFindingSeverity.BLOCKING)) {
-            throw new BadRequestException("Generation is blocked by preflight findings.");
+            throw new BadRequestException("Generation is blocked by preflight findings: " + blockingSummary(currentFindings));
         }
         List<RollingPlanningWindow> windows = rollingWindows(schedule);
         if (rollingWindowsEnabled(schedule) && windows.size() > 1) {
@@ -664,7 +679,9 @@ public class ScheduleService extends CodeAssignableTenantService<Long, Schedule,
             if (requirement == null || requirement.getSite() == null
                     || !Objects.equals(requirement.getSite().getId(), schedule.getSite().getId())) {
                 throw importDivergence(schedule, jobId,
-                        "Plan Core result references a coverage requirement outside this tenant/site.");
+                        "Plan Core result references coverage requirement " + parsedCoverage.group(1)
+                                + " which no longer exists on this site (task " + assignment.taskId()
+                                + "). The job was generated from different data: regenerate the schedule.");
             }
             toImport.add(ScheduleAssignment.builder().tenant(tenant).schedule(schedule).employee(employee)
                     .position(requirement.getPosition()).shiftTemplate(requirement.getShiftTemplate())

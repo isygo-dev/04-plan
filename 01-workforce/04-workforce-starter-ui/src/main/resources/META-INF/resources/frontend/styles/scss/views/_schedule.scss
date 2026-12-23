@@ -352,6 +352,7 @@ $gantt-divider: #e6eef8;
   &__group {
     display: flex;
     flex-wrap: wrap;
+    align-items: center;
     gap: var(--lumo-space-s);
   }
 
@@ -1827,5 +1828,37 @@ $gantt-divider: #e6eef8;
     &__go {
       margin-left: auto;
     }
+  }
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Generation LED: blinks to the left of the stop button while Plan Core is computing
+// ---------------------------------------------------------------------------------------------------------------
+
+.schedule-led {
+  flex: none;
+  width: 0.75rem;
+  height: 0.75rem;
+  border-radius: 50%;
+  background: var(--lumo-success-color, #22c55e);
+  animation: schedule-led-blink 1.2s ease-in-out infinite;
+}
+
+@keyframes schedule-led-blink {
+  0%,
+  100% {
+    opacity: 1;
+    box-shadow: 0 0 0.6rem 0.1rem color-mix(in srgb, var(--lumo-success-color, #22c55e) 70%, transparent);
+  }
+
+  50% {
+    opacity: 0.25;
+    box-shadow: 0 0 0 0 transparent;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .schedule-led {
+    animation: none;
   }
 }

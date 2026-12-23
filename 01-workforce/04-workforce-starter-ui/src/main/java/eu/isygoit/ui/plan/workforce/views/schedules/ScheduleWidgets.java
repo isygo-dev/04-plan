@@ -119,6 +119,19 @@ public final class ScheduleWidgets {
         return item;
     }
 
+    /**
+     * Blinking LED shown while a schedule is being generated. It is a status region with a text alternative, so the
+     * blinking is never the only signal; the animation stops for users who prefer reduced motion.
+     */
+    public static Span generatingLed() {
+        Span led = new Span();
+        led.addClassName("schedule-led");
+        led.getElement().setAttribute("role", "status");
+        led.getElement().setAttribute("aria-label", I18n.t("schedule.generating.led"));
+        led.getElement().setAttribute("title", I18n.t("schedule.generating.led"));
+        return led;
+    }
+
     /** A container carrying only class names. */
     public static Div box(String... classNames) {
         Div div = new Div();

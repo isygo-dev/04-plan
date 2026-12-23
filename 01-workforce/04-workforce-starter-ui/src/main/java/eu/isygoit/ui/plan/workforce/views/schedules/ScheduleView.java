@@ -498,8 +498,10 @@ public class ScheduleView extends Div {
             case GENERATING -> {
                 primary = actionButton("schedule.action.refreshJob", VaadinIcon.REFRESH,
                         () -> perform(() -> service.refreshJob(id)));
-                secondary.add(actionButton("schedule.action.stop", VaadinIcon.STOP,
-                        () -> perform(() -> service.stop(id))));
+                Button stop = actionButton("schedule.action.stop", VaadinIcon.STOP,
+                        () -> perform(() -> service.stop(id)));
+                stop.addClassName("schedule-actions__stop");
+                secondary.add(stop);
                 if ("CREATED".equals(schedule.planJobStatus()) || "ACCEPTED".equals(schedule.planJobStatus())) {
                     secondary.add(actionButton("schedule.action.cancel", VaadinIcon.CLOSE,
                             () -> perform(() -> service.cancel(id))));
@@ -551,7 +553,12 @@ public class ScheduleView extends Div {
             bar.add(primary);
         }
         Div group = ScheduleWidgets.box("schedule-actions__group");
-        secondary.forEach(group::add);
+        for (Button button : secondary) {
+            if (button.hasClassName("schedule-actions__stop")) {
+                group.add(ScheduleWidgets.generatingLed());
+            }
+            group.add(button);
+        }
         if (!secondary.isEmpty()) {
             bar.add(group);
         }
