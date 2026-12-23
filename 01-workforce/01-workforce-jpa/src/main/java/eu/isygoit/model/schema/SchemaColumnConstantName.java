@@ -579,6 +579,8 @@ public interface SchemaColumnConstantName extends ComSchemaColumnConstantName {
     String C_END_AT = "end_at";
     String C_SOURCE_TASK_ID = "source_task_id";
     String C_PLAN_JOB_STATUS = "plan_job_status";
+    String C_PLAN_JOB_SUBMITTED_AT = "plan_job_submitted_at";
+    String C_PLAN_JOB_COMPLETED_AT = "plan_job_completed_at";
     String C_GENERATION_ATTEMPT = "generation_attempt";
     String C_MAX_TIME_SECONDS = "max_time_seconds";
     String C_SEED = "seed";

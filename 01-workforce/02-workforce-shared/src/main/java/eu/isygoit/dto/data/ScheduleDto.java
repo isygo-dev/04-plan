@@ -3,6 +3,7 @@ package eu.isygoit.dto.data;
 import eu.isygoit.enums.BreakCoveragePolicy;
 import eu.isygoit.enums.BreakLoadMode;
 import eu.isygoit.enums.ScheduleStatus;
+import java.time.Instant;
 import java.time.LocalDate;
 import java.util.List;
 
@@ -17,7 +18,8 @@ public record ScheduleDto(Long id, String code, Long siteId, String siteName, Lo
                           List<ScheduleOrderAllocationDto> productionOrderAllocations,
                           List<ScheduleProductionActualDto> productionActuals,
                           Long optimizationProfileId, String optimizationProfileName,
-                          Boolean rollingWindowsEnabled, Integer rollingWindowIndex, Integer rollingWindowCount) {
+                          Boolean rollingWindowsEnabled, Integer rollingWindowIndex, Integer rollingWindowCount,
+                          Instant planJobSubmittedAt, Instant planJobCompletedAt) {
     public ScheduleDto {
         findings = findings == null ? List.of() : List.copyOf(findings);
         assignments = assignments == null ? List.of() : List.copyOf(assignments);
@@ -31,6 +33,27 @@ public record ScheduleDto(Long id, String code, Long siteId, String siteName, Lo
         productionOrderAllocations = productionOrderAllocations == null
                 ? List.of() : List.copyOf(productionOrderAllocations);
         productionActuals = productionActuals == null ? List.of() : List.copyOf(productionActuals);
+    }
+
+    /** Schedule DTO before the calculation timestamps were added; kept for existing callers. */
+    public ScheduleDto(Long id, String code, Long siteId, String siteName, Long ruleSetId, String ruleSetName,
+                       LocalDate startDate, LocalDate endDate, ScheduleStatus status, String engine,
+                       Integer maxTimeSeconds, Long seed, Long planJobId, String planJobStatus,
+                       List<ScheduleFindingDto> findings, List<ScheduleAssignmentDto> assignments,
+                       List<Long> scenarioJobIds, Boolean allowUncoveredNeeds,
+                       String siteTimezone, BreakLoadMode breakLoadMode, BreakCoveragePolicy breakCoveragePolicy,
+                       Integer breakStaggerWindowMinutes, Integer breakMinPresentPercent,
+                       Boolean includeProduction, List<ScheduleLineRunDto> productionRuns,
+                       List<ScheduleOrderAllocationDto> productionOrderAllocations,
+                       List<ScheduleProductionActualDto> productionActuals,
+                       Long optimizationProfileId, String optimizationProfileName,
+                       Boolean rollingWindowsEnabled, Integer rollingWindowIndex, Integer rollingWindowCount) {
+        this(id, code, siteId, siteName, ruleSetId, ruleSetName, startDate, endDate, status, engine,
+                maxTimeSeconds, seed, planJobId, planJobStatus, findings, assignments, scenarioJobIds,
+                allowUncoveredNeeds, siteTimezone, breakLoadMode, breakCoveragePolicy,
+                breakStaggerWindowMinutes, breakMinPresentPercent, includeProduction, productionRuns,
+                productionOrderAllocations, productionActuals, optimizationProfileId, optimizationProfileName,
+                rollingWindowsEnabled, rollingWindowIndex, rollingWindowCount, null, null);
     }
 
     /** Schedule DTO before rolling-window progress was added. */

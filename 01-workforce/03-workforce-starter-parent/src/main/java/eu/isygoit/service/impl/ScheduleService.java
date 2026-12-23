@@ -472,8 +472,32 @@ public class ScheduleService extends CodeAssignableTenantService<Long, Schedule,
         schedule.getScenarioJobIds().add(schedule.getPlanJobId());
         schedule.setPlanJobStatus(response.getBody().getStatus() == null
                 ? "CREATED" : response.getBody().getStatus().name());
+        markJobSubmitted(schedule);
         schedule.setStatus(ScheduleStatus.GENERATING);
         return toDto(schedules.save(schedule), tenant);
+    }
+
+    /** Starts the calculation counter for the job that was just submitted. */
+    private static void markJobSubmitted(Schedule schedule) {
+        schedule.setPlanJobSubmittedAt(Instant.now());
+        schedule.setPlanJobCompletedAt(null);
+    }
+
+    /** Records the end of the calculation once Plan Core reports a terminal state. */
+    private static void markJobFinished(Schedule schedule, PlanJobStatusDto status) {
+        if (status.submittedAt() != null) {
+            schedule.setPlanJobSubmittedAt(status.submittedAt());
+        }
+        boolean terminal = switch (status.status()) {
+            case SUCCEEDED, FAILED, INFEASIBLE, CANCELLED -> true;
+            default -> false;
+        };
+        if (terminal) {
+            schedule.setPlanJobCompletedAt(status.completedAt() != null ? status.completedAt()
+                    : schedule.getPlanJobCompletedAt() != null ? schedule.getPlanJobCompletedAt() : Instant.now());
+        } else {
+            schedule.setPlanJobCompletedAt(null);
+        }
     }
 
     public ScheduleDto refreshJob(String tenant, Long id) {
@@ -486,6 +510,7 @@ public class ScheduleService extends CodeAssignableTenantService<Long, Schedule,
             throw new IllegalStateException("Plan Core returned no job status.");
         }
         schedule.setPlanJobStatus(status.status().name());
+        markJobFinished(schedule, status);
         switch (status.status()) {
             case SUCCEEDED -> {
                 if (isRollingGeneration(schedule)) {
@@ -570,6 +595,8 @@ public class ScheduleService extends CodeAssignableTenantService<Long, Schedule,
         findings.deleteByTenantIgnoreCaseAndScheduleId(tenant, schedule.getId());
         schedule.setPlanJobId(null);
         schedule.setPlanJobStatus(null);
+        schedule.setPlanJobSubmittedAt(null);
+        schedule.setPlanJobCompletedAt(null);
         if (schedule.getImportedJobIds() != null) {
             schedule.getImportedJobIds().clear();
         }
@@ -954,6 +981,7 @@ public class ScheduleService extends CodeAssignableTenantService<Long, Schedule,
         clearReoptimizationWindow(schedule);
         schedule.setStatus(ScheduleStatus.GENERATED);
         schedule.setPlanJobStatus(status.status().name());
+        markJobFinished(schedule, status);
         schedules.save(schedule);
         return toDto(schedule, tenant);
     }
@@ -1273,6 +1301,7 @@ public class ScheduleService extends CodeAssignableTenantService<Long, Schedule,
             schedule.getScenarioJobIds().add(schedule.getPlanJobId());
             schedule.setPlanJobStatus(response.getBody().getStatus() == null
                     ? "CREATED" : response.getBody().getStatus().name());
+            markJobSubmitted(schedule);
             schedule.setStatus(ScheduleStatus.GENERATING);
             schedule.setReoptimizationStartDate(request.startDate());
             schedule.setReoptimizationEndDate(request.endDate());
@@ -2893,6 +2922,7 @@ public class ScheduleService extends CodeAssignableTenantService<Long, Schedule,
         schedule.setRollingWindowCount(window.total());
         schedule.setPlanJobStatus(response.getBody().getStatus() == null
                 ? "CREATED" : response.getBody().getStatus().name());
+        markJobSubmitted(schedule);
         schedule.setStatus(ScheduleStatus.GENERATING);
         return toDto(schedules.save(schedule), tenant);
     }
@@ -3389,7 +3419,8 @@ public class ScheduleService extends CodeAssignableTenantService<Long, Schedule,
                 productionOrderAllocationDtos, productionActualDtos,
                 schedule.getOptimizationProfile() == null ? null : schedule.getOptimizationProfile().getId(),
                 schedule.getOptimizationProfile() == null ? null : schedule.getOptimizationProfile().getName(),
-                rollingWindowsEnabled(schedule), schedule.getRollingWindowIndex(), schedule.getRollingWindowCount());
+                rollingWindowsEnabled(schedule), schedule.getRollingWindowIndex(), schedule.getRollingWindowCount(),
+                schedule.getPlanJobSubmittedAt(), schedule.getPlanJobCompletedAt());
     }
 
     private static boolean rollingWindowsEnabled(Schedule schedule) {

@@ -627,7 +627,12 @@ public class PlanningRequestBuilder {
                     Map.of("startDeviationWeight", 1, "resourceChangeWeight", 20)));
         }
         SolverOptions options = solverOptions(schedule);
+        // Plan Core is idempotent on the client reference: an already used reference returns the OLD job instead of
+        // creating a new one. A schedule id and attempt number alone repeat after a database reinstall (ids restart
+        // while Plan Core keeps its jobs), so the schedule creation time makes the reference unique per schedule.
         String clientRef = "workforce-schedule-" + schedule.getId()
+                + (schedule.getCreateDate() == null ? ""
+                : "-" + schedule.getCreateDate().format(java.time.format.DateTimeFormatter.ofPattern("yyMMddHHmmss")))
                 + "-" + Objects.requireNonNullElse(schedule.getGenerationAttempt(), 0);
         PlanningRequest request = new PlanningRequest(
                 new PlanningMeta(clientRef, PlanningMeta.SCHEMA_VERSION, "workforce", null, zone.getId()),

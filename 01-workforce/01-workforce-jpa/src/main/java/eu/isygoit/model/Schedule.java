@@ -19,6 +19,7 @@ import lombok.experimental.SuperBuilder;
 
 import org.hibernate.annotations.ColumnDefault;
 
+import java.time.Instant;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
@@ -228,6 +229,14 @@ public class Schedule extends AuditableEntity<Long> implements ITenantAssignable
 
     @Column(name = SchemaColumnConstantName.C_PLAN_JOB_STATUS, length = 24)
     private String planJobStatus;
+
+    /** When the current Plan Core job was submitted (start of the calculation counter). */
+    @Column(name = SchemaColumnConstantName.C_PLAN_JOB_SUBMITTED_AT)
+    private Instant planJobSubmittedAt;
+
+    /** When the current Plan Core job reached a terminal state (end of the calculation). */
+    @Column(name = SchemaColumnConstantName.C_PLAN_JOB_COMPLETED_AT)
+    private Instant planJobCompletedAt;
 
     @Column(name = SchemaColumnConstantName.C_REOPTIMIZATION_START_DATE)
     private LocalDate reoptimizationStartDate;

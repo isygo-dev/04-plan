@@ -461,6 +461,7 @@ public class ScheduleView extends Div {
         if (StringUtils.hasText(schedule.planJobStatus())) {
             meta.add(ScheduleWidgets.metaItem(VaadinIcon.CLOUD, schedule.planJobStatus()));
         }
+        jobTiming(schedule).ifPresent(meta::add);
         if (schedule.rollingWindowIndex() != null && schedule.rollingWindowCount() != null
                 && schedule.rollingWindowCount() > 1) {
             meta.add(ScheduleWidgets.metaItem(VaadinIcon.CALENDAR,
@@ -470,6 +471,54 @@ public class ScheduleView extends Div {
         Div hero = ScheduleWidgets.box("schedule-hero");
         hero.add(top, meta, ScheduleWidgets.stepper(schedule.status()));
         return hero;
+    }
+
+    /**
+     * Calculation timing of the current Plan Core job: a live elapsed counter (ticking in the browser, no server
+     * round trip) while it runs, then the finish time and total duration once it has ended.
+     */
+    private java.util.Optional<Component> jobTiming(ScheduleDto schedule) {
+        java.time.Instant submitted = schedule.planJobSubmittedAt();
+        if (submitted == null || schedule.planJobId() == null) {
+            return java.util.Optional.empty();
+        }
+        java.time.Instant completed = schedule.planJobCompletedAt();
+        if (completed != null) {
+            java.time.ZoneId zone = StringUtils.hasText(schedule.siteTimezone())
+                    ? java.time.ZoneId.of(schedule.siteTimezone()) : java.time.ZoneId.systemDefault();
+            String finishedAt = java.time.format.DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss")
+                    .withZone(zone).format(completed);
+            long seconds = Math.max(0, java.time.Duration.between(submitted, completed).getSeconds());
+            return java.util.Optional.of(ScheduleWidgets.metaItem(VaadinIcon.TIMER,
+                    I18n.t("schedule.job.finished", finishedAt, formatElapsed(seconds))));
+        }
+        if (schedule.status() != ScheduleStatus.GENERATING) {
+            return java.util.Optional.empty();
+        }
+        String template = I18n.t("schedule.job.running", "{0}"
+                + (schedule.maxTimeSeconds() == null ? "" : " / " + formatElapsed(schedule.maxTimeSeconds())));
+        Span item = ScheduleWidgets.metaItem(VaadinIcon.TIMER, "");
+        Component label = item.getChildren().reduce((first, second) -> second).orElse(item);
+        label.getElement().executeJs("""
+                const el = this; const tpl = $0; const start = $1;
+                const pad = n => String(n).padStart(2, '0');
+                const tick = () => {
+                  if (!el.isConnected) { clearInterval(el.__jobTimer); return; }
+                  const s = Math.max(0, Math.floor((Date.now() - start) / 1000));
+                  const h = Math.floor(s / 3600);
+                  el.textContent = tpl.replace('{0}', (h > 0 ? h + ':' : '') + pad(Math.floor(s % 3600 / 60)) + ':' + pad(s % 60));
+                };
+                clearInterval(el.__jobTimer); tick(); el.__jobTimer = setInterval(tick, 1000);
+                """, template, (double) submitted.toEpochMilli());
+        return java.util.Optional.of(item);
+    }
+
+    private static String formatElapsed(long totalSeconds) {
+        long hours = totalSeconds / 3600;
+        long minutes = totalSeconds % 3600 / 60;
+        long seconds = totalSeconds % 60;
+        return hours > 0 ? String.format("%d:%02d:%02d", hours, minutes, seconds)
+                : String.format("%02d:%02d", minutes, seconds);
     }
 
     private Button actionButton(String key, VaadinIcon icon, Runnable run) {
