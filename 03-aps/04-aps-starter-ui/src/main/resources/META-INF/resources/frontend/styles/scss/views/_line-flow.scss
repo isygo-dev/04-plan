@@ -136,12 +136,14 @@
     color: var(--lumo-header-text-color);
     font-size: var(--lumo-font-size-s);
     font-weight: 600;
-    // a Vaadin button centres its content: push the name to the start of the card
-    justify-content: flex-start;
     text-align: left;
     white-space: nowrap;
 
+    // a Vaadin button centres its content inside its shadow DOM: the label takes the whole width instead
     &::part(label) {
+      flex: 1;
+      min-width: 0;
+      text-align: left;
       overflow: hidden;
       text-overflow: ellipsis;
     }
