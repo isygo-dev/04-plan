@@ -23,6 +23,9 @@ public class EmployeeAvailabilityBlockService extends CrudTenantService<Long, Em
         this.employeeRepository = employeeRepository;
     }
     @Override public EmployeeAvailabilityBlock create(String tenant, EmployeeAvailabilityBlock value) {
+        if (value != null) {
+            value.setId(null);
+        }
         validate(tenant, value); return super.create(tenant, value);
     }
     @Override public EmployeeAvailabilityBlock update(String tenant, EmployeeAvailabilityBlock value) {
@@ -39,5 +42,24 @@ public class EmployeeAvailabilityBlockService extends CrudTenantService<Long, Em
                 .orElseThrow(() -> new BadRequestException("The selected employee is unavailable for this tenant.")));
         if (value.getKind() == eu.isygoit.enums.AvailabilityKind.AVAILABLE && Boolean.TRUE.equals(value.getMandatory()))
             throw new BadRequestException("Only an unavailable block can be mandatory.");
+    }
+
+    /* The generic batch operations bypass create/update: route each item through them. */
+    @org.springframework.transaction.annotation.Transactional
+    @Override
+    public java.util.List<EmployeeAvailabilityBlock> createBatch(String tenant, java.util.List<EmployeeAvailabilityBlock> objects) {
+        return objects.stream().map(object -> create(tenant, object)).toList();
+    }
+
+    @org.springframework.transaction.annotation.Transactional
+    @Override
+    public java.util.List<EmployeeAvailabilityBlock> updateBatch(String tenant, java.util.List<EmployeeAvailabilityBlock> objects) {
+        return objects.stream().map(object -> update(tenant, object)).toList();
+    }
+
+    @org.springframework.transaction.annotation.Transactional
+    @Override
+    public void deleteBatch(String tenant, java.util.List<EmployeeAvailabilityBlock> objects) {
+        objects.forEach(object -> delete(tenant, object.getId()));
     }
 }

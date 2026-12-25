@@ -9,8 +9,10 @@ import eu.isygoit.enums.ProductionOrderStatus;
 import eu.isygoit.exception.BadRequestException;
 import eu.isygoit.exception.ObjectNotFoundException;
 import eu.isygoit.model.AppNextCode;
+import eu.isygoit.model.ProductionLine;
 import eu.isygoit.model.Project;
 import eu.isygoit.model.schema.SchemaColumnConstantName;
+import eu.isygoit.repository.ProductionLineRepository;
 import eu.isygoit.repository.ProductionOrderRepository;
 import eu.isygoit.repository.ProjectRepository;
 import eu.isygoit.service.IProjectService;
@@ -34,14 +36,19 @@ public class ProjectService extends CodeAssignableTenantService<Long, Project, P
     private final WorkforceReferenceService workforce;
     private final ProductionOrderRepository orders;
 
-    public ProjectService(WorkforceReferenceService workforce, ProductionOrderRepository orders) {
+    private final ProductionLineRepository lines;
+
+    public ProjectService(WorkforceReferenceService workforce, ProductionOrderRepository orders,
+                          ProductionLineRepository lines) {
         this.workforce = workforce;
         this.orders = orders;
+        this.lines = lines;
     }
 
     @Override
     public Project create(String tenant, Project project) {
         prepare(tenant, project);
+        project.setId(null);
         return super.create(tenant, project);
     }
 
@@ -55,6 +62,7 @@ public class ProjectService extends CodeAssignableTenantService<Long, Project, P
         prepare(tenant, project);
         if (Boolean.FALSE.equals(project.getActive())) {
             ensureNoOpenOrders(tenant, project);
+            ensureNoActiveLines(tenant, project);
         }
         return super.update(tenant, project);
     }
@@ -104,6 +112,16 @@ public class ProjectService extends CodeAssignableTenantService<Long, Project, P
         }
     }
 
+    private void ensureNoActiveLines(String tenant, Project project) {
+        List<String> names = lines.findByTenantIgnoreCaseAndProjectId(tenant, project.getId()).stream()
+                .filter(line -> Boolean.TRUE.equals(line.getActive()))
+                .map(ProductionLine::getName).sorted().toList();
+        if (!names.isEmpty()) {
+            throw new BadRequestException("The project '" + project.getName()
+                    + "' cannot be deactivated: it has active production lines (" + String.join(", ", names) + ").");
+        }
+    }
+
     @Override
     public AppNextCode initCodeGenerator() {
         return AppNextCode.builder()
@@ -123,6 +141,7 @@ public class ProjectService extends CodeAssignableTenantService<Long, Project, P
                 .orElseThrow(() -> new ObjectNotFoundException("Project not found with id: " + id));
         if (Boolean.TRUE.equals(project.getActive())) {
             ensureNoOpenOrders(tenant, project);
+            ensureNoActiveLines(tenant, project);
             project.setActive(false);
             super.update(tenant, project);
             log.info("Deactivated project {} for tenant {}", id, tenant);
@@ -134,5 +153,19 @@ public class ProjectService extends CodeAssignableTenantService<Long, Project, P
         for (Project project : projects) {
             delete(tenant, project.getId());
         }
+    }
+
+    /**
+     * The generic batch operations save directly through the repository: route each item through create/update so
+     * that validation and tenant isolation apply.
+     */
+    @Override
+    public List<Project> createBatch(String tenant, List<Project> objects) {
+        return objects.stream().map(object -> create(tenant, object)).toList();
+    }
+
+    @Override
+    public List<Project> updateBatch(String tenant, List<Project> objects) {
+        return objects.stream().map(object -> update(tenant, object)).toList();
     }
 }

@@ -13,6 +13,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
+import java.util.List;
 import java.util.Objects;
 
 @Service
@@ -37,6 +38,7 @@ public class MaterialDeliveryService
     public MaterialDelivery create(String tenant, MaterialDelivery delivery) {
         prepare(tenant, delivery);
         ensureUnique(tenant, delivery);
+        delivery.setId(null);
         return super.create(tenant, delivery);
     }
 
@@ -100,5 +102,24 @@ public class MaterialDeliveryService
                     throw new BadRequestException("A delivery with reference '" + delivery.getReference()
                             + "' already exists.");
                 });
+    }
+
+    /**
+     * The generic batch operations save directly through the repository: route each item through create/update so
+     * that validation and tenant isolation apply.
+     */
+    @Override
+    public List<MaterialDelivery> createBatch(String tenant, List<MaterialDelivery> objects) {
+        return objects.stream().map(object -> create(tenant, object)).toList();
+    }
+
+    @Override
+    public List<MaterialDelivery> updateBatch(String tenant, List<MaterialDelivery> objects) {
+        return objects.stream().map(object -> update(tenant, object)).toList();
+    }
+
+    @Override
+    public void deleteBatch(String tenant, List<MaterialDelivery> objects) {
+        objects.forEach(object -> delete(tenant, object.getId()));
     }
 }

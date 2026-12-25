@@ -28,6 +28,9 @@ public class ShiftTemplateService extends CrudTenantService<Long, ShiftTemplate,
 
     @Override
     public ShiftTemplate create(String tenant, ShiftTemplate shift) {
+        if (shift != null) {
+            shift.setId(null);
+        }
         validate(tenant, shift);
         return super.create(tenant, shift);
     }
@@ -61,5 +64,24 @@ public class ShiftTemplateService extends CrudTenantService<Long, ShiftTemplate,
         } catch (IllegalArgumentException ex) {
             throw new BadRequestException(ex.getMessage());
         }
+    }
+
+    /* The generic batch operations bypass create/update: route each item through them. */
+    @org.springframework.transaction.annotation.Transactional
+    @Override
+    public java.util.List<ShiftTemplate> createBatch(String tenant, java.util.List<ShiftTemplate> objects) {
+        return objects.stream().map(object -> create(tenant, object)).toList();
+    }
+
+    @org.springframework.transaction.annotation.Transactional
+    @Override
+    public java.util.List<ShiftTemplate> updateBatch(String tenant, java.util.List<ShiftTemplate> objects) {
+        return objects.stream().map(object -> update(tenant, object)).toList();
+    }
+
+    @org.springframework.transaction.annotation.Transactional
+    @Override
+    public void deleteBatch(String tenant, java.util.List<ShiftTemplate> objects) {
+        objects.forEach(object -> delete(tenant, object.getId()));
     }
 }

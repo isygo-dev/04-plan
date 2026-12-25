@@ -88,6 +88,8 @@ La feuille de route (`04-plan/docs/Analyse-PLAN.md`, §16 « P8 — APS ») rés
 **Validation (2026-12-23).** L'humain confirme que tout compile et que les tests sont bons : le code livré de L0 à L13 et des incréments G déjà écrits est compilé et testé. Les anciennes listes « vérifications bloquées / en attente » sont retirées. Le banc de charge L0-B4 et la rotation de la clé interne `root@super-tenant` sont abandonnés (décisions du 2026-12-21 et du 2026-12-23). Le reste à faire est priorisé dans `remaining-work-roadmap.md`.
 
 
+> **Mise à jour 2026-12-24 :** les services et contrôleurs Java de démonstration (`workforce-demo`, `production-demo`) ont été supprimés. Les données de test se chargent désormais avec les scripts SQL de `00-root/04-plan/scripts` (voir `README-scenarios.md`). Les mentions de ces services dans ce plan sont historiques.
+
 **Ordre de chargement de la démonstration** (profil `demo` sur les deux services) : ① `POST /api/v1/private/workforce-demo/seed?scenario=S1|S2` (Workforce) ; ② `POST /api/v1/private/production-demo/seed?scenario=S1|S2` (APS) ; ③ vérifier `GET /api/v1/private/production-model?siteId=<id>` (APS).
 
 **Décision du 2026-12-21 :** Plan Core (L0) est **validé par le PO** ; les mesures g15/g16 et le banc S2 n'ont pas été remises, la condition du palier 1 est considérée comme levée et L3 a démarré. Rappel : si le banc S2 est trop lent, L12 (fenêtres glissantes) redevient prérequis du palier 2.

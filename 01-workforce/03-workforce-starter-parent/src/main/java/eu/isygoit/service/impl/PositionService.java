@@ -41,6 +41,9 @@ public class PositionService extends CodeAssignableTenantService<Long, Position,
 
     @Override
     public Position create(String tenant, Position position) {
+        if (position != null) {
+            position.setId(null);
+        }
         prepareReferences(tenant, position);
         return super.create(tenant, position);
     }
@@ -105,5 +108,18 @@ public class PositionService extends CodeAssignableTenantService<Long, Position,
         for (Position position : positions) {
             delete(tenant, position.getId());
         }
+    }
+
+    /* The generic batch operations bypass create/update: route each item through them. */
+    @org.springframework.transaction.annotation.Transactional
+    @Override
+    public java.util.List<Position> createBatch(String tenant, java.util.List<Position> objects) {
+        return objects.stream().map(object -> create(tenant, object)).toList();
+    }
+
+    @org.springframework.transaction.annotation.Transactional
+    @Override
+    public java.util.List<Position> updateBatch(String tenant, java.util.List<Position> objects) {
+        return objects.stream().map(object -> update(tenant, object)).toList();
     }
 }

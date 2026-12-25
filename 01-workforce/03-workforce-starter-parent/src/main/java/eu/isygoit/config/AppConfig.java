@@ -19,7 +19,7 @@ import java.util.Map;
 @Slf4j
 @Configuration
 @EnableCaching //https://docs.spring.io/spring-framework/reference/integration/cache/annotations.html
-@EnableConfigurationProperties(AppProperties.class)
+@EnableConfigurationProperties({AppProperties.class, WorkforcePlanningProperties.class})
 public class AppConfig {
 
     /**

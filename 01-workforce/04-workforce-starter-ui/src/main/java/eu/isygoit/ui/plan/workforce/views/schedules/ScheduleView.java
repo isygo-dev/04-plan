@@ -45,6 +45,7 @@ import eu.isygoit.plan.feign.workforce.*;
 import eu.isygoit.ui.common.component.PageHeader;
 import eu.isygoit.ui.common.notification.AppNotifications;
 import eu.isygoit.ui.plan.workforce.layout.WorkforceMainLayout;
+import eu.isygoit.ui.plan.workforce.views.common.BackgroundActions;
 import eu.isygoit.ui.plan.workforce.views.common.WorkforceCardActions;
 import eu.isygoit.ui.plan.workforce.views.common.WorkforceEnumTag;
 import eu.isygoit.ui.plan.workforce.views.common.WorkforceListCard;
@@ -82,6 +83,10 @@ public class ScheduleView extends Div {
     private final ApsProductionLineDependencyFeignService productionLineDependencies;
     private final Div scheduleList = WorkforceListCard.collection();
     private final Div detail = new Div();
+    private final BackgroundActions background;
+    private final List<com.vaadin.flow.shared.Registration> registrations = new ArrayList<>();
+    private boolean attachedBefore;
+    private long lastJobRefresh;
     private List<ScheduleDto> scheduleItems = new ArrayList<>();
     private ScheduleDto selectedSchedule;
     private ScheduleProductionGlobalDto productionGlobalForSelectedSchedule;
@@ -101,7 +106,9 @@ public class ScheduleView extends Div {
                         RuleSetFeignService ruleSets, EmployeeFeignService employees,
                         ApsProductionModelFeignService productionModels,
                         ApsProductionLineDependencyFeignService productionLineDependencies,
-                        OptimizationProfileFeignService optimizationProfiles) {
+                        OptimizationProfileFeignService optimizationProfiles,
+                        BackgroundActions background) {
+        this.background = background;
         this.service = service;
         this.sites = sites;
         this.ruleSets = ruleSets;
@@ -151,8 +158,7 @@ public class ScheduleView extends Div {
             } else {
                 showDetails(selectedSchedule);
             }
-            getUI().ifPresent(ui -> ui.setPollInterval(scheduleItems.stream()
-                    .anyMatch(value -> value.status() == ScheduleStatus.GENERATING) ? 5000 : -1));
+            getUI().ifPresent(this::applyPolling);
         } catch (RuntimeException exception) {
             log.error("Failed to load Workforce schedules", exception);
             scheduleItems = new ArrayList<>();
@@ -204,23 +210,43 @@ public class ScheduleView extends Div {
     @Override
     protected void onAttach(AttachEvent event) {
         super.onAttach(event);
-        event.getUI().addPollListener(poll -> refreshRunningJobs());
-        event.getUI().setPollInterval(scheduleItems.stream()
+        registrations.add(event.getUI().addPollListener(poll -> refreshRunningJobs()));
+        registrations.add(background.addCompletionListener(event.getUI(), completed -> refresh()));
+        if (attachedBefore) {
+            refresh();
+        } else {
+            attachedBefore = true;
+            applyPolling(event.getUI());
+        }
+    }
+
+    @Override
+    protected void onDetach(com.vaadin.flow.component.DetachEvent event) {
+        registrations.forEach(com.vaadin.flow.shared.Registration::remove);
+        registrations.clear();
+        background.viewPollInterval(event.getUI(), -1);
+        super.onDetach(event);
+    }
+
+    private void applyPolling(com.vaadin.flow.component.UI ui) {
+        background.viewPollInterval(ui, scheduleItems.stream()
                 .anyMatch(value -> value.status() == ScheduleStatus.GENERATING) ? 5000 : -1);
     }
 
     private void refreshRunningJobs() {
         List<ScheduleDto> running = scheduleItems.stream()
                 .filter(value -> value.status() == ScheduleStatus.GENERATING).toList();
-        if (running.isEmpty()) {
+        if (running.isEmpty() || System.currentTimeMillis() - lastJobRefresh < 5000) {
             return;
         }
-        try {
+        lastJobRefresh = System.currentTimeMillis();
+        // Refreshing may import a finished result, which is slow: never on the request thread.
+        background.submit("schedule-jobs", null, new String[0], () -> {
             running.forEach(value -> service.refreshJob(value.id()));
-            refresh();
-        } catch (RuntimeException exception) {
-            log.warn("Failed to refresh a running Workforce planning job; the next poll will retry", exception);
-        }
+            return null;
+        }, ignored -> {
+        }, failure -> log.warn("Failed to refresh a running Workforce planning job; the next poll will retry",
+                failure));
     }
 
     private ScheduleCreateDialog createDialog() {
@@ -538,15 +564,15 @@ public class ScheduleView extends Div {
         switch (schedule.status()) {
             case DRAFT -> {
                 primary = actionButton("schedule.action.generate", VaadinIcon.PLAY,
-                        () -> performWithProgress("generate", 5, () -> service.generate(id)));
+                        () -> performWithProgress(id, "generate", 5, () -> service.generate(id)));
                 secondary.add(actionButton("schedule.action.preflight", VaadinIcon.CLIPBOARD_CHECK,
-                        () -> performWithProgress("preflight", 3, () -> service.preflight(id))));
+                        () -> performWithProgress(id, "preflight", 3, () -> service.preflight(id))));
                 secondary.add(actionButton("schedule.action.options", VaadinIcon.SLIDERS,
                         () -> optionsDialog(schedule).open()));
             }
             case GENERATING -> {
                 primary = actionButton("schedule.action.refreshJob", VaadinIcon.REFRESH,
-                        () -> perform(() -> service.refreshJob(id)));
+                        () -> performWithProgress(id, "import", 0, () -> service.refreshJob(id)));
                 Button stop = actionButton("schedule.action.stop", VaadinIcon.STOP,
                         () -> perform(() -> service.stop(id)));
                 stop.addClassName("schedule-actions__stop");
@@ -560,7 +586,7 @@ public class ScheduleView extends Div {
                 if (jobDone && !hasResult) {
                     // A finished Plan Core job must be imported before there is anything to validate.
                     primary = actionButton("schedule.action.import", VaadinIcon.DOWNLOAD,
-                            () -> performWithProgress("import", 4, () -> service.importResult(id)));
+                            () -> performWithProgress(id, "import", 4, () -> service.importResult(id)));
                 } else {
                     primary = actionButton("schedule.action.validate", VaadinIcon.CHECK,
                             () -> perform(() -> service.validate(id)));
@@ -571,7 +597,7 @@ public class ScheduleView extends Div {
                 }
                 if (jobDone && hasResult) {
                     secondary.add(actionButton("schedule.action.import", VaadinIcon.DOWNLOAD,
-                            () -> performWithProgress("import", 4, () -> service.importResult(id))));
+                            () -> performWithProgress(id, "import", 4, () -> service.importResult(id))));
                 }
                 secondary.add(actionButton("schedule.action.reoptimize", VaadinIcon.REFRESH,
                         () -> reoptimizationDialog(schedule).open()));
@@ -618,6 +644,8 @@ public class ScheduleView extends Div {
             bar.add(export);
         }
         bar.add(moreMenu(schedule, hasResult));
+        // No second action on a schedule while one is already running for it.
+        bar.setEnabled(!background.isRunning(busyKey(id)));
         return bar;
     }
 
@@ -726,9 +754,12 @@ public class ScheduleView extends Div {
             return null;
         }
         Div tiles = ScheduleWidgets.box("schedule-kpis");
-        tiles.add(ScheduleWidgets.kpi(I18n.t("schedule.kpi.coverage"),
-                String.format(Locale.ROOT, "%.1f %%", metrics.coveragePercent()),
-                ScheduleWidgets.coverageTone(metrics.coveragePercent())));
+        // Without any coverage need there is nothing to cover: a 0 % tile would read as a failure.
+        if (metrics.requiredCoverageSlots() > 0) {
+            tiles.add(ScheduleWidgets.kpi(I18n.t("schedule.kpi.coverage"),
+                    String.format(Locale.ROOT, "%.1f %%", metrics.coveragePercent()),
+                    ScheduleWidgets.coverageTone(metrics.coveragePercent())));
+        }
         if (metrics.requiredMachineOperatorSlots() > 0) {
             tiles.add(ScheduleWidgets.kpi(I18n.t("schedule.kpi.machineCoverage"),
                     String.format(Locale.ROOT, "%.1f %%", metrics.machineCoveragePercent()),
@@ -1620,18 +1651,23 @@ public class ScheduleView extends Div {
                 I18n.t("schedule.reoptimization.confirmFrozenHorizon"));
         confirmFrozenHorizon.setTooltipText(I18n.t("schedule.reoptimization.confirmFrozenHorizon.help"));
         Button submit = new Button(I18n.t("schedule.action.reoptimize"), event -> {
-            try {
-                service.reoptimize(schedule.id(), new ScheduleReoptimizationRequest(
-                        start.getValue(), end.getValue(), employee.getValue(), confirmFrozenHorizon.getValue(),
-                        project.getValue(), line.getValue(), machine.getValue(), order.getValue()));
+            ScheduleReoptimizationRequest request = new ScheduleReoptimizationRequest(
+                    start.getValue(), end.getValue(), employee.getValue(), confirmFrozenHorizon.getValue(),
+                    project.getValue(), line.getValue(), machine.getValue(), order.getValue());
+            boolean started = runInBackground(schedule.id(), "generate", 0,
+                    () -> service.reoptimize(schedule.id(), request),
+                    response -> AppNotifications.success(I18n.t("schedule.reoptimization.success")),
+                    exception -> {
+                        String detail = "FROZEN_HORIZON_CONFIRMATION_REQUIRED".equals(exception.getMessage())
+                                ? I18n.t("schedule.reoptimization.frozenHorizon.required") : exception.getMessage();
+                        AppNotifications.error(I18n.t("schedule.reoptimization.error", detail));
+                        // Give the entries back so the user can correct them, if they are still on this page.
+                        if (getUI().isPresent()) {
+                            dialog.open();
+                        }
+                    });
+            if (started) {
                 dialog.close();
-                refresh();
-                AppNotifications.success(I18n.t("schedule.reoptimization.success"));
-            } catch (RuntimeException exception) {
-                log.error("Failed to reoptimize Workforce schedule {}", schedule.id(), exception);
-                String detail = "FROZEN_HORIZON_CONFIRMATION_REQUIRED".equals(exception.getMessage())
-                        ? I18n.t("schedule.reoptimization.frozenHorizon.required") : exception.getMessage();
-                AppNotifications.error(I18n.t("schedule.reoptimization.error", detail));
             }
         });
         dialog.add(new HorizontalLayout(start, end), confirmFrozenHorizon,
@@ -1677,17 +1713,27 @@ public class ScheduleView extends Div {
             try {
                 Long seedValue = seed.getValue() == null || seed.getValue().isBlank()
                         ? null : Long.valueOf(seed.getValue().trim());
-                ResponseEntity<ScheduleScenarioDto> response =
-                        service.createScenario(schedule.id(), new ScheduleScenarioRequest(name.getValue(),
-                                schedule.maxTimeSeconds(), seedValue, preferenceWeight.getValue(),
-                                loadBalanceWeight.getValue(), planStabilityWeight.getValue(),
-                                relaxedRules.getValue().stream().toList(), relaxationPenalty.getValue(),
-                                overtimeWeight.getValue(), whatIf.value()));
-                if (response == null || response.getBody() == null) {
-                    throw new IllegalStateException("Plan Core returned no scenario job.");
+                ScheduleScenarioRequest request = new ScheduleScenarioRequest(name.getValue(),
+                        schedule.maxTimeSeconds(), seedValue, preferenceWeight.getValue(),
+                        loadBalanceWeight.getValue(), planStabilityWeight.getValue(),
+                        relaxedRules.getValue().stream().toList(), relaxationPenalty.getValue(),
+                        overtimeWeight.getValue(), whatIf.value());
+                boolean started = runInBackground(schedule.id(), "generate", 0, () -> {
+                    ResponseEntity<ScheduleScenarioDto> response = service.createScenario(schedule.id(), request);
+                    if (response == null || response.getBody() == null) {
+                        throw new IllegalStateException("Plan Core returned no scenario job.");
+                    }
+                    return response.getBody();
+                }, scenario -> AppNotifications.success(
+                        I18n.t("schedule.scenario.created", String.valueOf(scenario.jobId()))), exception -> {
+                    AppNotifications.error(I18n.t("schedule.scenario.error", exception.getMessage()));
+                    if (getUI().isPresent()) {
+                        dialog.open();
+                    }
+                });
+                if (started) {
+                    dialog.close();
                 }
-                dialog.close();
-                AppNotifications.success(I18n.t("schedule.scenario.created", String.valueOf(response.getBody().jobId())));
             } catch (RuntimeException exception) {
                 log.error("Failed to create a Workforce scenario for schedule {}", schedule.id(), exception);
                 AppNotifications.error(I18n.t("schedule.scenario.error", exception.getMessage()));
@@ -1867,15 +1913,13 @@ public class ScheduleView extends Div {
             confirmation.setCancelText(I18n.t("schedule.assignment.delete.cancel"));
             confirmation.setConfirmText(I18n.t("schedule.compare.apply"));
             confirmation.addConfirmListener(confirmEvent -> {
-                try {
-                    service.applyScenario(schedule.id(), selected.jobId());
+                boolean started = runInBackground(schedule.id(), "import", 0,
+                        () -> service.applyScenario(schedule.id(), selected.jobId()),
+                        response -> AppNotifications.success(I18n.t("schedule.compare.apply.success")),
+                        exception -> AppNotifications.error(
+                                I18n.t("schedule.compare.apply.error", exception.getMessage())));
+                if (started) {
                     dialog.close();
-                    refresh();
-                    AppNotifications.success(I18n.t("schedule.compare.apply.success"));
-                } catch (RuntimeException exception) {
-                    log.error("Failed to apply Workforce scenario {} to schedule {}",
-                            selected.jobId(), schedule.id(), exception);
-                    AppNotifications.error(I18n.t("schedule.compare.apply.error", exception.getMessage()));
                 }
             });
             confirmation.open();
@@ -2001,50 +2045,36 @@ public class ScheduleView extends Div {
     }
 
     /**
-     * Runs a slow action behind a modal with an indeterminate progress bar and rotating messages, so the user is
-     * never left looking at a frozen screen. The dialog is pushed to the browser first (short one-shot poll), then
-     * the blocking call runs; the messages rotate client-side because the server is busy meanwhile.
+     * Runs a slow action in the background with a non blocking progress notification, so the user keeps navigating.
+     * The view reloads itself on completion, see {@link #onAttach}.
      */
-    private void performWithProgress(String kind, int steps, java.util.function.Supplier<ResponseEntity<ScheduleDto>> action) {
-        com.vaadin.flow.component.UI ui = com.vaadin.flow.component.UI.getCurrent();
-        if (ui == null) {
-            perform(action);
-            return;
-        }
+    private <T> boolean runInBackground(Long scheduleId, String kind, int steps,
+                                        java.util.function.Supplier<T> action,
+                                        java.util.function.Consumer<T> onSuccess,
+                                        java.util.function.Consumer<RuntimeException> onFailure) {
         String[] messages = new String[steps];
         for (int i = 0; i < steps; i++) {
             messages[i] = I18n.t("schedule.busy." + kind + "." + (i + 1));
         }
-        Dialog dialog = new Dialog();
-        dialog.setCloseOnEsc(false);
-        dialog.setCloseOnOutsideClick(false);
-        dialog.addClassName("schedule-busy");
-        Span title = new Span(I18n.t("schedule.busy.title"));
-        title.addClassName("schedule-busy__title");
-        Span message = new Span(messages[0]);
-        message.addClassName("schedule-busy__message");
-        message.getElement().setAttribute("role", "status");
-        message.getElement().setAttribute("aria-live", "polite");
-        ProgressBar bar = new ProgressBar();
-        bar.setIndeterminate(true);
-        dialog.add(new Div(title, bar, message));
-        dialog.open();
-        // Passed as one separator-joined String: executeJs only accepts Serializable scalar parameters.
-        message.getElement().executeJs("const el = this; const m = $0.split('\u0001'); let i = 0;"
-                + " this.__busy = setInterval(() => { i = (i + 1) % m.length; el.textContent = m[i]; }, 2500);",
-                String.join("\u0001", messages));
-        com.vaadin.flow.shared.Registration[] registration = new com.vaadin.flow.shared.Registration[1];
-        ui.setPollInterval(100);
-        registration[0] = ui.addPollListener(event -> {
-            registration[0].remove();
-            ui.setPollInterval(-1);
-            try {
-                perform(action);
-            } finally {
-                message.getElement().executeJs("clearInterval(this.__busy)");
-                dialog.close();
-            }
-        });
+        String code = scheduleItems.stream().filter(value -> Objects.equals(value.id(), scheduleId))
+                .map(ScheduleDto::code).filter(StringUtils::hasText).findFirst().orElse("");
+        String title = (I18n.t("schedule.busy.title") + " " + code).trim();
+        boolean started = background.submit(busyKey(scheduleId), title, messages, action, onSuccess, onFailure);
+        if (!started) {
+            AppNotifications.warning(title);
+        }
+        return started;
+    }
+
+    private void performWithProgress(Long scheduleId, String kind, int steps,
+                                     java.util.function.Supplier<ResponseEntity<ScheduleDto>> action) {
+        runInBackground(scheduleId, kind, steps, action,
+                response -> AppNotifications.success(I18n.t("schedule.action.success")),
+                failure -> AppNotifications.error(I18n.t("schedule.action.failed")));
+    }
+
+    private static String busyKey(Long scheduleId) {
+        return "schedule:" + scheduleId;
     }
 
     private void perform(java.util.function.Supplier<ResponseEntity<ScheduleDto>> action) {

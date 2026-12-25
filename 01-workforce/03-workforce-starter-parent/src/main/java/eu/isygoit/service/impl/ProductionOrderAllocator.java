@@ -27,7 +27,8 @@ final class ProductionOrderAllocator {
     }
 
     static List<ScheduleOrderAllocation> allocate(String tenant, Schedule schedule, ProductionModelDto model,
-                                                   List<ScheduleLineRun> runs) {
+                                                   List<ScheduleLineRun> runs,
+                                                  eu.isygoit.config.WorkforcePlanningProperties.PriorityValues runPrize) {
         Map<Long, ProductionLineDto> linesById = new HashMap<>();
         model.getLines().stream().filter(line -> line.getId() != null)
                 .forEach(line -> linesById.put(line.getId(), line));
@@ -44,7 +45,9 @@ final class ProductionOrderAllocator {
                 .filter(order -> order.getId() != null && order.getLine() != null
                         && order.getLine().getId() != null && order.getQuantity() != null
                         && order.getQuantity() > 0 && order.getDueDate() != null
-                        && !order.getDueDate().isAfter(schedule.getEndDate()))
+                        && (!order.getDueDate().isAfter(schedule.getEndDate())
+                        || linesById.containsKey(order.getLine().getId())
+                        && !ProductionRequestBuilder.hasPeriodicTarget(linesById.get(order.getLine().getId()))))
                 .forEach(order -> ordersByLine.computeIfAbsent(order.getLine().getId(), key -> new ArrayList<>())
                         .add(order));
 
@@ -57,10 +60,10 @@ final class ProductionOrderAllocator {
             List<ProductionOrderDto> orders = entry.getValue();
             orders.sort(Comparator.comparing(ProductionOrderDto::getDueDate)
                     .thenComparing((left, right) -> Integer.compare(
-                            ProductionRequestBuilder.prizeWeight(right.getPriority()),
-                            ProductionRequestBuilder.prizeWeight(left.getPriority())))
+                            runPrize.of(right.getPriority()),
+                            runPrize.of(left.getPriority())))
                     .thenComparing(ProductionOrderDto::getId));
-            List<ScheduleLineRun> lineRuns = runsByLine.getOrDefault(entry.getKey(), List.of());
+            List<ScheduleLineRun> allLineRuns = runsByLine.getOrDefault(entry.getKey(), List.of());
             List<ProductionActualDto> lineActuals = model.getActuals() == null ? List.of()
                     : model.getActuals().stream()
                     .filter(actual -> Objects.equals(actual.getLineId(), entry.getKey()))
@@ -70,6 +73,12 @@ final class ProductionOrderAllocator {
                             .thenComparing(ProductionActualDto::getShiftTemplateId,
                                     Comparator.nullsLast(Long::compareTo))
                             .thenComparing(ProductionActualDto::getId, Comparator.nullsLast(Long::compareTo)))
+                    .toList();
+            // A run whose shift already has an actual is counted through that actual only.
+            java.util.Set<String> producedRunIds = ProductionRequestBuilder.producedRunIds(model);
+            List<ScheduleLineRun> lineRuns = allLineRuns.stream()
+                    .filter(run -> !producedRunIds.contains(ProductionTaskIds.runId(run.getLineId(),
+                            run.getWorkDate(), run.getShiftTemplate().getId())))
                     .toList();
             long totalQuantity = 0;
             for (ScheduleLineRun run : lineRuns) {
@@ -145,11 +154,8 @@ final class ProductionOrderAllocator {
         for (ScheduleLineRun run : runs) {
             produced += Objects.requireNonNullElse(run.getPlannedQuantity(), 0L);
             if (produced >= requiredQuantity) {
-                LocalDate endDate = run.getWorkDate();
-                if (run.getShiftTemplate().getEndTime().compareTo(run.getShiftTemplate().getStartTime()) <= 0) {
-                    endDate = endDate.plusDays(1);
-                }
-                return endDate;
+                // A night shift belongs to its work date, as in the solver deadlines and the actuals.
+                return run.getWorkDate();
             }
         }
         return null;

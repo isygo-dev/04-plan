@@ -15,5 +15,7 @@ public interface MaterialDeliveryRepository
 
     Optional<MaterialDelivery> findByTenantIgnoreCaseAndId(String tenant, Long id);
 
+    boolean existsByTenantIgnoreCaseAndMaterial_Id(String tenant, Long materialId);
+
     List<MaterialDelivery> findByTenantIgnoreCaseAndMaterial_SiteIdOrderByDeliveryDateAsc(String tenant, Long siteId);
 }

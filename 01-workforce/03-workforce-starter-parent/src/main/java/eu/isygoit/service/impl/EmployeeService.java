@@ -83,6 +83,9 @@ public class EmployeeService
     @Override
     @Transactional
     public Employee create(String tenant, Employee employee) {
+        if (employee != null) {
+            employee.setId(null);
+        }
         validateEmployeeDates(employee);
         prepareAssignments(tenant, employee, null);
         employee.setProfileHistory(new ArrayList<>(List.of(historyEntry("profile_created"))));
@@ -424,5 +427,24 @@ public class EmployeeService
                 .codeValue(1L)
                 .increment(1)
                 .build();
+    }
+
+    /* The generic batch operations bypass create/update: route each item through them. */
+    @org.springframework.transaction.annotation.Transactional
+    @Override
+    public java.util.List<Employee> createBatch(String tenant, java.util.List<Employee> objects) {
+        return objects.stream().map(object -> create(tenant, object)).toList();
+    }
+
+    @org.springframework.transaction.annotation.Transactional
+    @Override
+    public java.util.List<Employee> updateBatch(String tenant, java.util.List<Employee> objects) {
+        return objects.stream().map(object -> update(tenant, object)).toList();
+    }
+
+    @org.springframework.transaction.annotation.Transactional
+    @Override
+    public void deleteBatch(String tenant, java.util.List<Employee> objects) {
+        objects.forEach(object -> delete(tenant, object.getId()));
     }
 }

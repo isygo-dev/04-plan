@@ -19,6 +19,9 @@ public class LeaveTypeService extends CrudTenantService<Long, LeaveType, LeaveTy
     private final LeaveTypeRepository leaveTypeRepository;
     public LeaveTypeService(LeaveTypeRepository repository) { this.leaveTypeRepository = repository; }
     @Override public LeaveType create(String tenant, LeaveType value) {
+        if (value != null) {
+            value.setId(null);
+        }
         if (value == null || value.getName() == null || value.getName().isBlank()) throw new BadRequestException("Leave type name is required.");
         if (value.getCode() == null || value.getCode().isBlank()) value.setCode("LVT-" + UUID.randomUUID().toString().substring(0, 8).toUpperCase());
         if (value.getPaid() == null) value.setPaid(false);
@@ -43,5 +46,18 @@ public class LeaveTypeService extends CrudTenantService<Long, LeaveType, LeaveTy
     }
     @Override public void deleteBatch(String tenant, List<LeaveType> types) {
         for (LeaveType type : types) delete(tenant, type.getId());
+    }
+
+    /* The generic batch operations bypass create/update: route each item through them. */
+    @org.springframework.transaction.annotation.Transactional
+    @Override
+    public java.util.List<LeaveType> createBatch(String tenant, java.util.List<LeaveType> objects) {
+        return objects.stream().map(object -> create(tenant, object)).toList();
+    }
+
+    @org.springframework.transaction.annotation.Transactional
+    @Override
+    public java.util.List<LeaveType> updateBatch(String tenant, java.util.List<LeaveType> objects) {
+        return objects.stream().map(object -> update(tenant, object)).toList();
     }
 }

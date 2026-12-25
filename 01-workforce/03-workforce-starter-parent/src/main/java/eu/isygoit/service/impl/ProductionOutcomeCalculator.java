@@ -45,7 +45,17 @@ final class ProductionOutcomeCalculator {
                              List<ScheduleLineRun> runs, List<ScheduleOrderAllocation> allocations,
                              List<ScheduleProductionActualSnapshot> actuals) {
         Map<Long, List<ScheduleLineRun>> runsByLine = new HashMap<>();
+        // A run whose shift already has an actual is counted through that actual only.
+        java.util.Set<String> producedRunIds = actuals.stream()
+                .filter(actual -> actual.getWorkDate() != null && actual.getShiftTemplateId() != null)
+                .map(actual -> ProductionTaskIds.runId(actual.getLineId(), actual.getWorkDate(),
+                        actual.getShiftTemplateId()))
+                .collect(java.util.stream.Collectors.toSet());
         for (ScheduleLineRun run : runs) {
+            if (run.getShiftTemplate() != null && producedRunIds.contains(ProductionTaskIds.runId(run.getLineId(),
+                    run.getWorkDate(), run.getShiftTemplate().getId()))) {
+                continue;
+            }
             runsByLine.computeIfAbsent(run.getLineId(), key -> new ArrayList<>()).add(run);
         }
         Map<Long, List<ScheduleOrderAllocation>> ordersByLine = new HashMap<>();
@@ -106,7 +116,8 @@ final class ProductionOutcomeCalculator {
                 long orderPlanned = Objects.requireNonNullElse(order.getPlannedQuantity(), 0L);
                 long orderRequested = Objects.requireNonNullElse(order.getRequestedQuantity(), 0L);
                 long lateDays = Objects.requireNonNullElse(order.getLateDays(), 0L);
-                boolean late = orderPlanned < orderRequested || lateDays > 0;
+                boolean late = lateDays > 0 || orderPlanned < orderRequested
+                        && !order.getDueDate().isAfter(schedule.getEndDate());
                 orderMetrics.add(new ScheduleProductionOrderMetricDto(order.getOrderId(), order.getOrderCode(),
                         order.getOrderReference(), line.getLineName(), order.getPriority(),
                         orderRequested, orderPlanned, order.getDueDate(),

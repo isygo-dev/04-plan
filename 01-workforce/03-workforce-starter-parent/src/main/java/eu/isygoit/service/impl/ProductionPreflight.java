@@ -25,6 +25,12 @@ import eu.isygoit.enums.TargetPeriod;
 
 final class ProductionPreflight {
 
+    private eu.isygoit.config.WorkforcePlanningProperties planning = new eu.isygoit.config.WorkforcePlanningProperties();
+
+    void setPlanningProperties(eu.isygoit.config.WorkforcePlanningProperties planning) {
+        this.planning = planning;
+    }
+
     record Finding(String code, ScheduleFindingSeverity severity, String message,
                    String objectType, String objectId) {
     }
@@ -32,6 +38,7 @@ final class ProductionPreflight {
     private static final Set<String> PRODUCTION_WARNINGS = Set.of(
             "LINE_WITHOUT_MACHINE_NEED",
             "LINE_ZERO_OUTPUT",
+            "LINE_WITHOUT_DEMAND",
             "LINE_SHIFT_NOT_OPERABLE",
             "LINE_NO_QUALIFIED_OPERATOR",
             "LINE_STAFF_ABSENT",
@@ -67,10 +74,11 @@ final class ProductionPreflight {
                     "The APS snapshot site is missing, inactive or different from the schedule site.",
                     "Site", model.getSiteId());
         }
-        if (ChronoUnit.DAYS.between(schedule.getStartDate(), schedule.getEndDate()) + 1 > 28
+        if (ChronoUnit.DAYS.between(schedule.getStartDate(), schedule.getEndDate()) + 1 > planning.getMaxHorizonDaysWithoutWindows()
                 && !Boolean.TRUE.equals(schedule.getRollingWindowsEnabled())) {
             add(result, "HORIZON_TOO_LONG", ScheduleFindingSeverity.BLOCKING,
-                    "Production planning supports a maximum horizon of 28 days without rolling windows.",
+                    "Production planning supports a maximum horizon of "
+                            + planning.getMaxHorizonDaysWithoutWindows() + " days without rolling windows.",
                     "Schedule", schedule.getId());
         }
 
@@ -109,7 +117,7 @@ final class ProductionPreflight {
                         lineLabel(line) + " has no positive guaranteed output.",
                         "ProductionLine", line.getId());
             }
-            checkTarget(result, schedule, line, candidateTasks == null ? List.of() : candidateTasks);
+            checkTarget(result, schedule, model, line, candidateTasks == null ? List.of() : candidateTasks);
         }
 
         for (String warning : builderWarnings == null ? List.<String>of() : builderWarnings) {
@@ -286,7 +294,8 @@ final class ProductionPreflight {
         }
     }
 
-    private void checkTarget(List<Finding> result, Schedule schedule, ProductionLineDto line, List<Task> tasks) {
+    private void checkTarget(List<Finding> result, Schedule schedule, ProductionModelDto model,
+                             ProductionLineDto line, List<Task> tasks) {
         if (line.getTargetQuantity() == null || line.getTargetQuantity() <= 0 || line.getTargetPeriod() == null) {
             return;
         }
@@ -311,6 +320,15 @@ final class ProductionPreflight {
                     .filter(task -> date(task.attributes().get("workDate"))
                             .filter(value -> !value.isBefore(from) && value.isBefore(to)).isPresent())
                     .mapToLong(task -> longValue(task.attributes().get("guaranteedQuantity"))).sum();
+            // Shifts already produced have no run task any more: their actuals count towards the period.
+            Set<String> taskIds = tasks.stream().map(Task::id).collect(java.util.stream.Collectors.toSet());
+            capacity += model.getActuals() == null ? 0 : model.getActuals().stream()
+                    .filter(actual -> Objects.equals(actual.getLineId(), line.getId())
+                            && actual.getWorkDate() != null && !actual.getWorkDate().isBefore(from)
+                            && actual.getWorkDate().isBefore(to) && actual.getProducedQuantity() != null
+                            && (actual.getShiftTemplateId() == null || !taskIds.contains(ProductionTaskIds.runId(
+                            line.getId(), actual.getWorkDate(), actual.getShiftTemplateId()))))
+                    .mapToLong(actual -> actual.getProducedQuantity()).sum();
             if (capacity < target) {
                 unreachablePeriods.add(from + " to " + to.minusDays(1));
             }
@@ -338,6 +356,8 @@ final class ProductionPreflight {
         return switch (code) {
             case "LINE_WITHOUT_MACHINE_NEED" -> label + "has no machine need.";
             case "LINE_ZERO_OUTPUT" -> label + "has no positive guaranteed output.";
+            case "LINE_WITHOUT_DEMAND" ->
+                    label + "has no target, no order and no downstream need, so it is not scheduled.";
             case "LINE_SHIFT_NOT_OPERABLE" -> {
                 String[] slot = detail == null ? new String[0] : detail.split(":", 2);
                 yield label + "has no operable machine/operator profile"

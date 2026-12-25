@@ -48,6 +48,9 @@ public class TeamService extends CodeAssignableTenantService<Long, Team, TeamRep
 
     @Override
     public Team create(String tenant, Team team) {
+        if (team != null) {
+            team.setId(null);
+        }
         prepareReferences(tenant, team, null);
         return super.create(tenant, team);
     }
@@ -166,5 +169,18 @@ public class TeamService extends CodeAssignableTenantService<Long, Team, TeamRep
         for (Team team : teams) {
             delete(tenant, team.getId());
         }
+    }
+
+    /* The generic batch operations bypass create/update: route each item through them. */
+    @org.springframework.transaction.annotation.Transactional
+    @Override
+    public java.util.List<Team> createBatch(String tenant, java.util.List<Team> objects) {
+        return objects.stream().map(object -> create(tenant, object)).toList();
+    }
+
+    @org.springframework.transaction.annotation.Transactional
+    @Override
+    public java.util.List<Team> updateBatch(String tenant, java.util.List<Team> objects) {
+        return objects.stream().map(object -> update(tenant, object)).toList();
     }
 }

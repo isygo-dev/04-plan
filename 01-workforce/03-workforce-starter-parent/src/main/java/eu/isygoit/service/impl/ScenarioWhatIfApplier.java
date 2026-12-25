@@ -24,15 +24,13 @@ import java.util.stream.Collectors;
  */
 final class ScenarioWhatIfApplier {
 
-    /** Multiplier on the task count giving a machine capacity no set of overlapping tasks can reach. */
-    private static final int MACHINE_DEMAND_HEADROOM = 100;
-    private static final int SOFT_MATERIAL_WEIGHT = 1000;
     private static final String MACHINE_TYPE = "machine";
 
     private ScenarioWhatIfApplier() {
     }
 
-    static PlanningRequest apply(PlanningRequest request, ScheduleWhatIfDto whatIf, Long scheduleId, ZoneId zone) {
+    static PlanningRequest apply(PlanningRequest request, ScheduleWhatIfDto whatIf, Long scheduleId, ZoneId zone,
+                                 eu.isygoit.config.WorkforcePlanningProperties planning) {
         if (whatIf == null || !whatIf.hasChanges()) {
             return request;
         }
@@ -42,11 +40,13 @@ final class ScenarioWhatIfApplier {
             constraints = scaleDemand(constraints, whatIf.demandPercent());
         }
         if (whatIf.materialShortage() != null && whatIf.materialShortage() != MaterialShortagePolicy.HARD) {
-            constraints = materialPolicy(constraints, whatIf.materialShortage());
+            constraints = materialPolicy(constraints, whatIf.materialShortage(),
+                    planning.getWhatIfSoftMaterialWeight());
         }
         List<Resource> resources = request.resources();
         if (Boolean.TRUE.equals(whatIf.infiniteMachineCapacity())) {
-            resources = infiniteMachines(resources, request.tasks().size());
+            resources = infiniteMachines(resources, request.tasks().size(),
+                    planning.getWhatIfMachineDemandHeadroom());
         }
         if (!whatIf.machineChanges().isEmpty()) {
             resources = machineChanges(request, resources, whatIf, scheduleId);
@@ -97,21 +97,22 @@ final class ScenarioWhatIfApplier {
         }
     }
 
-    private static List<Constraint> materialPolicy(List<Constraint> constraints, MaterialShortagePolicy policy) {
+    private static List<Constraint> materialPolicy(List<Constraint> constraints, MaterialShortagePolicy policy,
+                                                   int softWeight) {
         List<Constraint> result = new ArrayList<>();
         for (Constraint constraint : constraints) {
             if (!"stock_balance".equals(constraint.type())) {
                 result.add(constraint);
             } else if (policy == MaterialShortagePolicy.SOFT) {
                 result.add(new Constraint(constraint.id(), constraint.type(), IEnumEnforcement.Types.SOFT,
-                        constraint.scope(), constraint.params(), null, SOFT_MATERIAL_WEIGHT, constraint.tier()));
+                        constraint.scope(), constraint.params(), null, softWeight, constraint.tier()));
             }
         }
         return result;
     }
 
-    private static List<Resource> infiniteMachines(List<Resource> resources, int taskCount) {
-        int unlimited = Math.max(1, taskCount) * MACHINE_DEMAND_HEADROOM;
+    private static List<Resource> infiniteMachines(List<Resource> resources, int taskCount, int headroom) {
+        int unlimited = Math.max(1, taskCount) * headroom;
         return resources.stream()
                 .map(resource -> MACHINE_TYPE.equals(resource.typeId())
                         ? copy(resource, Math.max(resource.capacity(), unlimited), resource.unavailable())

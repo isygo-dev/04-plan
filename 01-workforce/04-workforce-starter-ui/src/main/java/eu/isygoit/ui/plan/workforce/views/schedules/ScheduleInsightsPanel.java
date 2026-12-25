@@ -16,6 +16,8 @@ import eu.isygoit.ui.common.component.HeatmapChart;
 
 import java.time.DayOfWeek;
 import java.time.LocalDate;
+import java.time.LocalTime;
+import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
 import java.time.format.FormatStyle;
 import java.time.temporal.ChronoUnit;
@@ -58,9 +60,12 @@ final class ScheduleInsightsPanel extends Div {
     }
 
     private static Div gauges(ScheduleMetricsDto metrics) {
-        Div row = new Div(gauge("schedule.insights.gauge.coverage", metrics.coveragePercent(),
-                I18n.t("schedule.insights.gauge.coverage.caption", String.valueOf(metrics.filledCoverageSlots()),
-                        String.valueOf(metrics.requiredCoverageSlots()))));
+        Div row = new Div();
+        if (metrics.requiredCoverageSlots() > 0) {
+            row.add(gauge("schedule.insights.gauge.coverage", metrics.coveragePercent(),
+                    I18n.t("schedule.insights.gauge.coverage.caption", String.valueOf(metrics.filledCoverageSlots()),
+                            String.valueOf(metrics.requiredCoverageSlots()))));
+        }
         if (metrics.requiredMachineOperatorSlots() > 0) {
             row.add(gauge("schedule.insights.gauge.machine", metrics.machineCoveragePercent(),
                     I18n.t("schedule.insights.gauge.machine.caption",
@@ -150,8 +155,16 @@ final class ScheduleInsightsPanel extends Div {
                 cursor = weekly ? cursor.plusWeeks(1) : cursor.plusDays(1);
             }
         }
-        List<String> shifts = assignments.stream().map(value -> Objects.toString(value.shiftName(), "—"))
-                .distinct().sorted().toList();
+        // Rows follow the day: each shift is placed by its earliest local start time, not by its name.
+        ZoneId zone = schedule.siteTimezone() == null ? ZoneId.systemDefault() : ZoneId.of(schedule.siteTimezone());
+        Map<String, LocalTime> shiftStarts = new TreeMap<>();
+        assignments.forEach(value -> shiftStarts.merge(Objects.toString(value.shiftName(), "—"),
+                value.startAt() == null ? LocalTime.MAX : LocalTime.ofInstant(value.startAt(), zone),
+                (left, right) -> left.isBefore(right) ? left : right));
+        List<String> shifts = shiftStarts.entrySet().stream()
+                .sorted(Map.Entry.comparingByValue())
+                .map(Map.Entry::getKey)
+                .toList();
         double[][] people = new double[shifts.size()][columns.size()];
         double[][] minutes = new double[shifts.size()][columns.size()];
         for (ScheduleAssignmentDto assignment : assignments) {

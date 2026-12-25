@@ -254,4 +254,84 @@ Certaines opérations peuvent se dérouler en parallèle si le protocole de soin
 3. Évaluation médicale.
 4. ECG.
 5. Analyse biologique si prescrite.
-6. Intervention du cardi
+6. Intervention du cardiologue.
+
+> **Note.** Le fichier d'origine s'arrêtait au milieu de l'étape 6. Tout ce qui suit est une **suite proposée, à valider** ; les chiffres sont fictifs. Elle est descriptive : ses chiffres ne sont pas ceux chargés par le script. **Pour tester, seule la « Fiche de test » en fin de document fait foi.**
+
+7. Décision : sortie, surveillance ou hospitalisation.
+
+## 7. Urgences : couverture minimale par garde
+
+La demande continue de patients est convertie **en amont** en besoins de couverture par garde. Le moteur planifie le personnel, pas les patients.
+
+| Poste | Matin | Après-midi | Nuit |
+|---|---:|---:|---:|
+| Médecin urgentiste | 4 | 4 | 2 |
+| Infirmier de triage | 2 | 2 | 1 |
+| Infirmier de soins | 8 | 8 | 5 |
+| Aide-soignant | 4 | 4 | 2 |
+| Manipulateur en radiologie | 2 | 2 | 1 |
+| Technicien de laboratoire | 2 | 2 | 1 |
+
+## 8. Contraintes obligatoires
+
+- Aucune affectation sans la qualification requise et valide.
+- 11 heures de repos minimum entre deux gardes (valeur à confirmer par l'établissement).
+- 48 heures maximum par semaine (valeur à confirmer).
+- Aucun chevauchement d'affectations pour une même personne.
+- Un médecin responsable présent à chaque garde.
+
+## 9. Événements
+
+1. Deux infirmiers de nuit absents : remplacement par des infirmiers qualifiés et reposés.
+2. Afflux d'urgences sur une garde : le besoin en médecins passe de 4 à 6.
+3. Scanner indisponible 12 heures : le besoin de manipulateur sur ce poste est suspendu.
+
+## 10. Périmètre par rapport au moteur
+
+| Besoin | Statut | Commentaire |
+|---|---|---|
+| Couverture par garde, compétences, repos, absences | Couvert | Planning du personnel sans « Inclure la production » |
+| Indisponibilité d'un équipement | Couvert | Un poste = une machine |
+| Parcours patient et arrivées continues | Hors périmètre | Ni modèle de patient ni demande en temps réel |
+| Priorité clinique P1 à P5 | Hors périmètre | Décidée par le personnel médical |
+| Lits, médecin responsable obligatoire par garde | Hors périmètre | Non modélisés par ce jeu |
+
+## 11. Fiche de test (script SQL S2)
+
+Workforce seul, **sans production**. Site `HOSPITAL-CENTER` : 146 professionnels, 10 équipes, 19 compétences, 4 qualifications, 15 postes, 38 besoins de couverture sur 3 gardes, 8 équipements.
+
+### Chargement (pgAdmin)
+
+1. Démarrer l’application Workforce une fois (création des tables et séquences).
+2. Dans le *Query Tool* de la base de l'application, ouvrir puis exécuter **en entier** (F5), dans cet ordre, depuis `00-root/04-plan/scripts/` :
+   1. `S2-Hospital-Workforce-seed.sql`
+3. En cas d'erreur, exécuter `ROLLBACK;` avant de relancer : rien n'a été inséré.
+
+Les dates sont relatives au **premier lundi après le jour d'exécution** (noté J0). Relancer le script la même semaine n'ajoute pas de doublon ; le relancer une semaine plus tard ajoute une nouvelle fenêtre. Ces scripts n'ont **jamais été exécutés** : seuls les noms de tables, colonnes, séquences et valeurs d'énumération ont été contrôlés contre le code.
+
+Contrôle après chargement (attendu : 146 et 38 après une première exécution) :
+
+```sql
+SELECT (SELECT count(*) FROM "plan-workforce".t_employee e JOIN "plan-workforce".t_site s ON s.id = e.site_id WHERE s.code = 'HOSPITAL-CENTER') AS professionals,
+       (SELECT count(*) FROM "plan-workforce".t_coverage_requirement c JOIN "plan-workforce".t_site s ON s.id = c.site_id WHERE s.code = 'HOSPITAL-CENTER') AS requirements;
+```
+
+### Planning créé (brouillon)
+
+`HC-STAFF-<J0>` : 14 jours, sans production, besoins non couverts autorisés, calcul 180 s.
+
+### Cas de test
+
+| N° | Action | Résultat attendu |
+|---|---|---|
+| H1 | Préflight puis génération | Calcul terminé ; taux de couverture **à observer** |
+| H2 | Contrôler les compétences et qualifications | Chaque affectation respecte les exigences du poste ou de l'équipement |
+| H3 | Contrôler les personnes | Aucun chevauchement, 11 h de repos, 10 h par jour, 48 h par semaine, 6 jours consécutifs et 4 nuits par semaine au maximum |
+| H4 | Contrôler les absences (`HC-URG-MD-03` J0+1 3 jours, `HC-URG-RN-05` J0+2 2 jours, `HC-REA-RN-04` J0+3 1 nuit, `HC-RADIO-MD-02` J0+4 2 jours, `HC-WARD-RN-07` J0+7 5 jours, `HC-AIDE-09` J0+8 3 jours) | Ces personnes ne sont pas affectées sur ces périodes |
+| H5 | Contrôler les maintenances (`IRM-01` J0+2 14 h, 4 h ; `OR-01` J0+5 6 h, 6 h) | L'équipement n'est pas staffé sur les gardes touchées |
+| H6 | Événements (panne `SCAN-01`, absence de deux réanimateurs et d'un urgentiste à J0+1) : décommenter les blocs en fin de script, réexécuter le script entier, recalculer | Les personnes et l'équipement ne sont plus affectés sur la période ; les manques de couverture sont signalés (**à observer**) |
+
+### Non testable
+
+La priorité clinique des patients (P1 à P5) relève du personnel médical et n'est pas modélisée.

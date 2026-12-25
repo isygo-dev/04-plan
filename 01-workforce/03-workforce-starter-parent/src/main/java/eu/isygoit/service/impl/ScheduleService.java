@@ -69,6 +69,15 @@ public class ScheduleService extends CodeAssignableTenantService<Long, Schedule,
     private final ScheduleVerifier verifier = new ScheduleVerifier();
     private final ProductionPreflight productionPreflight = new ProductionPreflight();
     private final int maximumWeeks;
+    private eu.isygoit.config.WorkforcePlanningProperties planning = new eu.isygoit.config.WorkforcePlanningProperties();
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    void setPlanningProperties(eu.isygoit.config.WorkforcePlanningProperties planning) {
+        this.planning = planning;
+        verifier.setPlanningProperties(planning);
+        productionPreflight.setPlanningProperties(planning);
+    }
+
     /** Optional so that the service still works (without production) where the APS client is not wired. */
     private ProductionModelClient productionClient;
     private OptimizationProfileService optimizationProfiles;
@@ -226,7 +235,7 @@ public class ScheduleService extends CodeAssignableTenantService<Long, Schedule,
                         : ScheduleSolverSettingsDto.DEFAULT_TIME_SECONDS)
                 .seed(SolverOptions.DEFAULT_SEED)
                 .includeProduction(Boolean.TRUE.equals(request.includeProduction()))
-                .rollingWindowsEnabled(scheduleDays(start, end) > 28)
+                .rollingWindowsEnabled(scheduleDays(start, end) > planning.getMaxHorizonDaysWithoutWindows())
                 .build();
         applyRuleSetBreakDefaults(schedule, ruleSet);
         return toDto(super.create(tenant, schedule), tenant);
@@ -295,7 +304,7 @@ public class ScheduleService extends CodeAssignableTenantService<Long, Schedule,
         boolean rollingWindowsEnabled = options.rollingWindowsEnabled() == null
                 ? Boolean.TRUE.equals(schedule.getRollingWindowsEnabled()) : options.rollingWindowsEnabled();
         schedule.setRollingWindowsEnabled(rollingWindowsEnabled
-                || scheduleDays(schedule.getStartDate(), schedule.getEndDate()) > 28);
+                || scheduleDays(schedule.getStartDate(), schedule.getEndDate()) > planning.getMaxHorizonDaysWithoutWindows());
         return toDto(schedules.save(schedule), tenant);
     }
 
@@ -908,7 +917,7 @@ public class ScheduleService extends CodeAssignableTenantService<Long, Schedule,
                 importedLineSnapshots.addAll(snapshotProductionLines(tenant, schedule, productionModel));
                 importedActualSnapshots.addAll(snapshotProductionActuals(tenant, schedule, productionModel));
                 importedAllocations.addAll(ProductionOrderAllocator.allocate(
-                        tenant, schedule, productionModel, importedRuns));
+                        tenant, schedule, productionModel, importedRuns, planning.getRunPrize()));
             } catch (IllegalArgumentException exception) {
                 throw importDivergence(schedule, jobId, exception.getMessage());
             }
@@ -1146,7 +1155,7 @@ public class ScheduleService extends CodeAssignableTenantService<Long, Schedule,
         List<ScheduleAssignment> currentAssignments =
                 assignments.findByTenantIgnoreCaseAndScheduleId(tenant, schedule.getId());
         java.time.Instant reoptimizationAt = java.time.Instant.now();
-        java.time.Instant frozenHorizonEnd = reoptimizationAt.plus(java.time.Duration.ofHours(48));
+        java.time.Instant frozenHorizonEnd = reoptimizationAt.plus(java.time.Duration.ofHours(planning.getFrozenHorizonHours()));
         Set<String> actualShiftKeys = new HashSet<>();
         ProductionModelDto productionModel = null;
         if (Boolean.TRUE.equals(schedule.getIncludeProduction())) {
@@ -1380,15 +1389,21 @@ public class ScheduleService extends CodeAssignableTenantService<Long, Schedule,
                 .filter(order -> order.getId() != null && order.getLine() != null
                         && Objects.equals(order.getLine().getId(), targetAllocation.getLineId())
                         && order.getQuantity() != null && order.getQuantity() > 0
-                        && order.getDueDate() != null && !order.getDueDate().isAfter(schedule.getEndDate()))
+                        && order.getDueDate() != null && (!order.getDueDate().isAfter(schedule.getEndDate())
+                        || model.getLines() != null && model.getLines().stream().anyMatch(line ->
+                        Objects.equals(line.getId(), targetAllocation.getLineId())
+                                && !ProductionRequestBuilder.hasPeriodicTarget(line))))
                 .sorted(Comparator.comparing(ProductionOrderDto::getDueDate)
                         .thenComparing((left, right) -> Integer.compare(
-                                ProductionRequestBuilder.prizeWeight(right.getPriority()),
-                                ProductionRequestBuilder.prizeWeight(left.getPriority())))
+                                planning.getRunPrize().of(right.getPriority()),
+                                planning.getRunPrize().of(left.getPriority())))
                         .thenComparing(ProductionOrderDto::getId))
                 .toList();
+        Set<String> producedRunIds = ProductionRequestBuilder.producedRunIds(model);
         List<ScheduleLineRun> orderedRuns = runs.stream()
                 .filter(run -> Objects.equals(run.getLineId(), targetAllocation.getLineId()))
+                .filter(run -> !producedRunIds.contains(ProductionTaskIds.runId(run.getLineId(),
+                        run.getWorkDate(), run.getShiftTemplate().getId())))
                 .sorted(Comparator.comparing(ScheduleLineRun::getWorkDate)
                         .thenComparing(run -> run.getShiftTemplate().getStartTime())
                         .thenComparing(ScheduleLineRun::getSourceTaskId,
@@ -1490,6 +1505,10 @@ public class ScheduleService extends CodeAssignableTenantService<Long, Schedule,
         int requiredMachineSlots = 0;
         int filledMachineSlots = 0;
         for (MachineShiftRequirement requirement : machineRequirements) {
+            if (schedule.getProductionMachineIds() != null
+                    && schedule.getProductionMachineIds().contains(requirement.getMachine().getId())) {
+                continue; // staffed by the line runs, not by fixed posts (same rule as the verifier)
+            }
             LocalDate first = later(schedule.getStartDate(),
                     requirement.getStartDate() == null ? schedule.getStartDate() : requirement.getStartDate());
             LocalDate last = earlier(schedule.getEndDate(),
@@ -1599,7 +1618,7 @@ public class ScheduleService extends CodeAssignableTenantService<Long, Schedule,
             return List.of();
         }
         LocalDate today = LocalDate.now();
-        LocalDate expiringSoon = today.plusDays(30);
+        LocalDate expiringSoon = today.plusDays(planning.getQualificationExpiryAlertDays());
         return employees.findByTenantIgnoreCaseAndIdIn(tenant, employeeIds).stream()
                 .flatMap(employee -> employee.getQualifications().stream()
                         .filter(value -> value.getQualification() != null && value.getExpiresOn() != null)
@@ -1690,7 +1709,7 @@ public class ScheduleService extends CodeAssignableTenantService<Long, Schedule,
         validateScenarioWeight(request.planStabilityWeight(), "plan-stability");
         validateScenarioWeight(request.overtimeWeight(), "overtime");
         int relaxationWeight = request.relaxationPenaltyWeight() == null
-                ? 1000 : request.relaxationPenaltyWeight();
+                ? planning.getScenarioRelaxationPenaltyWeight() : request.relaxationPenaltyWeight();
         if (relaxationWeight < 1 || relaxationWeight > 100_000) {
             throw new BadRequestException("Scenario relaxation penalty must be between 1 and 100000.");
         }
@@ -1741,7 +1760,7 @@ public class ScheduleService extends CodeAssignableTenantService<Long, Schedule,
         PlanningRequest weighted = new PlanningRequest(base.meta(), base.domain(), base.horizon(), base.slots(),
                 base.calendars(), base.setupMatrices(), base.resources(), base.tasks(), constraints, objectives,
                 base.solverOptions(), base.initialSolution());
-        return ScenarioWhatIfApplier.apply(weighted, request.whatIf(), scheduleId, zone);
+        return ScenarioWhatIfApplier.apply(weighted, request.whatIf(), scheduleId, zone, planning);
     }
 
     private void applyObjectiveWeight(List<Objective> objectives, String id, String type, Integer weight,
@@ -1903,11 +1922,19 @@ public class ScheduleService extends CodeAssignableTenantService<Long, Schedule,
         if (fixedTaskIds.stream().anyMatch(value -> !selectedTaskIds.contains(value))) {
             throw new BadRequestException("The scenario omitted a locked or out-of-window assignment.");
         }
+        // A what-if may change a machine capacity: check against the capacity that was actually submitted.
+        Map<Long, Integer> scenarioCapacities = new HashMap<>();
+        request.resources().forEach(resource -> {
+            Machine machine = submittedMachines.get(resource.id());
+            if (machine != null && resource.capacity() != null) {
+                scenarioCapacities.put(machine.getId(), resource.capacity());
+            }
+        });
         ProductionResultImporter.Imported imported;
         try {
             imported = ProductionResultImporter.importAll(tenant, schedule, jobId, productionAssignments,
                     submittedTasks, submittedResources, submittedMachines, teams.findByTenantIgnoreCase(tenant),
-                    shiftsById, fixedTaskIds, productionModel);
+                    shiftsById, fixedTaskIds, productionModel, scenarioCapacities);
         } catch (IllegalArgumentException exception) {
             throw importDivergence(schedule, jobId, exception.getMessage());
         }
@@ -1916,7 +1943,7 @@ public class ScheduleService extends CodeAssignableTenantService<Long, Schedule,
             List<ScheduleProductionActualSnapshot> actuals = snapshotProductionActuals(
                     tenant, schedule, productionModel);
             List<ScheduleOrderAllocation> allocations = ProductionOrderAllocator.allocate(
-                    tenant, schedule, productionModel, imported.runs());
+                    tenant, schedule, productionModel, imported.runs(), planning.getRunPrize());
             return ProductionOutcomeCalculator.calculate(schedule, lines, imported.runs(), allocations, actuals);
         } catch (IllegalArgumentException | IllegalStateException exception) {
             throw importDivergence(schedule, jobId, exception.getMessage());
@@ -3010,8 +3037,10 @@ public class ScheduleService extends CodeAssignableTenantService<Long, Schedule,
                     at = at.plusSeconds(Math.max(0, delivery.getDelayHours() == null
                             ? 0 : delivery.getDelayHours()) * 3600L);
                 }
-                if (delivery.getStatus() == MaterialDeliveryStatus.RECEIVED
-                        && at.isBefore(window.start().atStartOfDay(zone).toInstant())) {
+                // Before the schedule only received goods count; inside it, earlier windows expected them.
+                if (at.isBefore(window.start().atStartOfDay(zone).toInstant())
+                        && (delivery.getStatus() == MaterialDeliveryStatus.RECEIVED
+                        || !at.isBefore(schedule.getStartDate().atStartOfDay(zone).toInstant()))) {
                     opening = Math.addExact(opening, ProductionRequestBuilder.stockUnits(delivery.getQuantity()));
                 }
             }
@@ -3035,6 +3064,13 @@ public class ScheduleService extends CodeAssignableTenantService<Long, Schedule,
                 long quantity = flow.getDirection() == LineMaterialDirection.INPUT
                         ? ProductionRequestBuilder.stockUnits(flow.getQuantityPerRun())
                         : ProductionRequestBuilder.netOutputUnits(flow.getQuantityPerRun(), line, material);
+                if (flow.getDirection() != LineMaterialDirection.INPUT) {
+                    long nominal = ProductionRequestBuilder.guaranteedQuantity(line);
+                    long guaranteed = run.getGuaranteedQuantity() == null ? nominal
+                            : Math.min(nominal, run.getGuaranteedQuantity());
+                    quantity = ProductionRequestBuilder.outputUnits(quantity, line, guaranteed,
+                            Math.max(1, nominal));
+                }
                 if (quantity <= 0) {
                     continue;
                 }
@@ -3065,7 +3101,12 @@ public class ScheduleService extends CodeAssignableTenantService<Long, Schedule,
                 .filter(actual -> actual.getWorkDate() != null && !actual.getWorkDate().isAfter(window.end()))
                 .collect(Collectors.toCollection(ArrayList::new)));
         long syntheticId = Long.MIN_VALUE;
+        Set<String> producedRunIds = ProductionRequestBuilder.producedRunIds(snapshot);
         for (ScheduleLineRun run : priorRuns) {
+            if (run.getShiftTemplate() != null && producedRunIds.contains(ProductionTaskIds.runId(run.getLineId(),
+                    run.getWorkDate(), run.getShiftTemplate().getId()))) {
+                continue;
+            }
             rolling.getActuals().add(ProductionActualDto.builder().id(syntheticId++)
                     .lineId(run.getLineId()).workDate(run.getWorkDate())
                     .shiftTemplateId(run.getShiftTemplate() == null ? null : run.getShiftTemplate().getId())
@@ -3076,7 +3117,8 @@ public class ScheduleService extends CodeAssignableTenantService<Long, Schedule,
     }
 
     private List<RollingPlanningWindow> rollingWindows(Schedule schedule) {
-        return RollingPlanningWindow.split(schedule.getStartDate(), schedule.getEndDate());
+        return RollingPlanningWindow.split(schedule.getStartDate(), schedule.getEndDate(),
+                planning.getRollingWindowDays(), planning.getRollingOverlapDays());
     }
 
     private static boolean isRollingGeneration(Schedule schedule) {
@@ -3232,6 +3274,8 @@ public class ScheduleService extends CodeAssignableTenantService<Long, Schedule,
                     "Different maximum-hours values across active contracts cannot be represented safely in one request.";
             case "CONTRACT_LIMIT_PERIOD_UNSUPPORTED" ->
                     "Contract hour limits change inside the schedule period and cannot be enforced safely by Plan Core.";
+            case "LINE_WITHOUT_DEMAND" ->
+                    "A production line has no target, no order and no downstream need, so it is not scheduled.";
             case "LINE_ZERO_OUTPUT" ->
                     "A production line produces nothing per shift (rate, machine speed and yield give zero).";
             case "LINE_WITHOUT_MACHINE_NEED" -> "A production line has no machine need and cannot run.";
@@ -3266,6 +3310,8 @@ public class ScheduleService extends CodeAssignableTenantService<Long, Schedule,
         boolean gapsBlock = schedule != null && schedule.getBreakCoveragePolicy() == BreakCoveragePolicy.REPORT_BLOCKING;
         return violations.stream()
                 .filter(value -> gapsBlock || !ScheduleVerifier.BREAK_COVERAGE_GAP.equals(value.code()))
+                .filter(value -> planning.isContractMinimumHoursStrict()
+                        || !"CONTRACT_MIN_HOURS_NOT_MET".equals(value.code()))
                 .filter(value -> !allowsUncoveredNeeds(schedule) || !UNCOVERED_VERIFIER_CODES.contains(value.code()))
                 .toList();
     }
@@ -3426,9 +3472,9 @@ public class ScheduleService extends CodeAssignableTenantService<Long, Schedule,
                 schedule.getPlanJobSubmittedAt(), schedule.getPlanJobCompletedAt());
     }
 
-    private static boolean rollingWindowsEnabled(Schedule schedule) {
+    private boolean rollingWindowsEnabled(Schedule schedule) {
         return Boolean.TRUE.equals(schedule.getRollingWindowsEnabled())
-                || scheduleDays(schedule.getStartDate(), schedule.getEndDate()) > 28;
+                || scheduleDays(schedule.getStartDate(), schedule.getEndDate()) > planning.getMaxHorizonDaysWithoutWindows();
     }
 
     private static long scheduleDays(LocalDate start, LocalDate end) {
@@ -3548,8 +3594,10 @@ public class ScheduleService extends CodeAssignableTenantService<Long, Schedule,
                         .add(assignment);
             }
         }
-        int window = schedule.getBreakStaggerWindowMinutes() == null ? 30 : schedule.getBreakStaggerWindowMinutes();
-        int percent = schedule.getBreakMinPresentPercent() == null ? 50 : schedule.getBreakMinPresentPercent();
+        int window = schedule.getBreakStaggerWindowMinutes() == null
+                ? planning.getDefaultBreakStaggerWindowMinutes() : schedule.getBreakStaggerWindowMinutes();
+        int percent = schedule.getBreakMinPresentPercent() == null
+                ? planning.getDefaultBreakMinPresentPercent() : schedule.getBreakMinPresentPercent();
         groups.values().forEach(group -> {
             group.sort(Comparator.comparing(value -> value.getEmployee().getId(),
                     Comparator.nullsLast(Comparator.naturalOrder())));

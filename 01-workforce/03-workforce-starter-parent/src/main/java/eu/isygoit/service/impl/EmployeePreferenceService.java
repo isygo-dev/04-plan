@@ -21,6 +21,9 @@ public class EmployeePreferenceService extends CrudTenantService<Long, EmployeeP
         this.preferences = preferences; this.employees = employees;
     }
     @Override public EmployeePreference create(String tenant, EmployeePreference value) {
+        if (value != null) {
+            value.setId(null);
+        }
         validate(tenant, value, null); return super.create(tenant, value);
     }
     @Override public EmployeePreference update(String tenant, EmployeePreference value) {
@@ -38,5 +41,24 @@ public class EmployeePreferenceService extends CrudTenantService<Long, EmployeeP
                 .orElseThrow(() -> new BadRequestException("The selected employee is unavailable for this tenant.")));
         PreferenceWeightPolicy.validate(value.getWeight(), Boolean.TRUE.equals(value.getActive()),
                 value.getEmployee().getId(), updatingId, preferences.findByTenantIgnoreCase(tenant));
+    }
+
+    /* The generic batch operations bypass create/update: route each item through them. */
+    @org.springframework.transaction.annotation.Transactional
+    @Override
+    public java.util.List<EmployeePreference> createBatch(String tenant, java.util.List<EmployeePreference> objects) {
+        return objects.stream().map(object -> create(tenant, object)).toList();
+    }
+
+    @org.springframework.transaction.annotation.Transactional
+    @Override
+    public java.util.List<EmployeePreference> updateBatch(String tenant, java.util.List<EmployeePreference> objects) {
+        return objects.stream().map(object -> update(tenant, object)).toList();
+    }
+
+    @org.springframework.transaction.annotation.Transactional
+    @Override
+    public void deleteBatch(String tenant, java.util.List<EmployeePreference> objects) {
+        objects.forEach(object -> delete(tenant, object.getId()));
     }
 }

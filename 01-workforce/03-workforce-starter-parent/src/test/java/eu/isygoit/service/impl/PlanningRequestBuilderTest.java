@@ -290,8 +290,12 @@ class PlanningRequestBuilderTest {
                         && Integer.valueOf(2400).equals(value.params().get("max"))));
         assertTrue(request.constraints().stream().anyMatch(value ->
                 "contract-hours-week-1".equals(value.id())
-                        && Integer.valueOf(1200).equals(value.params().get("min"))
+                        && !value.params().containsKey("min")
                         && Integer.valueOf(2400).equals(value.params().get("max"))));
+        assertTrue(request.constraints().stream().anyMatch(value ->
+                "contract-minimum-week-1".equals(value.id())
+                        && value.enforcement() == eu.isygoit.enums.IEnumEnforcement.Types.SOFT
+                        && Integer.valueOf(1200).equals(value.params().get("min"))));
         assertTrue(request.constraints().stream().anyMatch(value ->
                 "contract-overtime-week-1".equals(value.id())
                         && value.enforcement() == eu.isygoit.enums.IEnumEnforcement.Types.SOFT

@@ -34,6 +34,16 @@ final class ProductionResultImporter {
                               Map<String, Machine> machinesByResource, List<Team> teams,
                               Map<Long, ShiftTemplate> shifts, Set<String> lockedTaskIds,
                               ProductionModelDto productionModel) {
+        return importAll(tenant, schedule, jobId, production, submittedTasks, employeesByResource,
+                machinesByResource, teams, shifts, lockedTaskIds, productionModel, Map.of());
+    }
+
+    static Imported importAll(String tenant, Schedule schedule, Long jobId, List<Assignment> production,
+                              Map<String, Task> submittedTasks, Map<String, Employee> employeesByResource,
+                              Map<String, Machine> machinesByResource, List<Team> teams,
+                              Map<Long, ShiftTemplate> shifts, Set<String> lockedTaskIds,
+                              ProductionModelDto productionModel,
+                              Map<Long, Integer> capacityOverrides) {
         Map<String, Assignment> selected = new HashMap<>();
         production.forEach(assignment -> selected.put(assignment.taskId(), assignment));
         Map<String, Map<Integer, List<Machine>>> machinesByRun = new HashMap<>();
@@ -80,6 +90,13 @@ final class ProductionResultImporter {
                     .findFirst().orElseThrow(() ->
                             new IllegalArgumentException("A production run references an unknown APS line."));
             long plannedQuantity = plannedQuantity(line, perNeed);
+            // Same reduction as the solver for the setup time taken out of the shift.
+            if (task.duration() != null && task.release() != null && task.deadline() != null) {
+                long slotMinutes = java.time.Duration.between(task.release(), task.deadline()).toMinutes();
+                if (slotMinutes > 0 && task.duration() < slotMinutes) {
+                    plannedQuantity = plannedQuantity * task.duration() / slotMinutes;
+                }
+            }
             runs.add(ScheduleLineRun.builder().tenant(tenant).schedule(schedule)
                     .lineId(longOf(attributes.get("lineId")))
                     .lineCode(text(attributes.get("lineCode"))).lineName(text(attributes.get("lineName")))
@@ -90,7 +107,7 @@ final class ProductionResultImporter {
                     .sourceTaskId(assignment.taskId()).build());
         }
         checkFullyStaffed(submittedTasks, selected, productionModel);
-        checkMachineCapacity(production, machinesByRun, submittedTasks);
+        checkMachineCapacity(production, machinesByRun, submittedTasks, capacityOverrides);
 
         List<OperatorDraft> operators = new ArrayList<>();
         List<SupervisorDraft> supervisors = new ArrayList<>();
@@ -264,7 +281,8 @@ final class ProductionResultImporter {
 
     private static void checkMachineCapacity(List<Assignment> production,
                                              Map<String, Map<Integer, List<Machine>>> machinesByRun,
-                                             Map<String, Task> submittedTasks) {
+                                             Map<String, Task> submittedTasks,
+                                             Map<Long, Integer> capacityOverrides) {
         Map<Long, List<Assignment>> byMachine = new HashMap<>();
         for (Assignment assignment : production) {
             if (!ProductionTaskIds.isRun(assignment.taskId())) {
@@ -278,7 +296,8 @@ final class ProductionResultImporter {
             Machine machine = machinesByRun.values().stream().flatMap(value -> value.values().stream())
                     .flatMap(List::stream).filter(value -> Objects.equals(value.getId(), entry.getKey()))
                     .findFirst().orElseThrow();
-            int capacity = machine.getCapacity() == null ? 1 : Math.max(1, machine.getCapacity());
+            int capacity = capacityOverrides.getOrDefault(machine.getId(),
+                    machine.getCapacity() == null ? 1 : Math.max(1, machine.getCapacity()));
             for (Assignment left : entry.getValue()) {
                 long overlapping = entry.getValue().stream().filter(right ->
                         right.start().isBefore(left.end()) && right.end().isAfter(left.start())).count();

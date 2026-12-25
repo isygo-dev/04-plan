@@ -55,6 +55,9 @@ public class MachineShiftRequirementService
 
     @Override
     public MachineShiftRequirement create(String tenant, MachineShiftRequirement requirement) {
+        if (requirement != null) {
+            requirement.setId(null);
+        }
         validate(tenant, requirement);
         return super.create(tenant, requirement);
     }
@@ -167,5 +170,24 @@ public class MachineShiftRequirementService
         return type == CoverageDayType.EVERY_DAY
                 || (type == CoverageDayType.WEEKDAY && day != DayOfWeek.SATURDAY && day != DayOfWeek.SUNDAY)
                 || (type == CoverageDayType.WEEKEND && (day == DayOfWeek.SATURDAY || day == DayOfWeek.SUNDAY));
+    }
+
+    /* The generic batch operations bypass create/update: route each item through them. */
+    @org.springframework.transaction.annotation.Transactional
+    @Override
+    public java.util.List<MachineShiftRequirement> createBatch(String tenant, java.util.List<MachineShiftRequirement> objects) {
+        return objects.stream().map(object -> create(tenant, object)).toList();
+    }
+
+    @org.springframework.transaction.annotation.Transactional
+    @Override
+    public java.util.List<MachineShiftRequirement> updateBatch(String tenant, java.util.List<MachineShiftRequirement> objects) {
+        return objects.stream().map(object -> update(tenant, object)).toList();
+    }
+
+    @org.springframework.transaction.annotation.Transactional
+    @Override
+    public void deleteBatch(String tenant, java.util.List<MachineShiftRequirement> objects) {
+        objects.forEach(object -> delete(tenant, object.getId()));
     }
 }

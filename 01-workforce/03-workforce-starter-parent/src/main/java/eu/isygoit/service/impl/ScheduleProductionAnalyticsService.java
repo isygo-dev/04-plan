@@ -62,6 +62,13 @@ import eu.isygoit.enums.LineDependencyType;
 @Transactional(readOnly = true)
 public class ScheduleProductionAnalyticsService {
 
+    private eu.isygoit.config.WorkforcePlanningProperties planning = new eu.isygoit.config.WorkforcePlanningProperties();
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    void setPlanningProperties(eu.isygoit.config.WorkforcePlanningProperties planning) {
+        this.planning = planning;
+    }
+
     private static final String CAUSE_MACHINE_UNAVAILABLE = "MACHINE_UNAVAILABLE";
     private static final String CAUSE_MACHINE_CAPACITY_FULL = "MACHINE_CAPACITY_FULL";
     private static final String AUXILIARY_CATEGORY = "AUXILIARY";
@@ -180,17 +187,20 @@ public class ScheduleProductionAnalyticsService {
     }
 
     private List<ScheduleProductionShiftDto> productionShifts(String tenant, Data data) {
-        Map<Long, ScheduleProductionShiftDto> shifts = new TreeMap<>();
+        Map<Long, ShiftTemplate> shifts = new TreeMap<>();
         shiftTemplates.findByTenantIgnoreCase(tenant).stream()
                 .filter(value -> Boolean.TRUE.equals(value.getActive()) && value.getSite() != null
                         && Objects.equals(value.getSite().getId(), data.schedule().getSite().getId()))
-                .forEach(value -> shifts.put(value.getId(),
-                        new ScheduleProductionShiftDto(value.getId(), value.getName())));
+                .forEach(value -> shifts.put(value.getId(), value));
         data.runs().stream().map(ScheduleLineRun::getShiftTemplate).filter(Objects::nonNull)
                 .filter(value -> value.getId() != null)
-                .forEach(value -> shifts.putIfAbsent(value.getId(),
-                        new ScheduleProductionShiftDto(value.getId(), value.getName())));
-        return List.copyOf(shifts.values());
+                .forEach(value -> shifts.putIfAbsent(value.getId(), value));
+        // Chronological order of the day: this is the column order of the production Gantt.
+        return shifts.values().stream()
+                .sorted(Comparator.comparing(ShiftTemplate::getStartTime,
+                        Comparator.nullsLast(Comparator.naturalOrder())))
+                .map(value -> new ScheduleProductionShiftDto(value.getId(), value.getName()))
+                .toList();
     }
 
     public List<ScheduleProductionMachineSlotDto> machines(String tenant, Long scheduleId) {
@@ -1246,7 +1256,7 @@ public class ScheduleProductionAnalyticsService {
         }
         alerts.addAll(runWaitingMaterialFindings(data, model, stockSeries, machineSlots, tenant));
         for (ScheduleProductionMachineSlotDto slot : machineSlots) {
-            if (slot.utilizationPercent() > 90) {
+            if (slot.utilizationPercent() > planning.getBottleneckUtilizationPercent()) {
                 alerts.add(new ScheduleFindingDto("MACHINE_BOTTLENECK", ScheduleFindingSeverity.WARNING,
                         "Machine " + Objects.toString(slot.machineName(), slot.machineCode()) + " is at "
                                 + String.format(java.util.Locale.ROOT, "%.1f%%", slot.utilizationPercent())

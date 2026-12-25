@@ -854,3 +854,56 @@ Il doit servir de base pour :
 - Mesurer la qualité des résultats.
 
 **Vision : Workforce Plan doit être capable de planifier une usine automobile complète, de la matière première jusqu'au véhicule fini, en optimisant simultanément la production, les machines, les équipes, les employés et les ressources partagées.**
+
+---
+
+## 17. Fiche de test (scripts SQL S1)
+
+Site `AUTOFACTORY`, à échelle réduite : 192 employés, 24 équipes, 34 machines, 5 projets, 35 chaînes, 5 commandes actives et une commande urgente inactive. Les postes « S1 / S2 / S3 » du §6.3 sont les postes Matin, Après-midi et Nuit.
+
+### Chargement (pgAdmin)
+
+1. Démarrer les applications Workforce et APS une fois (création des tables et séquences).
+2. Dans le *Query Tool* de la base de l'application, ouvrir puis exécuter **en entier** (F5), dans cet ordre, depuis `00-root/04-plan/scripts/` :
+   1. `S1-Automotive-Workforce-seed.sql`
+   2. `S1-Automotive-APS-seed.sql`
+3. En cas d'erreur, exécuter `ROLLBACK;` avant de relancer : rien n'a été inséré.
+
+Les dates sont relatives au **premier lundi après le jour d'exécution** (noté J0). Relancer le script la même semaine n'ajoute pas de doublon ; le relancer une semaine plus tard ajoute une nouvelle fenêtre. Ces scripts n'ont **jamais été exécutés** : seuls les noms de tables, colonnes, séquences et valeurs d'énumération ont été contrôlés contre le code.
+
+Contrôle après chargement (attendu : 192, 34, 24, 35) :
+
+```sql
+SELECT (SELECT count(*) FROM "plan-workforce".t_employee e JOIN "plan-workforce".t_site s ON s.id = e.site_id WHERE s.code = 'AUTOFACTORY') AS employees,
+       (SELECT count(*) FROM "plan-workforce".t_machine m JOIN "plan-workforce".t_site s ON s.id = m.site_id WHERE s.code = 'AUTOFACTORY') AS machines,
+       (SELECT count(*) FROM "plan-workforce".t_team t JOIN "plan-workforce".t_site s ON s.id = t.site_id WHERE s.code = 'AUTOFACTORY') AS teams,
+       (SELECT count(*) FROM "plan-aps".t_production_line WHERE code LIKE 'S1-%') AS lines;
+```
+
+### Plannings créés (brouillons)
+
+| Code | Période | Production | Besoins non couverts | Durée de calcul |
+|---|---|---|---|---|
+| `AF-STAFF-<J0>` | 14 jours | non | autorisés | 120 s |
+| `AF-PROD-<J0>` | 7 jours | oui | autorisés | 900 s |
+
+### Cas de test
+
+| N° | Action | Résultat attendu |
+|---|---|---|
+| A1 | Préflight puis génération de `AF-STAFF` | Calcul terminé ; taux de couverture **à observer** |
+| A2 | Contrôler les personnes | Aucune double affectation, 11 h de repos, 8 h par jour, 48 h par semaine, 6 jours consécutifs et 4 nuits par semaine au maximum |
+| A3 | Contrôler les absences (`AF-MEC-M03` J0+1 3 jours, `AF-ELE-A02` J0+2 2 jours, `AF-BOD-N04` J0 1 nuit, `AF-QUA-M05` J0+7 5 jours) | Ces personnes ne sont pas affectées sur ces périodes |
+| A4 | Contrôler les maintenances (`RBT-014` J0+2 14 h, 4 h ; `OVEN-01` J0+4 22 h, 8 h ; `CALIB-BENCH-01` J0+1 6 h, 3 h) | La machine n'est pas planifiée sur les postes touchés |
+| A5 | Préflight puis génération de `AF-PROD` | Calcul terminé ; saturation du banc de calibration et retards **à observer** |
+| A6 | Contrôler les opérateurs des runs | Compétences et habilitations exigées par la machine respectées |
+| A7 | Événement A (panne `RBT-014`, J0+1 8 h, 12 h) ou B (absence de `AF-ELE-M01` et `AF-ELE-A01`, J0+2) : décommenter le bloc en fin du script Workforce, réexécuter le script entier, recalculer | La machine ou les personnes ne sont plus affectées sur la période ; l'impact est **à observer** |
+| A8 | Événement C : activer la commande `S1-CMD-URG-100` (100 véhicules, échéance J+10), puis créer un planning avec production de **14 jours** (J0 à J0+13) et le calculer | La commande entre dans le calcul ; son retard éventuel est **à observer**. Sur `AF-PROD` (7 jours), elle n'a aucun effet |
+
+Les livraisons de batteries (retard 48 h) et de calculateurs (retard 72 h) sont déjà chargées en `DELAYED` : leur effet sur les chaînes est à observer.
+
+### Limites
+
+`AF-PROD` couvre 7 jours et chaque chaîne a un objectif **journalier** : les commandes dues après J0+6 (`S1-CMD-001` à `005`, J+20 à J+45) n'influencent pas ce calcul et aucun retard ne peut y apparaître.
+
+Production du lundi au vendredi (`WEEKDAY`), chaînes modélisées par projet et par phase et non comme 15 lignes physiques, `home_project_id` des équipes non renseigné.

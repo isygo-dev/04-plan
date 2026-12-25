@@ -70,13 +70,15 @@ public class ProductionImportService {
     private final ProjectService projectService;
     private final ProductionLineService lineService;
     private final ProductionOrderService orderService;
+    private final MaterialService materialService;
     private final WorkforceReferenceService workforce;
 
     public ProductionImportService(ObjectMapper objectMapper, ProjectRepository projects,
                                    ProductionLineRepository lines, ProductionOrderRepository orders,
                                    MaterialRepository materials, MaterialDeliveryRepository deliveries,
                                    ProjectService projectService, ProductionLineService lineService,
-                                   ProductionOrderService orderService, WorkforceReferenceService workforce) {
+                                   ProductionOrderService orderService, MaterialService materialService,
+                                   WorkforceReferenceService workforce) {
         this.objectMapper = objectMapper;
         this.projects = projects;
         this.lines = lines;
@@ -86,6 +88,7 @@ public class ProductionImportService {
         this.projectService = projectService;
         this.lineService = lineService;
         this.orderService = orderService;
+        this.materialService = materialService;
         this.workforce = workforce;
     }
 
@@ -309,7 +312,7 @@ public class ProductionImportService {
             }
             case LINES -> {
                 LineData line = (LineData) data;
-                yield line.project().getId() + ":" + line.name().toLowerCase(Locale.ROOT);
+                yield line.project().getSiteId() + ":" + line.name().toLowerCase(Locale.ROOT);
             }
             case MATERIALS -> {
                 MaterialData material = (MaterialData) data;
@@ -387,6 +390,10 @@ public class ProductionImportService {
             if (!openOrders.isEmpty()) {
                 throw invalid("The project cannot be deactivated while it has open orders.");
             }
+            if (lines.findByTenantIgnoreCaseAndProjectId(tenant, existing.getId()).stream()
+                    .anyMatch(line -> Boolean.TRUE.equals(line.getActive()))) {
+                throw invalid("The project cannot be deactivated while it has active production lines.");
+            }
         }
         projects.findByTenantIgnoreCaseAndSiteIdAndNameIgnoreCase(tenant, site.getId(), name)
                 .filter(value -> existing == null || !Objects.equals(value.getId(), existing.getId()))
@@ -434,6 +441,14 @@ public class ProductionImportService {
         List<DependencyData> dependencies = dependencies(requiredOrEmpty(row, "DEPENDENCIES_JSON"));
         ProductionLine existing = lines.findByTenantIgnoreCaseAndCodeIgnoreCase(tenant, code).orElse(null);
         validateDependencies(tenant, code, project, dependencies, importedLineCodes);
+        lines.findByTenantIgnoreCaseAndSiteIdAndNameIgnoreCase(tenant, project.getSiteId(), name)
+                .filter(value -> existing == null || !Objects.equals(value.getId(), existing.getId()))
+                .ifPresent(value -> {
+                    throw invalid("A production line with the same name already exists on this site.");
+                });
+        if (existing != null) {
+            validateKeptMaterialFlows(tenant, existing, project.getSiteId());
+        }
         if (existing != null && !Objects.equals(existing.getSiteId(), project.getSiteId())
                 && !lines.findDependents(tenant, existing.getId()).isEmpty()) {
             throw invalid("A production line with dependent lines cannot be moved to another site.");
@@ -459,6 +474,24 @@ public class ProductionImportService {
                 bounded(optional(row, "UNIT"), "UNIT", 30), rate,
                 targetQuantity, targetPeriod, yield, bounded(optional(row, "SETUP_CLASS"), "SETUP_CLASS", 50),
                 supervisorSkill, supervisorLevel, shifts, needs, dependencies, active, existing);
+    }
+
+    /**
+     * The import does not carry material flows: those of an existing line are kept and re-validated on save.
+     */
+    private void validateKeptMaterialFlows(String tenant, ProductionLine existing, Long siteId) {
+        if (existing.getMaterialFlows() == null) {
+            return;
+        }
+        for (var flow : existing.getMaterialFlows()) {
+            boolean usable = materials.findByTenantIgnoreCaseAndId(tenant, flow.getMaterialId())
+                    .filter(value -> Boolean.TRUE.equals(value.getActive()))
+                    .filter(value -> Objects.equals(value.getSiteId(), siteId))
+                    .isPresent();
+            if (!usable) {
+                throw invalid("A material flow of this line uses a material that is inactive or on another site.");
+            }
+        }
     }
 
     private List<ShiftTemplateDto> shifts(String json, Long siteId,
@@ -645,6 +678,16 @@ public class ProductionImportService {
                 .ifPresent(value -> {
                     throw invalid("A material with the same name already exists on this site.");
                 });
+        if (existing != null) {
+            materialService.siteOrUnitChangeIssue(tenant, existing, site.getId(), unit).ifPresent(issue -> {
+                throw invalid(issue);
+            });
+            if (!active && Boolean.TRUE.equals(existing.getActive())) {
+                materialService.deactivationIssue(tenant, existing).ifPresent(issue -> {
+                    throw invalid(issue);
+                });
+            }
+        }
         return new MaterialData(code, site, name, kind, unit, initial, min, max, loss, active, existing);
     }
 
@@ -775,7 +818,6 @@ public class ProductionImportService {
 
     private boolean saveMaterial(String tenant, MaterialData data) {
         Material material = data.existing() == null ? new Material() : data.existing();
-        material.setTenant(tenant);
         material.setCode(data.code());
         material.setSiteId(data.site().getId());
         material.setSiteCode(data.site().getCode());
@@ -788,8 +830,12 @@ public class ProductionImportService {
         material.setMaxStock(data.maxStock());
         material.setLossPercent(data.lossPercent());
         material.setActive(data.active());
-        materials.save(material);
-        return data.existing() != null;
+        if (data.existing() == null) {
+            materialService.create(tenant, material);
+            return false;
+        }
+        materialService.update(tenant, material);
+        return true;
     }
 
     private boolean saveDelivery(String tenant, DeliveryData data) {

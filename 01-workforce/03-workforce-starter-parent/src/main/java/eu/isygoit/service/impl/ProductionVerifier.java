@@ -47,7 +47,8 @@ final class ProductionVerifier {
         safeRuns.stream().filter(run -> run.getSourceTaskId() != null)
                 .forEach(run -> runsByTaskId.put(run.getSourceTaskId(), run));
 
-        verifyDependencies(schedule, safeRuns, linesById, safeRequirements, safeCalendar, violations);
+        verifyDependencies(schedule, safeRuns, linesById, safeRequirements, safeCalendar,
+                ProductionRequestBuilder.producedRunIds(model), violations);
         verifyStaffing(safeRuns, safeAssignments, linesById, safeRequirements, violations);
         verifySupervisorStaffing(schedule, safeRuns, safeAssignments, linesById, runsByTaskId, violations);
         verifyMachineCapacity(schedule, safeAssignments, runsByTaskId, violations);
@@ -73,6 +74,7 @@ final class ProductionVerifier {
                                     Map<Long, ProductionLineDto> linesById,
                                     List<MachineShiftRequirement> machineRequirements,
                                     List<WorkforceCalendarEntry> calendarEntries,
+                                    Set<String> producedRunIds,
                                     List<ScheduleVerifier.Violation> violations) {
         Set<Long> productionMachineIds = new HashSet<>();
         linesById.values().stream().filter(line -> line.getNeedMachines() != null)
@@ -93,11 +95,15 @@ final class ProductionVerifier {
                 }
                 boolean violated = switch (dependency.getType()) {
                     case SIMULTANEOUS -> !hasRunAt(runs, slotIndexes,
-                            dependency.getUpstreamLineId(), currentIndex);
+                            dependency.getUpstreamLineId(), currentIndex)
+                            && !producedAt(producedRunIds, slotIndexes, dependency.getUpstreamLineId(),
+                            currentIndex);
                     case TEMPORAL -> {
                         int offset = dependency.getShiftOffset() == null ? 1 : dependency.getShiftOffset();
                         yield currentIndex == null || offset < 1
                                 || !hasRunAt(runs, slotIndexes, dependency.getUpstreamLineId(),
+                                currentIndex - offset)
+                                && !producedAt(producedRunIds, slotIndexes, dependency.getUpstreamLineId(),
                                 currentIndex - offset);
                     }
                     case CONDITIONAL -> !Boolean.TRUE.equals(dependency.getConditionSatisfied());
@@ -152,6 +158,13 @@ final class ProductionVerifier {
         }
         return runs.stream().anyMatch(run -> Objects.equals(run.getLineId(), lineId)
                 && Objects.equals(slotIndexes.get(slot(run)), slotIndex));
+    }
+
+    private boolean producedAt(Set<String> producedRunIds, Map<Slot, Integer> slotIndexes,
+                               Long lineId, Integer slotIndex) {
+        return lineId != null && slotIndex != null && slotIndexes.entrySet().stream()
+                .anyMatch(entry -> Objects.equals(entry.getValue(), slotIndex) && producedRunIds.contains(
+                        ProductionTaskIds.runId(lineId, entry.getKey().day(), entry.getKey().shiftId())));
     }
 
     private boolean violatesSequential(List<ScheduleLineRun> runs, ScheduleLineRun downstream,

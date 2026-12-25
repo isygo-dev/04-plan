@@ -42,6 +42,9 @@ public class CoverageRequirementService
 
     @Override
     public CoverageRequirement create(String tenant, CoverageRequirement requirement) {
+        if (requirement != null) {
+            requirement.setId(null);
+        }
         validate(tenant, requirement);
         return super.create(tenant, requirement);
     }
@@ -255,5 +258,24 @@ public class CoverageRequirementService
             }
         }
         return false;
+    }
+
+    /* The generic batch operations bypass create/update: route each item through them. */
+    @org.springframework.transaction.annotation.Transactional
+    @Override
+    public java.util.List<CoverageRequirement> createBatch(String tenant, java.util.List<CoverageRequirement> objects) {
+        return objects.stream().map(object -> create(tenant, object)).toList();
+    }
+
+    @org.springframework.transaction.annotation.Transactional
+    @Override
+    public java.util.List<CoverageRequirement> updateBatch(String tenant, java.util.List<CoverageRequirement> objects) {
+        return objects.stream().map(object -> update(tenant, object)).toList();
+    }
+
+    @org.springframework.transaction.annotation.Transactional
+    @Override
+    public void deleteBatch(String tenant, java.util.List<CoverageRequirement> objects) {
+        objects.forEach(object -> delete(tenant, object.getId()));
     }
 }

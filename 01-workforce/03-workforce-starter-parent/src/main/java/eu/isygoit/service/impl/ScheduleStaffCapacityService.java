@@ -48,7 +48,13 @@ import java.util.TreeSet;
 @Transactional(readOnly = true)
 public class ScheduleStaffCapacityService {
 
-    private static final double DEFAULT_FULL_TIME_HOURS = 35.0;
+    private eu.isygoit.config.WorkforcePlanningProperties planning = new eu.isygoit.config.WorkforcePlanningProperties();
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    void setPlanningProperties(eu.isygoit.config.WorkforcePlanningProperties planning) {
+        this.planning = planning;
+    }
+
 
     private record MachineShiftKey(Long machineId, Long shiftId) {
     }
@@ -203,13 +209,13 @@ public class ScheduleStaffCapacityService {
                 && Objects.requireNonNullElse(held.getLevel(), 0) >= minimumLevel;
     }
 
-    private static double weeklyHours(EmployeeContract contract) {
+    private double weeklyHours(EmployeeContract contract) {
         BigDecimal hours = contract.getMaximumHoursPerWeek() != null ? contract.getMaximumHoursPerWeek()
                 : contract.getMinimumHoursPerWeek();
         if (hours != null) {
             return hours.doubleValue();
         }
-        return DEFAULT_FULL_TIME_HOURS * (contract.getFte() == null ? 1.0 : contract.getFte().doubleValue());
+        return planning.getFullTimeWeeklyHours() * (contract.getFte() == null ? 1.0 : contract.getFte().doubleValue());
     }
 
     private static LocalDate weekStart(LocalDate date) {

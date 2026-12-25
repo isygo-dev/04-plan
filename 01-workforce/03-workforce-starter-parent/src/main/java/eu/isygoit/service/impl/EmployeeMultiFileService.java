@@ -50,4 +50,32 @@ public class EmployeeMultiFileService
                 .increment(1)
                 .build();
     }
+
+    @org.springframework.transaction.annotation.Transactional
+    @Override
+    public Employee create(String tenant, Employee value) {
+        if (value != null) {
+            value.setId(null);
+        }
+        return super.create(tenant, value);
+    }
+
+    /* The generic batch operations bypass create/update: route each item through them. */
+    @org.springframework.transaction.annotation.Transactional
+    @Override
+    public java.util.List<Employee> createBatch(String tenant, java.util.List<Employee> objects) {
+        return objects.stream().map(object -> create(tenant, object)).toList();
+    }
+
+    @org.springframework.transaction.annotation.Transactional
+    @Override
+    public java.util.List<Employee> updateBatch(String tenant, java.util.List<Employee> objects) {
+        return objects.stream().map(object -> update(tenant, object)).toList();
+    }
+
+    @org.springframework.transaction.annotation.Transactional
+    @Override
+    public void deleteBatch(String tenant, java.util.List<Employee> objects) {
+        objects.forEach(object -> delete(tenant, object.getId()));
+    }
 }

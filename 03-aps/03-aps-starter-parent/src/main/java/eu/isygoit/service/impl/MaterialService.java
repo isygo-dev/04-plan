@@ -12,6 +12,7 @@ import eu.isygoit.model.AppNextCode;
 import eu.isygoit.model.Material;
 import eu.isygoit.model.ProductionLine;
 import eu.isygoit.model.schema.SchemaColumnConstantName;
+import eu.isygoit.repository.MaterialDeliveryRepository;
 import eu.isygoit.repository.MaterialRepository;
 import eu.isygoit.repository.ProductionLineRepository;
 import eu.isygoit.service.IMaterialService;
@@ -21,6 +22,7 @@ import org.springframework.transaction.annotation.Transactional;
 import java.math.BigDecimal;
 import java.util.List;
 import java.util.Objects;
+import java.util.Optional;
 
 @Service
 @Transactional
@@ -32,14 +34,19 @@ public class MaterialService extends CodeAssignableTenantService<Long, Material,
     private final WorkforceReferenceService workforce;
     private final ProductionLineRepository lines;
 
-    public MaterialService(WorkforceReferenceService workforce, ProductionLineRepository lines) {
+    private final MaterialDeliveryRepository deliveries;
+
+    public MaterialService(WorkforceReferenceService workforce, ProductionLineRepository lines,
+                           MaterialDeliveryRepository deliveries) {
         this.workforce = workforce;
         this.lines = lines;
+        this.deliveries = deliveries;
     }
 
     @Override
     public Material create(String tenant, Material material) {
         prepare(tenant, material);
+        material.setId(null);
         return super.create(tenant, material);
     }
 
@@ -48,9 +55,12 @@ public class MaterialService extends CodeAssignableTenantService<Long, Material,
         if (material == null || material.getId() == null) {
             throw new BadRequestException("A material id is required.");
         }
-        repository().findByTenantIgnoreCaseAndId(tenant, material.getId())
+        Material original = repository().findByTenantIgnoreCaseAndId(tenant, material.getId())
                 .orElseThrow(() -> new ObjectNotFoundException("Material not found with id: " + material.getId()));
         prepare(tenant, material);
+        siteOrUnitChangeIssue(tenant, original, material.getSiteId(), material.getUnit()).ifPresent(issue -> {
+            throw new BadRequestException(issue);
+        });
         if (Boolean.FALSE.equals(material.getActive())) {
             ensureNoActiveFlows(tenant, material);
         }
@@ -142,6 +152,34 @@ public class MaterialService extends CodeAssignableTenantService<Long, Material,
         }
     }
 
+    /**
+     * The quantities of the flows and deliveries are expressed in the unit of the material, on its site: neither can
+     * change once the material is used.
+     */
+    Optional<String> siteOrUnitChangeIssue(String tenant, Material current, Long siteId, String unit) {
+        if (Objects.equals(current.getSiteId(), siteId) && current.getUnit().equals(unit.trim())) {
+            return Optional.empty();
+        }
+        if (lines.findByMaterialFlow(tenant, current.getId()).isEmpty()
+                && !deliveries.existsByTenantIgnoreCaseAndMaterial_Id(tenant, current.getId())) {
+            return Optional.empty();
+        }
+        return Optional.of("The site and unit of material '" + current.getName()
+                + "' cannot change while lines or deliveries use it.");
+    }
+
+    /**
+     * A material consumed or produced by an active line cannot be deactivated.
+     */
+    Optional<String> deactivationIssue(String tenant, Material material) {
+        try {
+            ensureNoActiveFlows(tenant, material);
+            return Optional.empty();
+        } catch (BadRequestException exception) {
+            return Optional.of(exception.getMessage());
+        }
+    }
+
     private void ensureNoActiveFlows(String tenant, Material material) {
         List<String> users = lines.findActiveByMaterialFlow(tenant, material.getId(), LineMaterialDirection.INPUT)
                 .stream().map(ProductionLine::getName).sorted().toList();
@@ -179,5 +217,24 @@ public class MaterialService extends CodeAssignableTenantService<Long, Material,
             material.setActive(false);
             super.update(tenant, material);
         }
+    }
+
+    /**
+     * The generic batch operations save directly through the repository: route each item through create/update so
+     * that validation and tenant isolation apply.
+     */
+    @Override
+    public List<Material> createBatch(String tenant, List<Material> objects) {
+        return objects.stream().map(object -> create(tenant, object)).toList();
+    }
+
+    @Override
+    public List<Material> updateBatch(String tenant, List<Material> objects) {
+        return objects.stream().map(object -> update(tenant, object)).toList();
+    }
+
+    @Override
+    public void deleteBatch(String tenant, List<Material> objects) {
+        objects.forEach(object -> delete(tenant, object.getId()));
     }
 }

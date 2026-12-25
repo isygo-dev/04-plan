@@ -50,6 +50,9 @@ public class MachineService extends CodeAssignableTenantService<Long, Machine, M
 
     @Override
     public Machine create(String tenant, Machine machine) {
+        if (machine != null) {
+            machine.setId(null);
+        }
         prepareReferences(tenant, machine);
         return super.create(tenant, machine);
     }
@@ -137,5 +140,18 @@ public class MachineService extends CodeAssignableTenantService<Long, Machine, M
         for (Machine machine : machines) {
             delete(tenant, machine.getId());
         }
+    }
+
+    /* The generic batch operations bypass create/update: route each item through them. */
+    @org.springframework.transaction.annotation.Transactional
+    @Override
+    public java.util.List<Machine> createBatch(String tenant, java.util.List<Machine> objects) {
+        return objects.stream().map(object -> create(tenant, object)).toList();
+    }
+
+    @org.springframework.transaction.annotation.Transactional
+    @Override
+    public java.util.List<Machine> updateBatch(String tenant, java.util.List<Machine> objects) {
+        return objects.stream().map(object -> update(tenant, object)).toList();
     }
 }

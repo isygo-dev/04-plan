@@ -47,6 +47,9 @@ public class EmployeeContractService extends CodeAssignableTenantService<Long, E
 
     @Override
     public EmployeeContract create(String tenant, EmployeeContract contract) {
+        if (contract != null) {
+            contract.setId(null);
+        }
         prepare(tenant, contract);
         ensureNoOverlap(tenant, contract);
         return super.create(tenant, contract);
@@ -144,5 +147,18 @@ public class EmployeeContractService extends CodeAssignableTenantService<Long, E
         for (EmployeeContract contract : contracts) {
             delete(tenant, contract.getId());
         }
+    }
+
+    /* The generic batch operations bypass create/update: route each item through them. */
+    @org.springframework.transaction.annotation.Transactional
+    @Override
+    public java.util.List<EmployeeContract> createBatch(String tenant, java.util.List<EmployeeContract> objects) {
+        return objects.stream().map(object -> create(tenant, object)).toList();
+    }
+
+    @org.springframework.transaction.annotation.Transactional
+    @Override
+    public java.util.List<EmployeeContract> updateBatch(String tenant, java.util.List<EmployeeContract> objects) {
+        return objects.stream().map(object -> update(tenant, object)).toList();
     }
 }

@@ -42,6 +42,9 @@ public class OptimizationProfileService
 
     @Override
     public OptimizationProfile create(String tenant, OptimizationProfile profile) {
+        if (profile != null) {
+            profile.setId(null);
+        }
         validate(profile);
         if (Boolean.TRUE.equals(profile.getDefaultProfile())) {
             clearDefault(tenant, null);
@@ -192,5 +195,24 @@ public class OptimizationProfileService
                 .codeValue(1L)
                 .increment(1)
                 .build();
+    }
+
+    /* The generic batch operations bypass create/update: route each item through them. */
+    @org.springframework.transaction.annotation.Transactional
+    @Override
+    public java.util.List<OptimizationProfile> createBatch(String tenant, java.util.List<OptimizationProfile> objects) {
+        return objects.stream().map(object -> create(tenant, object)).toList();
+    }
+
+    @org.springframework.transaction.annotation.Transactional
+    @Override
+    public java.util.List<OptimizationProfile> updateBatch(String tenant, java.util.List<OptimizationProfile> objects) {
+        return objects.stream().map(object -> update(tenant, object)).toList();
+    }
+
+    @org.springframework.transaction.annotation.Transactional
+    @Override
+    public void deleteBatch(String tenant, java.util.List<OptimizationProfile> objects) {
+        objects.forEach(object -> delete(tenant, object.getId()));
     }
 }

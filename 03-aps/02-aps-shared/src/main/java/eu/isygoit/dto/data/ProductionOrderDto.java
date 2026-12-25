@@ -3,7 +3,6 @@ package eu.isygoit.dto.data;
 import eu.isygoit.dto.extendable.AuditableIdAssignableDto;
 import eu.isygoit.enums.ProductionOrderStatus;
 import eu.isygoit.enums.ProductionPriority;
-import jakarta.validation.Valid;
 import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
@@ -32,12 +31,11 @@ public class ProductionOrderDto extends AuditableIdAssignableDto<Long> {
     @Size(max = 50)
     private String reference;
 
+    // No cascade validation: only the ids of the project and the line are read, the service reloads both.
     @NotNull
-    @Valid
     private ProjectDto project;
 
     @NotNull
-    @Valid
     private ProductionLineDto line;
 
     private Long siteId;

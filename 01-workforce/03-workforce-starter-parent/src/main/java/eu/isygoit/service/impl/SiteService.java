@@ -56,4 +56,26 @@ public class SiteService extends CodeAssignableTenantService<Long, Site, SiteRep
             delete(tenant, site.getId());
         }
     }
+
+    @org.springframework.transaction.annotation.Transactional
+    @Override
+    public Site create(String tenant, Site value) {
+        if (value != null) {
+            value.setId(null);
+        }
+        return super.create(tenant, value);
+    }
+
+    /* The generic batch operations bypass create/update: route each item through them. */
+    @org.springframework.transaction.annotation.Transactional
+    @Override
+    public java.util.List<Site> createBatch(String tenant, java.util.List<Site> objects) {
+        return objects.stream().map(object -> create(tenant, object)).toList();
+    }
+
+    @org.springframework.transaction.annotation.Transactional
+    @Override
+    public java.util.List<Site> updateBatch(String tenant, java.util.List<Site> objects) {
+        return objects.stream().map(object -> update(tenant, object)).toList();
+    }
 }

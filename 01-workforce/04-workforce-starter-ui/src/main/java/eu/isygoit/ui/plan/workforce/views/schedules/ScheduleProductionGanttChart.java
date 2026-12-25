@@ -1,6 +1,8 @@
 package eu.isygoit.ui.plan.workforce.views.schedules;
 
+import com.vaadin.flow.component.UI;
 import com.vaadin.flow.component.button.Button;
+import com.vaadin.flow.component.button.ButtonVariant;
 import com.vaadin.flow.component.dialog.Dialog;
 import com.vaadin.flow.component.html.Div;
 import com.vaadin.flow.component.html.Span;
@@ -16,10 +18,12 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.ResponseEntity;
 
 import java.time.LocalDate;
+import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 
@@ -88,14 +92,14 @@ final class ScheduleProductionGanttChart extends Div {
                 .forEach(run -> shiftsById.putIfAbsent(run.shiftTemplateId(),
                         new Shift(run.shiftTemplateId(), Objects.toString(run.shiftName(),
                                 I18n.t("schedule.analytics.unknownShift")))));
-        List<Shift> availableShifts = shiftsById.values().stream()
-                .sorted(Comparator.comparing(Shift::name, String.CASE_INSENSITIVE_ORDER)).toList();
+        // The service returns the shifts by start time: keep that order.
+        List<Shift> availableShifts = List.copyOf(shiftsById.values());
         final List<Shift> shifts = availableShifts.isEmpty()
                 ? List.of(new Shift(null, I18n.t("schedule.analytics.unknownShift"))) : availableShifts;
         int slotCount = days.size() * shifts.size();
         Div chart = new Div();
         chart.addClassName("schedule-production-gantt__chart");
-        chart.getStyle().set("min-width", Math.max(720, slotCount * 52) + "px");
+        chart.getStyle().set("min-width", Math.max(720, 220 + slotCount * 52) + "px");
         addLegend(chart);
         addAxis(chart, days, shifts);
 
@@ -148,24 +152,51 @@ final class ScheduleProductionGanttChart extends Div {
         dateAxis.addClassName("schedule-production-gantt__axis");
         dateAxis.getStyle().set("grid-template-columns", "repeat(" + (days.size() * shifts.size())
                 + ", minmax(3rem, 1fr))");
+        Locale locale = UI.getCurrent() == null ? Locale.getDefault() : UI.getCurrent().getLocale();
+        DateTimeFormatter dayFormat = DateTimeFormatter.ofPattern("EEE dd/MM", locale);
         for (LocalDate day : days) {
-            Span label = new Span(day.toString());
+            Span label = new Span(day.format(dayFormat));
             label.getStyle().set("grid-column", "span " + shifts.size());
             label.addClassName("schedule-production-gantt__date");
             dateAxis.add(label);
         }
-        chart.add(dateAxis);
+        chart.add(axisRow(dateAxis));
 
         Div shiftAxis = new Div();
         shiftAxis.addClassName("schedule-production-gantt__axis");
         shiftAxis.getStyle().set("grid-template-columns", "repeat(" + (days.size() * shifts.size())
                 + ", minmax(3rem, 1fr))");
         days.forEach(day -> shifts.forEach(shift -> {
-            Span label = new Span(shift.name());
+            // The column is too narrow for the full name: abbreviation in the cell, full name on hover.
+            Span label = new Span(abbreviate(shift.name()));
+            label.getElement().setProperty("title", shift.name());
             label.addClassName("schedule-production-gantt__shift");
             shiftAxis.add(label);
         }));
-        chart.add(shiftAxis);
+        chart.add(axisRow(shiftAxis));
+    }
+
+    /** "Après-midi" gives "AM", "Matin" gives "Mat"; names of four characters or less are kept. */
+    private static String abbreviate(String name) {
+        String value = name.trim();
+        String[] words = value.split("[\\s_-]+");
+        if (words.length > 1) {
+            StringBuilder initials = new StringBuilder();
+            for (String word : words) {
+                if (!word.isEmpty()) {
+                    initials.appendCodePoint(Character.toUpperCase(word.codePointAt(0)));
+                }
+            }
+            return initials.toString();
+        }
+        return value.length() <= 4 ? value : value.substring(0, 3);
+    }
+
+    /** Same two columns as a line row, so that the axis cells sit above the track cells. */
+    private static Div axisRow(Div axis) {
+        Div row = new Div(new Span(), axis);
+        row.addClassNames("schedule-production-gantt__row", "schedule-production-gantt__row--axis");
+        return row;
     }
 
     private void addRow(Div chart, RowKey key, List<ScheduleProductionRunDto> runs,
@@ -191,15 +222,15 @@ final class ScheduleProductionGanttChart extends Div {
                                 && Objects.equals(run.workDate(), day)
                                 && Objects.equals(run.shiftTemplateId(), shift.id()));
                 if (!occupied && allowedShift && shift.id() != null) {
-                    Button explain = new Button(I18n.t("schedule.production.explanation.button"));
+                    Button explain = new Button("?");
+                    explain.setAriaLabel(I18n.t("schedule.production.explanation.button"));
+                    explain.addThemeVariants(ButtonVariant.LUMO_TERTIARY, ButtonVariant.LUMO_SMALL);
                     explain.addClassName("schedule-production-gantt__explain");
                     explain.setWidthFull();
                     explain.setTooltipText(I18n.t("schedule.production.explanation.tooltip"));
                     explain.getStyle().set("grid-column",
                             String.valueOf(days.indexOf(day) * shifts.size() + shiftIndex + 1))
-                            .set("grid-row", "1")
-                            .set("font-size", "var(--lumo-font-size-xs)")
-                            .set("padding-inline", "var(--lumo-space-xs)");
+                            .set("grid-row", "1");
                     explain.addClickListener(event -> showSlotExplanation(key.lineId(), day, shift));
                     track.add(explain);
                 }

@@ -51,6 +51,9 @@ public class ProductionEventService extends CrudTenantService<Long, ProductionEv
 
     @Override
     public ProductionEvent create(String tenant, ProductionEvent event) {
+        if (event != null) {
+            event.setId(null);
+        }
         validate(tenant, event);
         event.setStatus(ProductionEventStatus.REPORTED);
         event.setAppliedAt(null);
@@ -185,5 +188,24 @@ public class ProductionEventService extends CrudTenantService<Long, ProductionEv
         if (id == null) {
             throw new BadRequestException(message);
         }
+    }
+
+    /* The generic batch operations bypass create/update: route each item through them. */
+    @org.springframework.transaction.annotation.Transactional
+    @Override
+    public java.util.List<ProductionEvent> createBatch(String tenant, java.util.List<ProductionEvent> objects) {
+        return objects.stream().map(object -> create(tenant, object)).toList();
+    }
+
+    @org.springframework.transaction.annotation.Transactional
+    @Override
+    public java.util.List<ProductionEvent> updateBatch(String tenant, java.util.List<ProductionEvent> objects) {
+        return objects.stream().map(object -> update(tenant, object)).toList();
+    }
+
+    @org.springframework.transaction.annotation.Transactional
+    @Override
+    public void deleteBatch(String tenant, java.util.List<ProductionEvent> objects) {
+        objects.forEach(object -> delete(tenant, object.getId()));
     }
 }

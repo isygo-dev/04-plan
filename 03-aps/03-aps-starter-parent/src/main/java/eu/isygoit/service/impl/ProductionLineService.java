@@ -73,6 +73,7 @@ public class ProductionLineService extends CodeAssignableTenantService<Long, Pro
     @Override
     public ProductionLine create(String tenant, ProductionLine line) {
         prepare(tenant, line);
+        line.setId(null);
         return super.create(tenant, line);
     }
 
@@ -496,5 +497,19 @@ public class ProductionLineService extends CodeAssignableTenantService<Long, Pro
         for (ProductionLine line : lines) {
             delete(tenant, line.getId());
         }
+    }
+
+    /**
+     * The generic batch operations save directly through the repository: route each item through create/update so
+     * that validation and tenant isolation apply.
+     */
+    @Override
+    public List<ProductionLine> createBatch(String tenant, List<ProductionLine> objects) {
+        return objects.stream().map(object -> create(tenant, object)).toList();
+    }
+
+    @Override
+    public List<ProductionLine> updateBatch(String tenant, List<ProductionLine> objects) {
+        return objects.stream().map(object -> update(tenant, object)).toList();
     }
 }

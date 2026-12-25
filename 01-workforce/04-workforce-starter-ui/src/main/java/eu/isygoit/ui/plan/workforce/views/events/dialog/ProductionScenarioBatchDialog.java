@@ -11,12 +11,14 @@ import eu.isygoit.dto.data.ScheduleScenarioRequest;
 import eu.isygoit.i18n.I18n;
 import eu.isygoit.plan.feign.workforce.ScheduleFeignService;
 import eu.isygoit.ui.common.notification.AppNotifications;
+import eu.isygoit.ui.plan.workforce.views.common.BackgroundActions;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.ResponseEntity;
 
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
+import java.util.concurrent.atomic.AtomicInteger;
 
 @Slf4j
 public final class ProductionScenarioBatchDialog extends Dialog {
@@ -30,14 +32,17 @@ public final class ProductionScenarioBatchDialog extends Dialog {
             new Profile("stable", 3, 5, 10, 5),
             new Profile("overtime", 3, 5, 5, 100));
 
-    public ProductionScenarioBatchDialog(ScheduleDto schedule, ScheduleFeignService service, Runnable onSuccess) {
-        this(schedule, service, onSuccess, 60);
+    public ProductionScenarioBatchDialog(ScheduleDto schedule, ScheduleFeignService service,
+                                         BackgroundActions background, Runnable onSuccess) {
+        this(schedule, service, background, onSuccess, 60);
     }
 
     public ProductionScenarioBatchDialog(ScheduleDto schedule, ScheduleFeignService service,
-                                         Runnable onSuccess, int initialTimeLimitSeconds) {
+                                         BackgroundActions background, Runnable onSuccess,
+                                         int initialTimeLimitSeconds) {
         Objects.requireNonNull(schedule);
         Objects.requireNonNull(service);
+        Objects.requireNonNull(background);
         Objects.requireNonNull(onSuccess);
         setHeaderTitle(I18n.t("production.event.scenarios.title"));
         setWidth("min(34rem, 95vw)");
@@ -71,27 +76,33 @@ public final class ProductionScenarioBatchDialog extends Dialog {
                 AppNotifications.warning(I18n.t("production.event.scenarios.selectProfile"));
                 return;
             }
-            int created = 0;
-            try {
-                for (Profile profile : selected) {
-                    String name = I18n.t("production.event.scenarios.profile." + profile.key());
-                    ResponseEntity<ScheduleScenarioDto> response = service.createScenario(schedule.id(),
-                            new ScheduleScenarioRequest(name, timeLimit.getValue(), null,
-                                    profile.preference(), profile.loadBalance(), profile.stability(),
-                                    List.of(), null, profile.overtime()));
-                    ScheduleScenarioDto result = response == null ? null : response.getBody();
-                    if (result == null || result.jobId() == null) {
-                        throw new IllegalStateException("Plan Core returned no scenario job.");
-                    }
-                    created++;
-                }
+            Integer limit = timeLimit.getValue();
+            List<ScheduleScenarioRequest> requests = selected.stream()
+                    .map(profile -> new ScheduleScenarioRequest(
+                            I18n.t("production.event.scenarios.profile." + profile.key()), limit, null,
+                            profile.preference(), profile.loadBalance(), profile.stability(),
+                            List.of(), null, profile.overtime()))
+                    .toList();
+            AtomicInteger created = new AtomicInteger();
+            boolean started = background.submit("schedule:" + schedule.id(), I18n.t("schedule.busy.title"),
+                    new String[0], () -> {
+                        for (ScheduleScenarioRequest request : requests) {
+                            ResponseEntity<ScheduleScenarioDto> response =
+                                    service.createScenario(schedule.id(), request);
+                            ScheduleScenarioDto result = response == null ? null : response.getBody();
+                            if (result == null || result.jobId() == null) {
+                                throw new IllegalStateException("Plan Core returned no scenario job.");
+                            }
+                            created.incrementAndGet();
+                        }
+                        return created.get();
+                    }, count -> {
+                        onSuccess.run();
+                        AppNotifications.success(I18n.t("production.event.scenarios.created", String.valueOf(count)));
+                    }, exception -> AppNotifications.error(I18n.t("production.event.scenarios.error",
+                            String.valueOf(created.get()), Objects.toString(exception.getMessage(), ""))));
+            if (started) {
                 close();
-                onSuccess.run();
-                AppNotifications.success(I18n.t("production.event.scenarios.created", String.valueOf(created)));
-            } catch (RuntimeException exception) {
-                log.error("Failed to create scenario batch for schedule {}", schedule.id(), exception);
-                AppNotifications.error(I18n.t("production.event.scenarios.error",
-                        String.valueOf(created), Objects.toString(exception.getMessage(), "")));
             }
         });
         getFooter().add(cancel, create);

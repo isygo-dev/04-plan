@@ -25,6 +25,9 @@ public class EmployeeAvailabilityService extends CrudTenantService<Long, Employe
     }
 
     @Override public EmployeeAvailability create(String tenant, EmployeeAvailability value) {
+        if (value != null) {
+            value.setId(null);
+        }
         validate(tenant, value, null);
         return super.create(tenant, value);
     }
@@ -60,5 +63,24 @@ public class EmployeeAvailabilityService extends CrudTenantService<Long, Employe
                 .anyMatch(existing -> value.getStartTime().isBefore(existing.getEndTime())
                         && existing.getStartTime().isBefore(value.getEndTime()));
         if (overlaps) throw new BadRequestException("The employee already has an overlapping weekly availability in this period.");
+    }
+
+    /* The generic batch operations bypass create/update: route each item through them. */
+    @org.springframework.transaction.annotation.Transactional
+    @Override
+    public java.util.List<EmployeeAvailability> createBatch(String tenant, java.util.List<EmployeeAvailability> objects) {
+        return objects.stream().map(object -> create(tenant, object)).toList();
+    }
+
+    @org.springframework.transaction.annotation.Transactional
+    @Override
+    public java.util.List<EmployeeAvailability> updateBatch(String tenant, java.util.List<EmployeeAvailability> objects) {
+        return objects.stream().map(object -> update(tenant, object)).toList();
+    }
+
+    @org.springframework.transaction.annotation.Transactional
+    @Override
+    public void deleteBatch(String tenant, java.util.List<EmployeeAvailability> objects) {
+        objects.forEach(object -> delete(tenant, object.getId()));
     }
 }

@@ -34,6 +34,12 @@ import eu.isygoit.dto.data.ProductionModelDto;
  */
 public class ScheduleVerifier {
 
+    private eu.isygoit.config.WorkforcePlanningProperties planning = new eu.isygoit.config.WorkforcePlanningProperties();
+
+    void setPlanningProperties(eu.isygoit.config.WorkforcePlanningProperties planning) {
+        this.planning = planning;
+    }
+
     private static final Pattern TASK_ID = Pattern.compile("^coverage-(\\d+)-\\d{4}-\\d{2}-\\d{2}-\\d+$");
     private static final Pattern MACHINE_TASK_ID =
             Pattern.compile("^machine-(\\d+)-(\\d{4}-\\d{2}-\\d{2})-(\\d+)$");
@@ -327,7 +333,8 @@ public class ScheduleVerifier {
         if (policy == null || policy == BreakCoveragePolicy.MACHINE_STOPS) {
             return;
         }
-        int percent = schedule.getBreakMinPresentPercent() == null ? 50 : schedule.getBreakMinPresentPercent();
+        int percent = schedule.getBreakMinPresentPercent() == null
+                ? planning.getDefaultBreakMinPresentPercent() : schedule.getBreakMinPresentPercent();
         java.util.Map<String, List<ScheduleAssignment>> groups = new java.util.TreeMap<>();
         for (ScheduleAssignment assignment : assignments) {
             if (assignment.getSourceTaskId() == null || assignment.getStartAt() == null

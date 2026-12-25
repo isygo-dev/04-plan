@@ -24,6 +24,18 @@ import eu.isygoit.dto.data.ProductionModelDto;
 
 @Component
 public class PlanningRequestBuilder {
+
+    private eu.isygoit.config.WorkforcePlanningProperties planning = new eu.isygoit.config.WorkforcePlanningProperties();
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    void setPlanningProperties(eu.isygoit.config.WorkforcePlanningProperties planning) {
+        this.planning = planning;
+    }
+
+    eu.isygoit.config.WorkforcePlanningProperties planning() {
+        return planning;
+    }
+    static final String NIGHT_TASK_TAG = "workforce-night";
     private static final String COMPLETE_WEEK_TASK_TAG = "workforce-complete-week";
     private static final Pattern MACHINE_TASK_ID =
             Pattern.compile("^machine-(\\d+)-(\\d{4}-\\d{2}-\\d{2})-(\\d+)$");
@@ -623,17 +635,20 @@ public class PlanningRequestBuilder {
         }
         if (tasks.stream().anyMatch(task -> !task.preferences().isEmpty())) {
             objectives.add(new Objective("workforce-preference-penalty", "minimize_preference_penalty",
-                    1, 1, null, ConstraintScope.all(), Map.of()));
+                    planning.getPreferenceObjectiveWeight(), 1, null, ConstraintScope.all(), Map.of()));
         }
         if (!tasks.isEmpty() && !sortedEmployees.isEmpty()) {
-            objectives.add(new Objective("workforce-load-balance", "minimize_max_normalized_load", 1,
+            objectives.add(new Objective("workforce-load-balance", "minimize_max_normalized_load",
+                    planning.getLoadBalanceObjectiveWeight(),
                     2, null, new ConstraintScope("resourceType", "employee"),
                     Map.of("metric", loadMetric(schedule).name())));
         }
         if (!initialAssignments.isEmpty()) {
-            objectives.add(new Objective("workforce-plan-stability", "minimize_plan_changes", 1,
+            objectives.add(new Objective("workforce-plan-stability", "minimize_plan_changes",
+                    planning.getStabilityObjectiveWeight(),
                     3, null, ConstraintScope.all(),
-                    Map.of("startDeviationWeight", 1, "resourceChangeWeight", 20)));
+                    Map.of("startDeviationWeight", planning.getStabilityStartDeviationWeight(),
+                            "resourceChangeWeight", planning.getStabilityResourceChangeWeight())));
         }
         SolverOptions options = solverOptions(schedule);
         // Plan Core is idempotent on the client reference: an already used reference returns the OLD job instead of
@@ -676,7 +691,7 @@ public class PlanningRequestBuilder {
         Set<String> tags = new TreeSet<>();
         tags.add("workforce-shift-" + day + "-" + requirement.getShiftTemplate().getId());
         if (requirement.getShiftTemplate().getCategory() == ShiftCategory.NIGHT) {
-            tags.add("workforce-night");
+            tags.add(NIGHT_TASK_TAG);
         }
         List<ResourceRequirement> resourceRequirements = List.of(
                 new ResourceRequirement("employee",
@@ -1049,7 +1064,7 @@ public class PlanningRequestBuilder {
                     type = "max_load_per_period";
                     params = Map.of("period", new PeriodSpec(PeriodSpec.Unit.WEEK, null),
                             "metric", LoadMetric.COUNT, "max", rule.getValue(),
-                            "taskScope", new ConstraintScope("tag", "workforce-night"));
+                            "taskScope", new ConstraintScope("tag", NIGHT_TASK_TAG));
                 }
                 case H09_MIN_CONTRACT_HOURS -> {
                     if (rule.getValue() > 0) {
@@ -1114,7 +1129,18 @@ public class PlanningRequestBuilder {
                 if (contract.getMinimumHoursPerWeek() != null) {
                     int minimumTicks = contract.getMinimumHoursPerWeek()
                             .multiply(java.math.BigDecimal.valueOf(60)).intValueExact();
-                    params.put("min", minimumTicks);
+                    if (planning.isContractMinimumHoursStrict()) {
+                        params.put("min", minimumTicks);
+                    } else if (minimumTicks > 0) {
+                        constraints.add(new Constraint("contract-minimum-week-" + employee.getId(),
+                                "max_load_per_period", IEnumEnforcement.Types.SOFT,
+                                new ConstraintScope("resource", resourceIds.get(employee.getId())),
+                                Map.of("period", new PeriodSpec(PeriodSpec.Unit.WEEK, null),
+                                        "metric", loadMetric(schedule), "min", minimumTicks,
+                                        "taskScope", new ConstraintScope("tag", COMPLETE_WEEK_TASK_TAG)),
+                                null, planning.getContractMinimumHoursWeight(),
+                                planning.getContractMinimumHoursTier()));
+                    }
                     if (minimumTicks > 0) {
                         constraints.add(new Constraint("contract-overtime-week-" + employee.getId(),
                                 "max_load_per_period", IEnumEnforcement.Types.SOFT,
@@ -1132,6 +1158,10 @@ public class PlanningRequestBuilder {
                 params.put("taskScope", new ConstraintScope("tag", COMPLETE_WEEK_TASK_TAG));
             } catch (ArithmeticException exception) {
                 warnings.add("CONTRACT_MAX_NOT_REPRESENTABLE:" + employee.getId());
+                continue;
+            }
+            // A minimum-only contract has no hard bound left when the minimum is not strict.
+            if (!params.containsKey("min") && !params.containsKey("max")) {
                 continue;
             }
             constraints.add(new Constraint("contract-hours-week-" + employee.getId(),

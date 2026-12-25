@@ -56,4 +56,26 @@ public class QualificationService
             delete(tenant, qualification.getId());
         }
     }
+
+    @org.springframework.transaction.annotation.Transactional
+    @Override
+    public Qualification create(String tenant, Qualification value) {
+        if (value != null) {
+            value.setId(null);
+        }
+        return super.create(tenant, value);
+    }
+
+    /* The generic batch operations bypass create/update: route each item through them. */
+    @org.springframework.transaction.annotation.Transactional
+    @Override
+    public java.util.List<Qualification> createBatch(String tenant, java.util.List<Qualification> objects) {
+        return objects.stream().map(object -> create(tenant, object)).toList();
+    }
+
+    @org.springframework.transaction.annotation.Transactional
+    @Override
+    public java.util.List<Qualification> updateBatch(String tenant, java.util.List<Qualification> objects) {
+        return objects.stream().map(object -> update(tenant, object)).toList();
+    }
 }

@@ -55,4 +55,26 @@ public class SkillService extends CodeAssignableTenantService<Long, Skill, Skill
             delete(tenant, skill.getId());
         }
     }
+
+    @org.springframework.transaction.annotation.Transactional
+    @Override
+    public Skill create(String tenant, Skill value) {
+        if (value != null) {
+            value.setId(null);
+        }
+        return super.create(tenant, value);
+    }
+
+    /* The generic batch operations bypass create/update: route each item through them. */
+    @org.springframework.transaction.annotation.Transactional
+    @Override
+    public java.util.List<Skill> createBatch(String tenant, java.util.List<Skill> objects) {
+        return objects.stream().map(object -> create(tenant, object)).toList();
+    }
+
+    @org.springframework.transaction.annotation.Transactional
+    @Override
+    public java.util.List<Skill> updateBatch(String tenant, java.util.List<Skill> objects) {
+        return objects.stream().map(object -> update(tenant, object)).toList();
+    }
 }

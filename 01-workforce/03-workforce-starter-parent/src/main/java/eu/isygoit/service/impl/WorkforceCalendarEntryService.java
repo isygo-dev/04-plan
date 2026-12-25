@@ -21,6 +21,9 @@ public class WorkforceCalendarEntryService extends CrudTenantService<Long, Workf
         this.entries = entries; this.sites = sites;
     }
     @Override public WorkforceCalendarEntry create(String tenant, WorkforceCalendarEntry value) {
+        if (value != null) {
+            value.setId(null);
+        }
         validate(tenant, value); return super.create(tenant, value);
     }
     @Override public WorkforceCalendarEntry update(String tenant, WorkforceCalendarEntry value) {
@@ -41,5 +44,24 @@ public class WorkforceCalendarEntryService extends CrudTenantService<Long, Workf
         if (value.getDemandMultiplier() != null && (value.getDemandMultiplier().signum() < 0
                 || value.getDemandMultiplier().compareTo(new java.math.BigDecimal("10.00")) > 0))
             throw new BadRequestException("Demand multiplier must be between 0 and 10.");
+    }
+
+    /* The generic batch operations bypass create/update: route each item through them. */
+    @org.springframework.transaction.annotation.Transactional
+    @Override
+    public java.util.List<WorkforceCalendarEntry> createBatch(String tenant, java.util.List<WorkforceCalendarEntry> objects) {
+        return objects.stream().map(object -> create(tenant, object)).toList();
+    }
+
+    @org.springframework.transaction.annotation.Transactional
+    @Override
+    public java.util.List<WorkforceCalendarEntry> updateBatch(String tenant, java.util.List<WorkforceCalendarEntry> objects) {
+        return objects.stream().map(object -> update(tenant, object)).toList();
+    }
+
+    @org.springframework.transaction.annotation.Transactional
+    @Override
+    public void deleteBatch(String tenant, java.util.List<WorkforceCalendarEntry> objects) {
+        objects.forEach(object -> delete(tenant, object.getId()));
     }
 }

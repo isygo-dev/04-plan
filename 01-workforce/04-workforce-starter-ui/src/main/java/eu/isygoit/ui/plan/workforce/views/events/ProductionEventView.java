@@ -31,6 +31,7 @@ import eu.isygoit.plan.feign.workforce.TeamFeignService;
 import eu.isygoit.ui.common.component.PageHeader;
 import eu.isygoit.ui.common.notification.AppNotifications;
 import eu.isygoit.ui.plan.workforce.layout.WorkforceMainLayout;
+import eu.isygoit.ui.plan.workforce.views.common.BackgroundActions;
 import eu.isygoit.ui.plan.workforce.views.common.WorkforceListCard;
 import eu.isygoit.ui.plan.workforce.views.events.dialog.ProductionScenarioBatchDialog;
 import jakarta.annotation.security.PermitAll;
@@ -61,10 +62,14 @@ public class ProductionEventView extends Div {
     private List<ProductionEventDto> loadedEvents = List.of();
     private Long pendingScenarioScheduleId;
     private Integer pendingScenarioTimeLimit;
+    private final BackgroundActions background;
+    private com.vaadin.flow.shared.Registration pollRegistration;
+    private long lastJobRefresh;
 
     public ProductionEventView(ScheduleFeignService schedules, ProductionEventFeignService events,
                                EmployeeFeignService employees, MachineFeignService machines, TeamFeignService teams,
-                               ApsProductionModelFeignService productionModels) {
+                               ApsProductionModelFeignService productionModels, BackgroundActions background) {
+        this.background = background;
         this.schedules = schedules;
         this.events = events;
         this.employees = employees;
@@ -94,19 +99,32 @@ public class ProductionEventView extends Div {
     @Override
     protected void onAttach(AttachEvent event) {
         super.onAttach(event);
-        event.getUI().addPollListener(poll -> {
-            if (pendingScenarioScheduleId == null) {
+        pollRegistration = event.getUI().addPollListener(poll -> {
+            Long scheduleId = pendingScenarioScheduleId;
+            if (scheduleId == null || System.currentTimeMillis() - lastJobRefresh < 5000) {
                 return;
             }
-            try {
-                schedules.refreshJob(pendingScenarioScheduleId);
-                refreshEvents();
-            } catch (RuntimeException exception) {
-                log.warn("Failed to refresh replan job for schedule {}; the next poll will retry",
-                        pendingScenarioScheduleId, exception);
-            }
+            lastJobRefresh = System.currentTimeMillis();
+            background.submit("event-job:" + scheduleId, null, new String[0],
+                    () -> schedules.refreshJob(scheduleId),
+                    response -> {
+                        if (getUI().isPresent()) {
+                            refreshEvents();
+                        }
+                    },
+                    failure -> log.warn("Failed to refresh replan job for schedule {}; the next poll will retry",
+                            scheduleId, failure));
         });
-        event.getUI().setPollInterval(pendingScenarioScheduleId == null ? -1 : 5000);
+        background.viewPollInterval(event.getUI(), pendingScenarioScheduleId == null ? -1 : 5000);
+    }
+
+    @Override
+    protected void onDetach(com.vaadin.flow.component.DetachEvent event) {
+        if (pollRegistration != null) {
+            pollRegistration.remove();
+        }
+        background.viewPollInterval(event.getUI(), -1);
+        super.onDetach(event);
     }
 
     private WorkforceListCard eventCard(ProductionEventDto event) {
@@ -245,7 +263,7 @@ public class ProductionEventView extends Div {
                 Button scenarios = new Button(I18n.t("production.event.action.scenarios"),
                         VaadinIcon.COPY.create());
                 scenarios.addClickListener(click -> new ProductionScenarioBatchDialog(
-                        current, schedules, this::refreshEvents).open());
+                        current, schedules, background, this::refreshEvents).open());
                 simulationResults.add(scenarios);
             }
         } catch (RuntimeException exception) {
@@ -286,18 +304,24 @@ public class ProductionEventView extends Div {
                 AppNotifications.warning(I18n.t("production.event.scenarios.timeLimit"));
                 return;
             }
-            try {
-                events.apply(event.getId());
-                pendingScenarioScheduleId = Boolean.TRUE.equals(proposeScenarios.getValue())
-                        ? schedule.getValue().id() : null;
-                pendingScenarioTimeLimit = pendingScenarioScheduleId == null ? null : timeLimit.getValue();
-                schedule.setEnabled(pendingScenarioScheduleId == null);
-                getUI().ifPresent(ui -> ui.setPollInterval(pendingScenarioScheduleId == null ? -1 : 5000));
-                AppNotifications.success(I18n.t("production.event.success.applied"));
+            Long scenarioScheduleId = Boolean.TRUE.equals(proposeScenarios.getValue())
+                    ? schedule.getValue().id() : null;
+            Integer scenarioTimeLimit = scenarioScheduleId == null ? null : timeLimit.getValue();
+            boolean started = background.submit("event:" + event.getId(), I18n.t("schedule.busy.title"),
+                    new String[0], () -> events.apply(event.getId()), response -> {
+                        pendingScenarioScheduleId = scenarioScheduleId;
+                        pendingScenarioTimeLimit = scenarioTimeLimit;
+                        AppNotifications.success(I18n.t("production.event.success.applied"));
+                        if (getUI().isPresent()) {
+                            schedule.setEnabled(scenarioScheduleId == null);
+                            getUI().ifPresent(ui -> background.viewPollInterval(ui,
+                                    scenarioScheduleId == null ? -1 : 5000));
+                            refreshEvents();
+                        }
+                    }, exception -> AppNotifications.error(
+                            I18n.t("production.event.error.apply", exception.getMessage())));
+            if (started) {
                 dialog.close();
-                refreshEvents();
-            } catch (RuntimeException exception) {
-                AppNotifications.error(I18n.t("production.event.error.apply", exception.getMessage()));
             }
         });
         confirm.addThemeVariants(ButtonVariant.LUMO_PRIMARY);
@@ -317,12 +341,12 @@ public class ProductionEventView extends Div {
         pendingScenarioScheduleId = null;
         pendingScenarioTimeLimit = null;
         schedule.setEnabled(true);
-        getUI().ifPresent(ui -> ui.setPollInterval(-1));
+        getUI().ifPresent(ui -> background.viewPollInterval(ui, -1));
         if (!"SUCCEEDED".equalsIgnoreCase(Objects.toString(current.planJobStatus(), ""))) {
             AppNotifications.warning(I18n.t("production.event.scenarios.replanFailed"));
             return;
         }
-        new ProductionScenarioBatchDialog(current, schedules, this::refreshEvents, timeLimit == null ? 60 : timeLimit)
+        new ProductionScenarioBatchDialog(current, schedules, background, this::refreshEvents, timeLimit == null ? 60 : timeLimit)
                 .open();
     }
 }

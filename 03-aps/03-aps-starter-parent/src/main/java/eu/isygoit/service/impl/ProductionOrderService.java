@@ -48,6 +48,7 @@ public class ProductionOrderService
     @Override
     public ProductionOrder create(String tenant, ProductionOrder order) {
         prepare(tenant, order, true);
+        order.setId(null);
         return super.create(tenant, order);
     }
 
@@ -156,5 +157,19 @@ public class ProductionOrderService
         for (ProductionOrder order : orders) {
             delete(tenant, order.getId());
         }
+    }
+
+    /**
+     * The generic batch operations save directly through the repository: route each item through create/update so
+     * that validation and tenant isolation apply.
+     */
+    @Override
+    public List<ProductionOrder> createBatch(String tenant, List<ProductionOrder> objects) {
+        return objects.stream().map(object -> create(tenant, object)).toList();
+    }
+
+    @Override
+    public List<ProductionOrder> updateBatch(String tenant, List<ProductionOrder> objects) {
+        return objects.stream().map(object -> update(tenant, object)).toList();
     }
 }

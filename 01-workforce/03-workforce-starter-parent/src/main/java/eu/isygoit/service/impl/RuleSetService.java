@@ -29,6 +29,13 @@ import java.util.Set;
 public class RuleSetService extends CodeAssignableTenantService<Long, RuleSet, RuleSetRepository>
         implements IRuleSetService {
 
+    private eu.isygoit.config.WorkforcePlanningProperties planning = new eu.isygoit.config.WorkforcePlanningProperties();
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    void setPlanningProperties(eu.isygoit.config.WorkforcePlanningProperties planning) {
+        this.planning = planning;
+    }
+
     private final RuleSetRepository ruleSetRepository;
 
     public RuleSetService(RuleSetRepository ruleSetRepository) {
@@ -37,9 +44,12 @@ public class RuleSetService extends CodeAssignableTenantService<Long, RuleSet, R
 
     @Override
     public RuleSet create(String tenant, RuleSet ruleSet) {
+        if (ruleSet != null) {
+            ruleSet.setId(null);
+        }
         validateRules(ruleSet);
         validateBreakSettings(ruleSet);
-        applyBreakDefaults(ruleSet);
+        applyBreakDefaults(ruleSet, planning);
         ruleSet.setVersion(1);
         ruleSet.setLocked(false);
         return super.create(tenant, ruleSet);
@@ -96,6 +106,10 @@ public class RuleSetService extends CodeAssignableTenantService<Long, RuleSet, R
 
     /** Fills the settings the caller left empty with the historic behaviour. */
     static void applyBreakDefaults(RuleSet ruleSet) {
+        applyBreakDefaults(ruleSet, new eu.isygoit.config.WorkforcePlanningProperties());
+    }
+
+    static void applyBreakDefaults(RuleSet ruleSet, eu.isygoit.config.WorkforcePlanningProperties planning) {
         if (ruleSet.getBreakLoadMode() == null) {
             ruleSet.setBreakLoadMode(eu.isygoit.enums.BreakLoadMode.IGNORE);
         }
@@ -103,10 +117,10 @@ public class RuleSetService extends CodeAssignableTenantService<Long, RuleSet, R
             ruleSet.setBreakCoveragePolicy(eu.isygoit.enums.BreakCoveragePolicy.MACHINE_STOPS);
         }
         if (ruleSet.getBreakStaggerWindowMinutes() == null) {
-            ruleSet.setBreakStaggerWindowMinutes(30);
+            ruleSet.setBreakStaggerWindowMinutes(planning.getDefaultBreakStaggerWindowMinutes());
         }
         if (ruleSet.getBreakMinPresentPercent() == null) {
-            ruleSet.setBreakMinPresentPercent(50);
+            ruleSet.setBreakMinPresentPercent(planning.getDefaultBreakMinPresentPercent());
         }
     }
 
@@ -198,5 +212,18 @@ public class RuleSetService extends CodeAssignableTenantService<Long, RuleSet, R
         for (RuleSet ruleSet : ruleSets) {
             delete(tenant, ruleSet.getId());
         }
+    }
+
+    /* The generic batch operations bypass create/update: route each item through them. */
+    @org.springframework.transaction.annotation.Transactional
+    @Override
+    public java.util.List<RuleSet> createBatch(String tenant, java.util.List<RuleSet> objects) {
+        return objects.stream().map(object -> create(tenant, object)).toList();
+    }
+
+    @org.springframework.transaction.annotation.Transactional
+    @Override
+    public java.util.List<RuleSet> updateBatch(String tenant, java.util.List<RuleSet> objects) {
+        return objects.stream().map(object -> update(tenant, object)).toList();
     }
 }

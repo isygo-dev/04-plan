@@ -30,6 +30,9 @@ public class LeaveRequestService extends CrudTenantService<Long, LeaveRequest, L
         this.requests = requests; this.employees = employees; this.leaveTypes = leaveTypes;
     }
     @Override public LeaveRequest create(String tenant, LeaveRequest request) {
+        if (request != null) {
+            request.setId(null);
+        }
         validate(tenant, request);
         request.setCode("LVR-" + UUID.randomUUID().toString().substring(0, 8).toUpperCase());
         request.setStatus(LeaveRequestStatus.REQUESTED);
@@ -90,5 +93,18 @@ public class LeaveRequestService extends CrudTenantService<Long, LeaveRequest, L
     }
     @Override public void deleteBatch(String tenant, List<LeaveRequest> values) {
         for (LeaveRequest value : values) delete(tenant, value.getId());
+    }
+
+    /* The generic batch operations bypass create/update: route each item through them. */
+    @org.springframework.transaction.annotation.Transactional
+    @Override
+    public java.util.List<LeaveRequest> createBatch(String tenant, java.util.List<LeaveRequest> objects) {
+        return objects.stream().map(object -> create(tenant, object)).toList();
+    }
+
+    @org.springframework.transaction.annotation.Transactional
+    @Override
+    public java.util.List<LeaveRequest> updateBatch(String tenant, java.util.List<LeaveRequest> objects) {
+        return objects.stream().map(object -> update(tenant, object)).toList();
     }
 }
