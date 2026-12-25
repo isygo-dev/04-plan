@@ -196,14 +196,23 @@ final class ProductionVerifier {
         long finished = initial + runs.stream()
                 .filter(run -> Objects.equals(run.getLineId(), dependency.getUpstreamLineId()))
                 .filter(run -> !runEnd(run, zone).isAfter(start))
-                .mapToLong(run -> Objects.requireNonNullElse(run.getPlannedQuantity(), 0L))
+                .mapToLong(ProductionVerifier::flowQuantity)
                 .sum();
         long started = runs.stream()
                 .filter(run -> Objects.equals(run.getLineId(), downstream.getLineId()))
                 .filter(run -> !runStart(run, zone).isAfter(start))
-                .mapToLong(run -> Objects.requireNonNullElse(run.getPlannedQuantity(), 0L))
+                .mapToLong(ProductionVerifier::flowQuantity)
                 .sum();
         return started > finished;
+    }
+
+    /**
+     * The quantity the solver balanced the flow with. The planned quantity depends on the machines finally selected
+     * and on setup times, so comparing it would reject results that satisfy the submitted constraints.
+     */
+    private static long flowQuantity(ScheduleLineRun run) {
+        return run.getGuaranteedQuantity() != null ? run.getGuaranteedQuantity()
+                : Objects.requireNonNullElse(run.getPlannedQuantity(), 0L);
     }
 
     private static long unplannedActualQuantity(List<ProductionActualDto> actuals, Long lineId,

@@ -430,7 +430,8 @@ final class ProductionRequestBuilder {
                         PrecedenceRef.Type.START_START, (int) lag, null, PrecedenceRef.Presence.IMPLIES));
             }
         }
-        Set<String> runTags = new TreeSet<>(Set.of(ProductionTaskIds.lineTag(line.getId()), runId));
+        Set<String> runTags = new TreeSet<>(Set.of(ProductionTaskIds.lineTag(line.getId()), runId,
+                ProductionTaskIds.outputTag(line.getId(), plan.quantity())));
         if (line.getProject() != null && line.getProject().getId() != null) {
             runTags.add(ProductionTaskIds.projectTag(line.getProject().getId()));
         }
@@ -1140,12 +1141,8 @@ final class ProductionRequestBuilder {
                     continue;
                 }
                 List<Map<String, Object>> movements = new ArrayList<>();
-                if (!plans.getOrDefault(upstream.getId(), new TreeMap<>()).isEmpty()) {
-                    movements.add(stockMovement(new ConstraintScope("tag", ProductionTaskIds.lineTag(upstream.getId())),
-                            guaranteedQuantity(upstream), "END", "PRODUCE"));
-                }
-                movements.add(stockMovement(new ConstraintScope("tag", ProductionTaskIds.lineTag(line.getId())),
-                        guaranteedQuantity(line), "START", "CONSUME"));
+                movements.addAll(flowMovements(upstream.getId(), plans, "END", "PRODUCE"));
+                movements.addAll(flowMovements(line.getId(), plans, "START", "CONSUME"));
                 // Work in progress left by the runs that are already produced and no longer planned here.
                 long initial = Math.max(0, unplannedActualQuantity(in, upstream.getId())
                         - unplannedActualQuantity(in, line.getId()));
@@ -1161,6 +1158,20 @@ final class ProductionRequestBuilder {
                         IEnumEnforcement.Types.STRICTLY_REQUIRED, ConstraintScope.all(), params, null, 0, null));
             }
         }
+    }
+
+    /**
+     * One movement per distinct run quantity of the line: the quantity left once the setup time is taken out of the
+     * shift, which is also what the run is verified and reported with.
+     */
+    private static List<Map<String, Object>> flowMovements(Long lineId, Map<Long, TreeMap<Integer, Plan>> plans,
+                                                           String timing, String kind) {
+        return plans.getOrDefault(lineId, new TreeMap<>()).values().stream()
+                .map(Plan::quantity).distinct().sorted()
+                .map(quantity -> stockMovement(
+                        new ConstraintScope("tag", ProductionTaskIds.outputTag(lineId, quantity)),
+                        quantity, timing, kind))
+                .toList();
     }
 
     private long unplannedActualQuantity(Input in, Long lineId) {

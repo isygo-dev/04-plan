@@ -230,7 +230,8 @@ public class ProductionDashboardView extends Div implements HasDynamicTitle {
         Span badge = new Span(I18n.t("schedule.dashboard.alert.severity." + severity));
         badge.addClassName("schedule-production-dashboard__severity");
         badge.addClassName("schedule-production-dashboard__severity--" + severity);
-        Span text = new Span(Objects.toString(finding.message(), Objects.toString(finding.code(), "")));
+        Span text = new Span(explanationText(
+                Objects.toString(finding.message(), Objects.toString(finding.code(), ""))));
         Span object = new Span(objectLabel(finding));
         object.addClassName("schedule-production-dashboard__object");
         Button open = new Button(I18n.t("schedule.dashboard.alert.open"), VaadinIcon.ARROW_RIGHT.create(),
@@ -251,7 +252,8 @@ public class ProductionDashboardView extends Div implements HasDynamicTitle {
     private void openFinding(ScheduleFindingDto finding, Long scheduleId) {
         Dialog dialog = new Dialog();
         dialog.setHeaderTitle(I18n.t("schedule.dashboard.alert.details"));
-        dialog.add(new Span(Objects.toString(finding.message(), Objects.toString(finding.code(), ""))),
+        dialog.add(new Span(explanationText(
+                        Objects.toString(finding.message(), Objects.toString(finding.code(), "")))),
                 new Span(objectLabel(finding)));
         String destination = destination(finding, scheduleId);
         Button open = new Button(I18n.t("schedule.dashboard.alert.open"), VaadinIcon.ARROW_RIGHT.create(),
@@ -259,6 +261,10 @@ public class ProductionDashboardView extends Div implements HasDynamicTitle {
         dialog.getFooter().add(open,
                 new Button(I18n.t("common.close"), event -> dialog.close()));
         dialog.open();
+    }
+
+    private static String explanationText(String value) {
+        return value != null && value.startsWith("@") ? I18n.t(value.substring(1)) : value;
     }
 
     private String destination(ScheduleFindingDto finding, Long scheduleId) {

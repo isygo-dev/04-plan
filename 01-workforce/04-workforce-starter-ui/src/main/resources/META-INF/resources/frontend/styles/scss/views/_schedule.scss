@@ -1497,18 +1497,41 @@ $gantt-divider: #e6eef8;
 }
 
 .schedule-analytics-filters {
-  display: flex;
-  flex-wrap: wrap;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 12rem), 1fr));
   align-items: end;
   gap: var(--lumo-space-s);
-  padding: var(--lumo-space-m);
-  border: 1px solid $gantt-border;
-  border-radius: var(--lumo-border-radius-l);
-  background: linear-gradient(180deg, #fff 0%, #f9fbff 100%);
-  box-shadow: 0 4px 16px rgba(15, 76, 172, 0.06);
 
   > * {
-    min-width: 10rem;
+    min-width: 0;
+    margin: 0;
+  }
+
+  &__actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--lumo-space-s);
+  }
+}
+
+.schedule-analytics-panel {
+  margin: 0;
+  padding: var(--lumo-space-xs) var(--lumo-space-m);
+  border: 1px solid var(--lumo-contrast-10pct);
+  border-radius: var(--lumo-border-radius-l);
+  background: var(--lumo-base-color);
+
+  &__title {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--lumo-space-s);
+    font-weight: 600;
+
+    vaadin-icon {
+      width: 1rem;
+      height: 1rem;
+      color: var(--lumo-primary-color);
+    }
   }
 }
 
@@ -2046,5 +2069,81 @@ $gantt-divider: #e6eef8;
     margin-top: var(--lumo-space-m);
     min-width: 22rem;
     color: var(--lumo-secondary-text-color);
+  }
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Toolbar above the workspace, and the foldable list of schedules
+// ---------------------------------------------------------------------------------------------------------------
+
+.schedule-toolbar {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: start;
+  gap: var(--lumo-space-s);
+  min-width: 0;
+
+  &__toggle {
+    margin: 0;
+  }
+
+  &__site {
+    width: 100%;
+    padding: 0;
+  }
+
+  // the criteria card: its own line on small screens, the rest of the toolbar on wider ones
+  > .filter-card {
+    grid-column: 1 / -1;
+    min-width: 0;
+    margin: 0;
+  }
+
+  @media (min-width: $schedule-tablet) {
+    grid-template-columns: auto minmax(12rem, 18rem) minmax(0, 1fr);
+
+    > .filter-card {
+      grid-column: auto;
+    }
+  }
+}
+
+.schedule-workspace.schedule-workspace--focus {
+  grid-template-columns: minmax(0, 1fr);
+
+  > .schedule-sidebar {
+    display: none;
+  }
+}
+
+.schedule-sidebar__header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--lumo-space-s);
+}
+
+@media (min-width: $schedule-desktop) {
+  .schedule-sidebar {
+    box-sizing: border-box;
+    padding: var(--lumo-space-s);
+    border: 1px solid var(--lumo-contrast-10pct);
+    border-radius: var(--lumo-border-radius-l);
+    background: var(--lumo-contrast-5pct);
+  }
+}
+
+// actions live at the bottom of the identity card of the schedule
+.schedule-hero > .schedule-actions {
+  padding-top: var(--lumo-space-m);
+  border-top: 1px solid var(--lumo-contrast-10pct);
+}
+
+// archives have no site selector: the criteria card stays next to the list toggle
+.schedule-toolbar.schedule-toolbar--no-site {
+  grid-template-columns: auto minmax(0, 1fr);
+
+  > .filter-card {
+    grid-column: auto;
   }
 }

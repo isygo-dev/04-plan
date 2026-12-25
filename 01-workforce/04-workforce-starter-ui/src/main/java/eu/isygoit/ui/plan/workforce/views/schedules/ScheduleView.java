@@ -28,6 +28,8 @@ import com.vaadin.flow.component.orderedlayout.VerticalLayout;
 import com.vaadin.flow.component.progressbar.ProgressBar;
 import com.vaadin.flow.component.tabs.Tab;
 import com.vaadin.flow.component.tabs.TabSheet;
+import eu.isygoit.ui.plan.workforce.views.schedules.dialog.ScheduleImportFailureDialog;
+import com.vaadin.flow.component.details.Details;
 import com.vaadin.flow.data.renderer.ComponentRenderer;
 import com.vaadin.flow.router.Route;
 import com.vaadin.flow.server.StreamResource;
@@ -92,10 +94,20 @@ public class ScheduleView extends Div {
     private final Button nextPage = new Button(VaadinIcon.CHEVRON_RIGHT.create());
     private final Span pageLabel = new Span();
     private final Div detail = new Div();
+    private final Span scheduleCount = new Span();
+    private boolean analyticsFiltersOpened;
     private final BackgroundActions background;
     private final List<com.vaadin.flow.shared.Registration> registrations = new ArrayList<>();
     private boolean attachedBefore;
     private long lastJobRefresh;
+    private static final String JOB_POLL_KEY = "schedule-jobs";
+    /** What the user was looking at, restored when the details are rebuilt. */
+    private String selectedTabKey;
+    private final java.util.Map<String, Tab> renderedTabs = new java.util.HashMap<>();
+    private int ganttSubTab;
+    private int productionSubTab;
+    /** Schedules whose failed automatic import has already been explained, so polling does not repeat it. */
+    private final java.util.Set<Long> explainedImportFailures = new java.util.HashSet<>();
     private List<ScheduleDto> scheduleItems = new ArrayList<>();
     private String criteria = "";
     private int page;
@@ -144,7 +156,10 @@ public class ScheduleView extends Div {
             page = 0;
             refresh();
         });
-        siteFilter.setLabel(I18n.t("schedule.field.site"));
+        siteFilter.setPlaceholder(I18n.t("schedule.field.site"));
+        siteFilter.getElement().setProperty("accessibleName", I18n.t("schedule.field.site"));
+        siteFilter.setPrefixComponent(VaadinIcon.MAP_MARKER.create());
+        siteFilter.addClassName("schedule-toolbar__site");
         siteFilter.setItemLabelGenerator(SiteDto::getName);
         siteFilter.setClearButtonVisible(true);
         siteFilter.addValueChangeListener(event -> {
@@ -175,18 +190,30 @@ public class ScheduleView extends Div {
         headerActions.add(create, refresh);
         add(new PageHeader("schedule.view.title", "schedule.view.subtitle").withAction(headerActions));
 
-        // Workspace: the schedules to choose from on the side (a swipeable strip on small screens), the selected
-        // schedule's hero, actions and tabs in the main area.
+        // Toolbar over the whole width (list toggle, site, criteria), then the workspace: the schedules to choose
+        // from on the side (a swipeable strip on small screens) and the selected schedule in the main area.
         Span sidebarTitle = new Span(I18n.t("schedule.view.sidebar"));
         sidebarTitle.addClassName("schedule-sidebar__title");
+        scheduleCount.addClassName("schedule-tab__count");
+        Div sidebarHeader = ScheduleWidgets.box("schedule-sidebar__header");
+        sidebarHeader.add(sidebarTitle, scheduleCount);
         Div sidebarList = ScheduleWidgets.box("schedule-sidebar__list");
-        sidebarList.add(siteFilter, filterBar, scheduleList, pagination);
+        sidebarList.add(scheduleList, pagination);
         Div sidebar = ScheduleWidgets.box("schedule-sidebar");
-        sidebar.add(sidebarTitle, sidebarList);
+        sidebar.add(sidebarHeader, sidebarList);
         detail.addClassName("schedule-main");
         Div workspace = ScheduleWidgets.box("schedule-workspace");
         workspace.add(sidebar, detail);
-        add(workspace);
+        Button toggleList = new Button(VaadinIcon.LIST.create(),
+                event -> workspace.getElement().getClassList().set("schedule-workspace--focus",
+                        !workspace.getElement().getClassList().contains("schedule-workspace--focus")));
+        toggleList.addThemeVariants(ButtonVariant.LUMO_ICON);
+        toggleList.addClassName("schedule-toolbar__toggle");
+        toggleList.setTooltipText(I18n.t("schedule.view.toggleList"));
+        toggleList.setAriaLabel(I18n.t("schedule.view.toggleList"));
+        Div toolbar = ScheduleWidgets.box("schedule-toolbar");
+        toolbar.add(toggleList, siteFilter, filterBar);
+        add(toolbar, workspace);
         loadSites();
         refresh();
     }
@@ -204,6 +231,7 @@ public class ScheduleView extends Div {
                 page = totalPages - 1;
             }
 
+            scheduleCount.setText(String.valueOf(result == null ? 0 : result.getTotalElements()));
             updatePagination();
             Object selectedId = selectedSchedule == null ? null : selectedSchedule.id();
             selectedSchedule = selectedId == null ? null : scheduleItems.stream()
@@ -228,6 +256,39 @@ public class ScheduleView extends Div {
         }
     }
 
+    /** Reloads the screen only if a status, a calculation or a result of the listed schedules has changed. */
+    private void refreshIfChanged() {
+        try {
+            ResponseEntity<PaginatedResponseDto<ScheduleDto>> response =
+                    service.findAllFilteredByCriteria(criteria, page, PAGE_SIZE,
+                            siteFilter.getValue() == null ? null : siteFilter.getValue().getId());
+            PaginatedResponseDto<ScheduleDto> result = response == null ? null : response.getBody();
+            if (result != null && result.getContent() != null
+                    && !states(result.getContent()).equals(states(scheduleItems))) {
+                refresh();
+            }
+        } catch (RuntimeException exception) {
+            log.warn("Failed to check the Workforce schedules; the next poll will retry", exception);
+        }
+    }
+
+    private static List<String> states(List<ScheduleDto> schedules) {
+        return schedules.stream()
+                .map(value -> value.id() + "|" + value.status() + "|" + value.planJobStatus() + "|"
+                        + value.rollingWindowIndex() + "|" + value.assignments().size())
+                .toList();
+    }
+
+    /** Selects the tab the user was on, then remembers the next choices. */
+    private void restoreTab(TabSheet tabs) {
+        Tab wanted = renderedTabs.get(selectedTabKey);
+        if (wanted != null) {
+            tabs.setSelectedTab(wanted);
+        }
+        tabs.addSelectedChangeListener(event -> selectedTabKey =
+                event.getSelectedTab().getElement().getAttribute("data-key"));
+    }
+
     private void loadSites() {
         try {
             ResponseEntity<PaginatedResponseDto<SiteDto>> response = sites.findAll(0, 1000);
@@ -242,6 +303,7 @@ public class ScheduleView extends Div {
         previousPage.setEnabled(page > 0);
         nextPage.setEnabled(page + 1 < totalPages);
         pageLabel.setText((page + 1) + " / " + totalPages);
+        previousPage.getParent().ifPresent(pagination -> pagination.setVisible(totalPages > 1));
     }
 
     private void renderScheduleList() {
@@ -287,7 +349,14 @@ public class ScheduleView extends Div {
     protected void onAttach(AttachEvent event) {
         super.onAttach(event);
         registrations.add(event.getUI().addPollListener(poll -> refreshRunningJobs()));
-        registrations.add(background.addCompletionListener(event.getUI(), completed -> refresh()));
+        registrations.add(background.addCompletionListener(event.getUI(), completed -> {
+            if (JOB_POLL_KEY.equals(completed.key())) {
+                // the periodic status check rebuilds the screen only when it found something new
+                refreshIfChanged();
+            } else {
+                refresh();
+            }
+        }));
         if (attachedBefore) {
             refresh();
         } else {
@@ -317,11 +386,24 @@ public class ScheduleView extends Div {
         }
         lastJobRefresh = System.currentTimeMillis();
         // Refreshing may import a finished result, which is slow: never on the request thread.
-        background.submit("schedule-jobs", null, new String[0], () -> {
-            running.forEach(value -> service.refreshJob(value.id()));
-            return null;
-        }, ignored -> {
-        }, failure -> log.warn("Failed to refresh a running Workforce planning job; the next poll will retry",
+        background.submit(JOB_POLL_KEY, null, new String[0], () -> {
+            java.util.Map<Long, RuntimeException> failures = new java.util.LinkedHashMap<>();
+            running.forEach(value -> {
+                try {
+                    service.refreshJob(value.id());
+                } catch (RuntimeException exception) {
+                    log.warn("Failed to refresh the Workforce planning job of schedule {}", value.id(), exception);
+                    failures.put(value.id(), exception);
+                }
+            });
+            return failures;
+        }, failures -> failures.forEach((id, failure) -> {
+            // only a refusal explained by the service: a network hiccup is simply retried by the next poll
+            if (eu.isygoit.ui.plan.workforce.views.common.ServiceErrors.detail(failure).isPresent()
+                    && explainedImportFailures.add(id)) {
+                ScheduleImportFailureDialog.explain(failure);
+            }
+        }), failure -> log.warn("Failed to refresh a running Workforce planning job; the next poll will retry",
                 failure));
     }
 
@@ -333,6 +415,7 @@ public class ScheduleView extends Div {
         selectedSchedule = schedule;
         renderScheduleList();
         detail.removeAll();
+        renderedTabs.clear();
         boolean hasResult = hasResult(schedule);
         ScheduleMetricsDto metrics = hasMetrics(schedule) ? loadMetrics(schedule) : null;
         ProductionAnalyticsViews analytics = null;
@@ -348,9 +431,11 @@ public class ScheduleView extends Div {
                         I18n.t("schedule.analytics.loadError"));
             }
         }
-        detail.add(hero(schedule), actionBar(schedule));
+        Div hero = hero(schedule);
+        hero.add(actionBar(schedule));
+        detail.add(hero);
         if (analytics != null) {
-            detail.add(analytics.filterBar());
+            detail.add(analyticsFilters(analytics));
         } else if (analyticsError != null) {
             detail.add(analyticsError);
         }
@@ -384,6 +469,7 @@ public class ScheduleView extends Div {
                         dependencyGraph(schedule.id(), analytics, ganttTab, tabs));
                 tabs.add(tab("schedule.analytics.tab.criticalPath", 0, false), criticalPathPanel(schedule.id()));
             }
+            restoreTab(tabs);
             detail.add(tabs);
             return;
         }
@@ -405,6 +491,7 @@ public class ScheduleView extends Div {
         }
         tabs.add(tab("schedule.tab.assignments", schedule.assignments().size(), false),
                 ScheduleWidgets.panel(I18n.t("schedule.tab.assignments"), null, assignmentGrid(schedule)));
+        restoreTab(tabs);
         detail.add(tabs);
     }
 
@@ -488,7 +575,30 @@ public class ScheduleView extends Div {
         subTabs.addClassName("schedule-production-tabs");
         subTabs.add(new Tab(I18n.t("schedule.analytics.globalGantt")), analytics.gantt());
         subTabs.add(new Tab(I18n.t("schedule.analytics.workforceGantt")), ganttPanel(schedule));
+        subTabs.setSelectedIndex(ganttSubTab);
+        subTabs.addSelectedChangeListener(event -> ganttSubTab = subTabs.getSelectedIndex());
         return subTabs;
+    }
+
+    /** The analysis filters, folded away until needed; the header tells how many are active. */
+    private Component analyticsFilters(ProductionAnalyticsViews analytics) {
+        Span count = new Span();
+        count.addClassName("schedule-tab__count");
+        Span title = new Span(VaadinIcon.FILTER.create(), new Span(I18n.t("schedule.analytics.filter.title")), count);
+        title.addClassName("schedule-analytics-panel__title");
+        Details panel = new Details(title, analytics.filterBar());
+        panel.addClassName("schedule-analytics-panel");
+        java.util.function.Consumer<ScheduleProductionFilterState.Filters> showCount = filters -> {
+            long active = java.util.stream.Stream.of(filters.projectId(), filters.lineId(), filters.machineId(),
+                    filters.fromDate(), filters.toDate()).filter(Objects::nonNull).count();
+            count.setText(String.valueOf(active));
+            count.setVisible(active > 0);
+        };
+        showCount.accept(analytics.filters().get());
+        analytics.filters().addListener(showCount);
+        panel.setOpened(analyticsFiltersOpened);
+        panel.addOpenedChangeListener(event -> analyticsFiltersOpened = event.isOpened());
+        return panel;
     }
 
     private Component criticalPathPanel(Long scheduleId) {
@@ -534,6 +644,8 @@ public class ScheduleView extends Div {
     /** A tab label with an optional counter (red when it counts something to act on). */
     private Tab tab(String labelKey, long count, boolean alert) {
         Tab tab = new Tab(new Span(I18n.t(labelKey)));
+        tab.getElement().setAttribute("data-key", labelKey);
+        renderedTabs.put(labelKey, tab);
         if (count > 0) {
             Span badge = new Span(String.valueOf(count));
             badge.addClassName("schedule-tab__count");
@@ -546,7 +658,7 @@ public class ScheduleView extends Div {
     }
 
     /** Identity of the schedule: code, status, site, period, rule set, engine and lifecycle position. */
-    private Component hero(ScheduleDto schedule) {
+    private Div hero(ScheduleDto schedule) {
         String title = StringUtils.hasText(schedule.code()) ? schedule.code() : I18n.t("schedule.view.untitled");
         H2 heading = new H2(title);
         heading.addClassName("schedule-hero__title");
@@ -929,6 +1041,8 @@ public class ScheduleView extends Div {
                 productionLinesPanel(schedule, metrics));
         subTabs.add(new Tab(I18n.t("schedule.production.tab.orders")), productionOrdersPanel(schedule));
         subTabs.add(new Tab(I18n.t("schedule.production.tab.stocks")), productionStocksPanel(schedule));
+        subTabs.setSelectedIndex(productionSubTab);
+        subTabs.addSelectedChangeListener(event -> productionSubTab = subTabs.getSelectedIndex());
         production.add(subTabs);
         return production;
     }
@@ -1083,7 +1197,7 @@ public class ScheduleView extends Div {
                 .filter(value -> Set.of("LINE_WITHOUT_MACHINE_NEED", "MACHINE_WITHOUT_OPERATOR_PROFILE",
                         "ALTERNATIVE_MACHINES_PROFILE_MISMATCH", "DEPENDENCY_ON_INACTIVE_LINE",
                         "QUANTITY_DEPENDENCY_MATERIAL_MISSING", "LINE_SHIFT_NOT_OPERABLE",
-                        "LINE_NO_QUALIFIED_OPERATOR").contains(value.code()))
+                        "LINE_NO_QUALIFIED_OPERATOR", "LINE_NO_QUALIFIED_SUPERVISOR").contains(value.code()))
                 .forEach(value -> rows.add(new ProductionRow(
                         Objects.toString(value.objectLabel(), value.objectId()), null, null,
                         "schedule.production.status.blocked", null, value.message())));
@@ -1107,7 +1221,7 @@ public class ScheduleView extends Div {
                     status.getElement().getThemeList().add(active ? "badge success"
                             : blocked ? "badge error" : "badge contrast");
                     if (value.reason() != null) {
-                        status.getElement().setProperty("title", value.reason());
+                        status.getElement().setProperty("title", explanationText(value.reason()));
                     }
                     return status;
                 })
@@ -1989,9 +2103,7 @@ public class ScheduleView extends Div {
                 boolean started = runInBackground(schedule.id(), "import", 0,
                         () -> service.applyScenario(schedule.id(), selected.jobId()),
                         response -> AppNotifications.success(I18n.t("schedule.compare.apply.success")),
-                        exception -> AppNotifications.error(
-                                I18n.t("schedule.compare.apply.error",
-                                        eu.isygoit.ui.plan.workforce.views.common.ServiceErrors.message(exception))));
+                        ScheduleImportFailureDialog::explain);
                 if (started) {
                     dialog.close();
                 }
@@ -2144,7 +2256,13 @@ public class ScheduleView extends Div {
                                      java.util.function.Supplier<ResponseEntity<ScheduleDto>> action) {
         runInBackground(scheduleId, kind, steps, action,
                 response -> AppNotifications.success(I18n.t("schedule.action.success")),
-                failure -> AppNotifications.error(I18n.t("schedule.action.failed")));
+                failure -> {
+                    if ("import".equals(kind)) {
+                        ScheduleImportFailureDialog.explain(failure);
+                    } else {
+                        AppNotifications.error(I18n.t("schedule.action.failed"));
+                    }
+                });
     }
 
     private static String busyKey(Long scheduleId) {

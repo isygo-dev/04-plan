@@ -1,6 +1,8 @@
 package eu.isygoit.ui.plan.workforce.views.schedules;
 
 import com.vaadin.flow.component.button.Button;
+import com.vaadin.flow.component.button.ButtonVariant;
+import com.vaadin.flow.component.html.Div;
 import com.vaadin.flow.component.combobox.ComboBox;
 import com.vaadin.flow.component.datepicker.DatePicker;
 import com.vaadin.flow.component.icon.VaadinIcon;
@@ -45,7 +47,6 @@ final class ScheduleAnalyticsFilterBar extends HorizontalLayout {
         addClassName("schedule-analytics-filters");
         setAlignItems(Alignment.END);
         setWidthFull();
-        getStyle().set("flex-wrap", "wrap");
         configure(project, projects(global));
         configure(line, lines(graph));
         configure(machine, machines(machineSlots));
@@ -67,7 +68,13 @@ final class ScheduleAnalyticsFilterBar extends HorizontalLayout {
                     to.clear();
                     apply(preferences);
                 });
-        add(project, line, machine, from, to, apply, clear);
+        from.setWidthFull();
+        to.setWidthFull();
+        apply.addThemeVariants(ButtonVariant.LUMO_PRIMARY);
+        clear.addThemeVariants(ButtonVariant.LUMO_TERTIARY);
+        Div actions = new Div(apply, clear);
+        actions.addClassName("schedule-analytics-filters__actions");
+        add(project, line, machine, from, to, actions);
         // A filter can be set from outside the bar (click on a line of the dependency diagram): show it.
         state.addListener(this::show);
     }
@@ -85,7 +92,7 @@ final class ScheduleAnalyticsFilterBar extends HorizontalLayout {
         box.setItemLabelGenerator(Choice::label);
         box.setAllowCustomValue(false);
         box.setClearButtonVisible(true);
-        box.setWidth("12rem");
+        box.setWidthFull();
     }
 
     private List<Choice> projects(ScheduleProductionGlobalDto global) {

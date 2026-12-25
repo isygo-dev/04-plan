@@ -67,6 +67,14 @@ final class ProductionTaskIds {
         return "line-" + lineId;
     }
 
+    /**
+     * Carried by the runs of a line that yield the same quantity (setup time can differ between shift lengths), so
+     * that a stock movement can count each run for what it really produces.
+     */
+    static String outputTag(Long lineId, long quantity) {
+        return "output-" + lineId + "-" + quantity;
+    }
+
     static String projectTag(Long projectId) {
         return "project-" + projectId;
     }

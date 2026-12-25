@@ -128,8 +128,8 @@ final class ProductionPreflight {
             if ("SHARED_MATERIAL_WITHOUT_RESERVATION".equals(parts[0])) {
                 MaterialDto material = materialsById.get(parseLong(parts[1]));
                 result.add(new Finding(parts[0], ScheduleFindingSeverity.WARNING,
-                        "Material " + (material == null ? parts[1] : material.getName())
-                                + " is consumed by multiple projects without a reservation for each project.",
+                        localizedMessage(parts[0], "Material " + (material == null ? parts[1] : material.getName())
+                                + " is consumed by multiple projects without a reservation for each project."),
                         "Material", parts[1]));
                 continue;
             }
@@ -146,7 +146,7 @@ final class ProductionPreflight {
                 objectId += ":" + parts[2];
             }
             result.add(new Finding(parts[0], warningSeverity(parts[0]),
-                    warningMessage(parts[0], line, parts.length > 2 ? parts[2] : null),
+                    warningMessage(parts[0]),
                     "ProductionLine", objectId));
         }
         return distinct(result);
@@ -351,31 +351,32 @@ final class ProductionPreflight {
         };
     }
 
-    private String warningMessage(String code, ProductionLineDto line, String detail) {
-        String label = line == null ? "Production line " : lineLabel(line) + " ";
+    private String warningMessage(String code) {
         return switch (code) {
-            case "LINE_WITHOUT_MACHINE_NEED" -> label + "has no machine need.";
-            case "LINE_ZERO_OUTPUT" -> label + "has no positive guaranteed output.";
-            case "LINE_WITHOUT_DEMAND" ->
-                    label + "has no target, no order and no downstream need, so it is not scheduled.";
-            case "LINE_SHIFT_NOT_OPERABLE" -> {
-                String[] slot = detail == null ? new String[0] : detail.split(":", 2);
-                yield label + "has no operable machine/operator profile"
-                        + (slot.length == 2 ? " on " + slot[0] + " (shift " + slot[1] + ")." : ".");
-            }
             case "LINE_NO_QUALIFIED_OPERATOR" -> "@schedule.production.explanation.noQualifiedStaff.message";
             case "LINE_STAFF_ABSENT" -> "@schedule.production.explanation.staffAbsent.message";
-            case "LINE_NO_QUALIFIED_SUPERVISOR" ->
-                    label + "has no available employee with the required supervisor skill.";
-            case "ALTERNATIVE_MACHINES_PROFILE_MISMATCH" ->
-                    label + "has alternative machines with mismatching operator profiles for need "
-                            + Objects.toString(detail, "unknown") + ".";
-            case "DEPENDENCY_ON_INACTIVE_LINE" -> label + "depends on an inactive or missing upstream line "
-                    + Objects.toString(detail, "unknown") + ".";
-            case "QUANTITY_DEPENDENCY_MATERIAL_MISSING" ->
-                    label + "has a quantity dependency without one active component output on its upstream line.";
-            default -> label + "has a production preflight issue.";
+            default -> localizedMessage(code, "@schedule.production.finding.preflightIssue.message");
         };
+    }
+
+    private String localizedMessage(String code, String fallback) {
+        String key = switch (code) {
+            case "PRODUCTION_REFERENCE_BROKEN" -> "referenceBroken";
+            case "HORIZON_TOO_LONG" -> "horizonTooLong";
+            case "LINE_WITHOUT_MACHINE_NEED" -> "lineWithoutMachineNeed";
+            case "LINE_ZERO_OUTPUT" -> "lineZeroOutput";
+            case "LINE_WITHOUT_DEMAND" -> "lineWithoutDemand";
+            case "LINE_SHIFT_NOT_OPERABLE" -> "lineShiftNotOperable";
+            case "LINE_NO_QUALIFIED_SUPERVISOR" -> "lineNoQualifiedSupervisor";
+            case "MACHINE_WITHOUT_OPERATOR_PROFILE" -> "machineWithoutOperatorProfile";
+            case "ALTERNATIVE_MACHINES_PROFILE_MISMATCH" -> "alternativeMachinesProfileMismatch";
+            case "QUANTITY_DEPENDENCY_MATERIAL_MISSING" -> "quantityDependencyMaterialMissing";
+            case "DEPENDENCY_ON_INACTIVE_LINE" -> "dependencyOnInactiveLine";
+            case "TARGET_UNREACHABLE" -> "targetUnreachable";
+            case "SHARED_MATERIAL_WITHOUT_RESERVATION" -> "sharedMaterialWithoutReservation";
+            default -> null;
+        };
+        return key == null ? fallback : "@schedule.production.finding." + key + ".message";
     }
 
     private String lineLabel(ProductionLineDto line) {
@@ -433,7 +434,7 @@ final class ProductionPreflight {
 
     private void add(List<Finding> findings, String code, ScheduleFindingSeverity severity,
                      String message, String objectType, Long objectId) {
-        findings.add(new Finding(code, severity, message, objectType,
+        findings.add(new Finding(code, severity, localizedMessage(code, message), objectType,
                 objectId == null ? null : objectId.toString()));
     }
 

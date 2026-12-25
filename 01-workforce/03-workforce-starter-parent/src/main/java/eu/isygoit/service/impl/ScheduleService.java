@@ -977,9 +977,18 @@ public class ScheduleService extends CodeAssignableTenantService<Long, Schedule,
         if (!violations.isEmpty()) {
             log.error("Independent Workforce verification rejected schedule {} and job {} with violations {}",
                     schedule.getId(), jobId, violations.stream().map(ScheduleVerifier.Violation::code).distinct().toList());
+            // the messages name the dependency, line or employee at fault
+            violations.stream().limit(20).forEach(violation -> log.error("Schedule {}: {} {} {} - {}",
+                    schedule.getId(), violation.code(), violation.objectType(), violation.objectId(),
+                    violation.message()));
+            // every broken rule, then a few examples: the screen explains each rule to the user
             throw importDivergence(schedule, jobId,
                     "Independent Workforce verification rejected the Plan Core result: "
-                            + violations.get(0).code() + ".");
+                            + violations.stream().map(ScheduleVerifier.Violation::code).distinct()
+                            .collect(java.util.stream.Collectors.joining(", ")) + "."
+                            + violations.stream().limit(10)
+                            .map(violation -> "\n- " + violation.code() + ": " + violation.message())
+                            .collect(java.util.stream.Collectors.joining()));
         }
         replaceEmployeeReplacementFindings(tenant, schedule, previousByTask, toImport,
                 eventsForSchedule(tenant, schedule));
@@ -2677,7 +2686,7 @@ public class ScheduleService extends CodeAssignableTenantService<Long, Schedule,
             if (!SolverOptions.ENGINE_CP_SAT.equals(SolverOptions.normalizeEngine(schedule.getEngine()))) {
                 result.add(finding(tenant, schedule, "ENGINE_NOT_SUPPORTED",
                         ScheduleFindingSeverity.BLOCKING,
-                        "Production planning requires the CP-SAT engine; choose CP-SAT instead of Timefold or Auto.",
+                        warningMessage("ENGINE_NOT_SUPPORTED"),
                         "Schedule", schedule.getId()));
             }
         }
@@ -2692,19 +2701,19 @@ public class ScheduleService extends CodeAssignableTenantService<Long, Schedule,
                 SolverOptions.normalizeEngine(schedule.getEngine()))) {
             result.add(finding(tenant, schedule, "MACHINE_ENGINE_UNSUPPORTED",
                     ScheduleFindingSeverity.BLOCKING,
-                    "Machine operations require CP-SAT because the selected Timefold engine does not support multi-resource tasks.",
+                    warningMessage("MACHINE_ENGINE_UNSUPPORTED"),
                     "Schedule", schedule.getId()));
         }
         if (!built.request().objectives().isEmpty() && SolverOptions.ENGINE_TIMEFOLD.equals(
                 SolverOptions.normalizeEngine(schedule.getEngine()))) {
             result.add(finding(tenant, schedule, "WORKFORCE_OBJECTIVES_REQUIRE_CP_SAT",
                     ScheduleFindingSeverity.BLOCKING,
-                    "Workforce fairness, preference and stability objectives require CP-SAT.",
+                    warningMessage("WORKFORCE_OBJECTIVES_REQUIRE_CP_SAT"),
                     "Schedule", schedule.getId()));
         }
         if (built.request().tasks().isEmpty()) {
             result.add(finding(tenant, schedule, "NO_GENERATABLE_TASKS", ScheduleFindingSeverity.BLOCKING,
-                    "No workforce tasks remain after applying eligibility, period, day type and site closures.",
+                    warningMessage("NO_GENERATABLE_TASKS"),
                     "Schedule", schedule.getId()));
         }
         addCapacityFinding(tenant, schedule, built.request().tasks(), result);
@@ -2743,16 +2752,7 @@ public class ScheduleService extends CodeAssignableTenantService<Long, Schedule,
             boolean noTeamAvailable = "NO_TEAM_AVAILABLE".equals(parts[0]);
             boolean noMachineOperator = "NO_QUALIFIED_MACHINE_OPERATOR".equals(parts[0]);
             result.add(finding(tenant, schedule, parts[0], planningFindingSeverity(parts[0], schedule),
-                    noQualifiedEmployee || noAvailableEmployee || noTeamAvailable || noMachineOperator
-                            ? (noAvailableEmployee
-                            ? "No eligible employee's mandatory availability covers coverage requirement "
-                            : noTeamAvailable
-                            ? "No eligible team has enough qualified members for machine requirement "
-                            : noMachineOperator
-                            ? "Fewer eligible, qualified team members are available than machine operators required for "
-                            : "No eligible, contracted employee has the required skills for coverage requirement ")
-                            + parts[1] + "."
-                            : warningMessage(parts[0]),
+                    warningMessage(parts[0]),
                     noQualifiedEmployee || noAvailableEmployee ? "CoverageRequirement"
                             : noTeamAvailable || noMachineOperator ? "MachineShiftRequirement" : "PlanningInput",
                     parts.length > 1 ? parts[1] : null));
@@ -3273,53 +3273,72 @@ public class ScheduleService extends CodeAssignableTenantService<Long, Schedule,
         if (issue.getMessage() != null && !issue.getMessage().isBlank()) {
             return issue.getMessage();
         }
-        return "Plan Core validation reported " + issue.getCode() + ".";
+        return warningMessage(Objects.toString(issue.getCode(), ""));
     }
 
     private String warningMessage(String code) {
         return switch (code) {
+            case "ENGINE_NOT_SUPPORTED" ->
+                    "@schedule.finding.planCore.engineNotSupported.message";
             case "SHIFT_PAUSE_NOT_MODELED" ->
-                    "Plan Core has no break interval in this request model; shift coverage uses the full elapsed shift.";
+                    "@schedule.finding.planCore.shiftPauseNotModeled.message";
             case "NO_AVAILABLE_EMPLOYEE" ->
-                    "No eligible employee's mandatory availability covers this coverage requirement.";
+                    "@schedule.finding.planCore.noAvailableEmployee.message";
+            case "NO_QUALIFIED_EMPLOYEE" ->
+                    "@schedule.finding.planCore.noQualifiedEmployee.message";
+            case "NO_TEAM_AVAILABLE" ->
+                    "@schedule.finding.planCore.noTeamAvailable.message";
+            case "NO_QUALIFIED_MACHINE_OPERATOR" ->
+                    "@schedule.finding.planCore.noQualifiedMachineOperator.message";
             case "LOCKED_MACHINE_ASSIGNMENT_REFERENCE_MISSING" ->
-                    "A locked machine assignment is missing its machine or team reference.";
+                    "@schedule.finding.planCore.lockedMachineAssignmentReferenceMissing.message";
             case "MACHINE_ENGINE_UNSUPPORTED" ->
-                    "Machine operations require CP-SAT because Timefold does not support multi-resource tasks.";
+                    "@schedule.finding.planCore.machineEngineUnsupported.message";
             case "WORKFORCE_OBJECTIVES_REQUIRE_CP_SAT" ->
-                    "Workforce fairness, preference and stability objectives are not supported by Timefold.";
+                    "@schedule.finding.planCore.workforceObjectivesRequireCpSat.message";
             case "MACHINE_SHIFT_UNAVAILABLE" ->
-                    "The shift template referenced by a machine requirement is inactive.";
+                    "@schedule.finding.planCore.machineShiftUnavailable.message";
             case "MACHINE_UNAVAILABLE_DURING_SHIFT" ->
-                    "A maintenance or breakdown window overlaps this machine shift, so the shift is left out of the "
-                            + "planning request (requirement and day shown in the object id).";
+                    "@schedule.finding.planCore.machineUnavailableDuringShift.message";
             case "SHIFT_TIME_NOT_REPRESENTABLE" ->
-                    "A shift could not be represented on the minute-based planning time grid.";
+                    "@schedule.finding.planCore.shiftTimeNotRepresentable.message";
             case "UNSUPPORTED_WORKFORCE_RULE" ->
-                    "This hard Workforce rule has no verified mapping to the current Plan Core constraint catalogue.";
+                    "@schedule.finding.planCore.unsupportedWorkforceRule.message";
             case "CONTRACT_MINIMUM_NOT_MODELED" ->
-                    "Contract minimum hours are not represented by the current Workforce-to-Core request mapping.";
+                    "@schedule.finding.planCore.contractMinimumNotModeled.message";
             case "CONTRACT_MAX_PERIOD_VARIATION_UNSUPPORTED" ->
-                    "Different maximum-hours values across active contracts cannot be represented safely in one request.";
+                    "@schedule.finding.planCore.contractMaxPeriodVariationUnsupported.message";
             case "CONTRACT_LIMIT_PERIOD_UNSUPPORTED" ->
-                    "Contract hour limits change inside the schedule period and cannot be enforced safely by Plan Core.";
+                    "@schedule.finding.planCore.contractLimitPeriodUnsupported.message";
+            case "NO_GENERATABLE_TASKS" ->
+                    "@schedule.finding.planCore.noGeneratableTasks.message";
             case "LINE_WITHOUT_DEMAND" ->
-                    "A production line has no target, no order and no downstream need, so it is not scheduled.";
-            case "LINE_ZERO_OUTPUT" ->
-                    "A production line produces nothing per shift (rate, machine speed and yield give zero).";
-            case "LINE_WITHOUT_MACHINE_NEED" -> "A production line has no machine need and cannot run.";
-            case "LINE_SHIFT_NOT_OPERABLE" ->
-                    "A production line cannot run in a shift: not enough machines have operators defined for it.";
+                    "@schedule.production.finding.lineWithoutDemand.message";
+            case "LINE_ZERO_OUTPUT" -> "@schedule.production.finding.lineZeroOutput.message";
+            case "LINE_WITHOUT_MACHINE_NEED" ->
+                    "@schedule.production.finding.lineWithoutMachineNeed.message";
+            case "LINE_SHIFT_NOT_OPERABLE" -> "@schedule.production.finding.lineShiftNotOperable.message";
             case "LINE_NO_QUALIFIED_OPERATOR" ->
-                    "A production line cannot run in a shift: not enough qualified, available team members.";
+                    "@schedule.production.explanation.noQualifiedStaff.message";
+            case "LINE_NO_QUALIFIED_SUPERVISOR" ->
+                    "@schedule.production.finding.lineNoQualifiedSupervisor.message";
+            case "MACHINE_WITHOUT_OPERATOR_PROFILE" ->
+                    "@schedule.production.finding.machineWithoutOperatorProfile.message";
             case "ALTERNATIVE_MACHINES_PROFILE_MISMATCH" ->
-                    "Alternative machines of a production line need different operator profiles; align them.";
+                    "@schedule.production.finding.alternativeMachinesProfileMismatch.message";
+            case "PRODUCTION_REFERENCE_BROKEN" ->
+                    "@schedule.production.finding.referenceBroken.message";
+            case "HORIZON_TOO_LONG" -> "@schedule.production.finding.horizonTooLong.message";
             case "QUANTITY_DEPENDENCY_MATERIAL_MISSING" ->
-                    "A quantity dependency needs exactly one active component output on its upstream line.";
-            case "DEPENDENCY_ON_INACTIVE_LINE" -> "A production line depends on an inactive or other-site line.";
+                    "@schedule.production.finding.quantityDependencyMaterialMissing.message";
+            case "DEPENDENCY_ON_INACTIVE_LINE" ->
+                    "@schedule.production.finding.dependencyOnInactiveLine.message";
+            case "TARGET_UNREACHABLE" -> "@schedule.production.finding.targetUnreachable.message";
+            case "SHARED_MATERIAL_WITHOUT_RESERVATION" ->
+                    "@schedule.production.finding.sharedMaterialWithoutReservation.message";
             case "CONTRACT_MAX_NOT_REPRESENTABLE" ->
-                    "A contract maximum cannot be represented exactly using Plan Core's minute-based load units.";
-            default -> "Planning input " + code + " requires review.";
+                    "@schedule.finding.planCore.contractMaxNotRepresentable.message";
+            default -> "@schedule.finding.planCore.planningInputRequiresReview.message";
         };
     }
 

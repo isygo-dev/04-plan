@@ -57,6 +57,7 @@ public class ScheduleArchiveView extends Div {
     private final Button nextPage = new Button(VaadinIcon.CHEVRON_RIGHT.create());
     private final Span pageLabel = new Span();
     private final Div detail = new Div();
+    private final Span archiveCount = new Span();
     private List<ScheduleArchiveSummaryDto> items = new ArrayList<>();
     private Long selectedId;
     private String criteria = "";
@@ -102,14 +103,27 @@ public class ScheduleArchiveView extends Div {
 
         Span sidebarTitle = new Span(I18n.t("schedule.archive.view.sidebar"));
         sidebarTitle.addClassName("schedule-sidebar__title");
+        archiveCount.addClassName("schedule-tab__count");
+        Div sidebarHeader = ScheduleWidgets.box("schedule-sidebar__header");
+        sidebarHeader.add(sidebarTitle, archiveCount);
         Div sidebarList = ScheduleWidgets.box("schedule-sidebar__list");
-        sidebarList.add(filterBar, archiveList, pagination);
+        sidebarList.add(archiveList, pagination);
         Div sidebar = ScheduleWidgets.box("schedule-sidebar");
-        sidebar.add(sidebarTitle, sidebarList);
+        sidebar.add(sidebarHeader, sidebarList);
         detail.addClassName("schedule-main");
         Div workspace = ScheduleWidgets.box("schedule-workspace");
         workspace.add(sidebar, detail);
-        add(workspace);
+        Button toggleList = new Button(VaadinIcon.LIST.create(),
+                event -> workspace.getElement().getClassList().set("schedule-workspace--focus",
+                        !workspace.getElement().getClassList().contains("schedule-workspace--focus")));
+        toggleList.addThemeVariants(ButtonVariant.LUMO_ICON);
+        toggleList.addClassName("schedule-toolbar__toggle");
+        toggleList.setTooltipText(I18n.t("schedule.view.toggleList"));
+        toggleList.setAriaLabel(I18n.t("schedule.view.toggleList"));
+        Div toolbar = ScheduleWidgets.box("schedule-toolbar");
+        toolbar.addClassName("schedule-toolbar--no-site");
+        toolbar.add(toggleList, filterBar);
+        add(toolbar, workspace);
         refresh();
     }
 
@@ -124,6 +138,7 @@ public class ScheduleArchiveView extends Div {
             if (page >= totalPages) {
                 page = totalPages - 1;
             }
+            archiveCount.setText(String.valueOf(result == null ? 0 : result.getTotalElements()));
             updatePagination();
             if (selectedId != null && items.stream().noneMatch(value -> Objects.equals(value.id(), selectedId))) {
                 selectedId = null;
@@ -151,6 +166,7 @@ public class ScheduleArchiveView extends Div {
         previousPage.setEnabled(page > 0);
         nextPage.setEnabled(page + 1 < totalPages);
         pageLabel.setText((page + 1) + " / " + totalPages);
+        previousPage.getParent().ifPresent(pagination -> pagination.setVisible(totalPages > 1));
     }
 
     private void renderList() {

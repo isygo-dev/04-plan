@@ -955,8 +955,9 @@ public class ScheduleProductionAnalyticsService {
             case "DEPENDENCY_NOT_MET" -> "Review the upstream line status and its dependency configuration.";
             case "NO_QUALIFIED_STAFF" -> "@schedule.production.explanation.noQualifiedStaff.action";
             case "STAFF_ABSENT" -> "@schedule.production.explanation.staffAbsent.action";
-            case "LINE_SHIFT_NOT_OPERABLE" ->
-                    "Review the machine/operator profile and machine requirements for this shift.";
+            case "LINE_SHIFT_NOT_OPERABLE", "MACHINE_WITHOUT_OPERATOR_PROFILE",
+                    "ALTERNATIVE_MACHINES_PROFILE_MISMATCH" ->
+                    "@schedule.production.finding.lineShiftNotOperable.action";
             case "LINE_EVENT_UNAVAILABLE" -> "Review the production event that blocks this line or resource.";
             default -> "Review the underlying planning finding before changing the schedule.";
         };

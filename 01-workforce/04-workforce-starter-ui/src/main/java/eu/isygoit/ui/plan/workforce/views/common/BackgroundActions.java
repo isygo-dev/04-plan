@@ -129,7 +129,7 @@ public class BackgroundActions {
                 } else {
                     onFailure.accept(error);
                 }
-                ComponentUtil.fireEvent(ui, new Completed(ui));
+                ComponentUtil.fireEvent(ui, new Completed(ui, key));
             });
         } catch (UIDetachedException exception) {
             log.debug("Background action {} ended after its page was closed", key);
@@ -183,8 +183,16 @@ public class BackgroundActions {
     }
 
     public static final class Completed extends ComponentEvent<UI> {
-        private Completed(UI source) {
+        private final String key;
+
+        private Completed(UI source, String key) {
             super(source, false);
+            this.key = key;
+        }
+
+        /** The key the action was submitted with. */
+        public String key() {
+            return key;
         }
     }
 }
