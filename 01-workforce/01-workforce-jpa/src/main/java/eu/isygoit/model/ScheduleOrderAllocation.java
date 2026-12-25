@@ -1,5 +1,6 @@
 package eu.isygoit.model;
 
+import eu.isygoit.annotation.Criteria;
 import eu.isygoit.constants.TenantConstants;
 import eu.isygoit.model.jakarta.AuditableEntity;
 import eu.isygoit.model.schema.SchemaColumnConstantName;
@@ -63,27 +64,33 @@ public class ScheduleOrderAllocation extends AuditableEntity<Long> implements IT
     @Column(name = SchemaColumnConstantName.C_ORDER_ID, nullable = false)
     private Long orderId;
 
+    @Criteria
     @Column(name = SchemaColumnConstantName.C_ORDER_CODE, length = 100)
     private String orderCode;
 
+    @Criteria
     @Column(name = SchemaColumnConstantName.C_ORDER_REFERENCE, length = 150)
     private String orderReference;
 
     @Column(name = SchemaColumnConstantName.C_PROJECT_ID)
     private Long projectId;
 
+    @Criteria
     @Column(name = SchemaColumnConstantName.C_PROJECT_NAME, length = 150)
     private String projectName;
 
     @Column(name = SchemaColumnConstantName.C_LINE_ID, nullable = false)
     private Long lineId;
 
+    @Criteria
     @Column(name = SchemaColumnConstantName.C_LINE_CODE, length = 20)
     private String lineCode;
 
+    @Criteria
     @Column(name = SchemaColumnConstantName.C_LINE_NAME, length = 100)
     private String lineName;
 
+    @Criteria
     @Column(name = SchemaColumnConstantName.C_PRIORITY, length = 20)
     private String priority;
 
@@ -101,9 +108,11 @@ public class ScheduleOrderAllocation extends AuditableEntity<Long> implements IT
     @Column(name = SchemaColumnConstantName.C_PLANNED_QUANTITY, nullable = false)
     private Long plannedQuantity = 0L;
 
+    @Criteria
     @Column(name = SchemaColumnConstantName.C_DUE_DATE, nullable = false)
     private LocalDate dueDate;
 
+    @Criteria
     @Column(name = SchemaColumnConstantName.C_PLANNED_FINISH_DATE)
     private LocalDate plannedFinishDate;
 
@@ -112,4 +121,3 @@ public class ScheduleOrderAllocation extends AuditableEntity<Long> implements IT
     @Column(name = SchemaColumnConstantName.C_LATE_DAYS, nullable = false)
     private Long lateDays = 0L;
 }
-

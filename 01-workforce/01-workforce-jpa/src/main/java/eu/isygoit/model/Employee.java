@@ -98,9 +98,11 @@ public class Employee extends AuditableEntity<Long>
             length = IEnumEmployeeStatus.STR_ENUM_SIZE, nullable = false)
     private IEnumEmployeeStatus.Types status;
 
+    @Criteria
     @Column(name = SchemaColumnConstantName.C_START_DATE)
     private LocalDate entryDate;
 
+    @Criteria
     @Column(name = SchemaColumnConstantName.C_END_DATE)
     private LocalDate exitDate;
 

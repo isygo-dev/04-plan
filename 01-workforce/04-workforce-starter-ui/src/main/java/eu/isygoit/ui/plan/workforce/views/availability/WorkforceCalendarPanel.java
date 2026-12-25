@@ -4,6 +4,7 @@ import com.vaadin.flow.component.Component;
 import com.vaadin.flow.component.grid.Grid;
 import com.vaadin.flow.component.icon.VaadinIcon;
 import eu.isygoit.dto.data.WorkforceCalendarEntryDto;
+import eu.isygoit.enums.CalendarEntryType;
 import eu.isygoit.i18n.I18n;
 import eu.isygoit.plan.feign.workforce.WorkforceCalendarFeignService;
 import eu.isygoit.ui.plan.workforce.views.common.WorkforceEnumTag;
@@ -21,7 +22,9 @@ final class WorkforceCalendarPanel extends WorkforceAvailabilityPanel<WorkforceC
             Consumer<WorkforceCalendarEntryDto> editAction) {
         super("workforce.availability.tab.calendar", "workforce.calendar.add",
                 service::findAll, service::findAllFilteredByCriteria, service::getAnnotatedCriteria,
-                WorkforceCalendarPanel::matches, createAction);
+                WorkforceCalendarPanel::matches, createAction,
+                java.util.Map.of("type", CalendarEntryType.class),
+                java.util.Map.of("type", "workforce.calendar.type"));
         this.editAction = editAction;
         initPaginatedView();
     }

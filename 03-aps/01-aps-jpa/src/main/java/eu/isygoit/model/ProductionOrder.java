@@ -124,6 +124,7 @@ public class ProductionOrder extends AuditableEntity<Long> implements ITenantAss
     @Column(name = SchemaColumnConstantName.C_QUANTITY, nullable = false)
     private Long quantity;
 
+    @Criteria
     @Column(name = SchemaColumnConstantName.C_DUE_DATE, nullable = false)
     private LocalDate dueDate;
 
@@ -148,7 +149,7 @@ public class ProductionOrder extends AuditableEntity<Long> implements ITenantAss
 
     @Builder.Default
     @ColumnDefault("true")
+    @Criteria
     @Column(name = SchemaColumnConstantName.C_ACTIVE, nullable = false)
     private Boolean active = true;
 }
-

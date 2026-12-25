@@ -8,6 +8,8 @@ import com.vaadin.flow.spring.annotation.RouteScope;
 import com.vaadin.flow.spring.annotation.SpringComponent;
 import eu.isygoit.dto.common.PaginatedResponseDto;
 import eu.isygoit.dto.data.ProductionOrderDto;
+import eu.isygoit.enums.ProductionOrderStatus;
+import eu.isygoit.enums.ProductionPriority;
 import eu.isygoit.i18n.I18n;
 import eu.isygoit.plan.feign.aps.ProductionLineFeignService;
 import eu.isygoit.plan.feign.aps.ProductionOrderFeignService;
@@ -63,6 +65,14 @@ public class ProductionOrderView extends AbstractPaginatedView<ProductionOrderDt
     @Override
     protected Map<String, String> fetchCriteriaMetadata() {
         return ApsCriteriaSupport.fetchMetadata(service::getAnnotatedCriteria);
+    }
+
+    @Override
+    protected Component buildAdditionalToolbar() {
+        return ApsCriteriaSupport.createFilterBar(fetchCriteriaMetadata(),
+                Map.of("priority", ProductionPriority.class, "status", ProductionOrderStatus.class),
+                Map.of("priority", "aps.priority", "status", "aps.order.status"),
+                this::applyCriteria, this::clearCriteria);
     }
 
     @Override

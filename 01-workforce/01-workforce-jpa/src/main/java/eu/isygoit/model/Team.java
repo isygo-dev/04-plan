@@ -115,7 +115,7 @@ public class Team extends AuditableEntity<Long> implements ITenantAssignable, IC
 
     @Builder.Default
     @ColumnDefault("true")
+    @Criteria
     @Column(name = SchemaColumnConstantName.C_ACTIVE, nullable = false)
     private Boolean active = true;
 }
-

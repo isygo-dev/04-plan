@@ -1,5 +1,6 @@
 package eu.isygoit.model;
 
+import eu.isygoit.annotation.Criteria;
 import eu.isygoit.constants.TenantConstants;
 import eu.isygoit.model.jakarta.AuditableEntity;
 import eu.isygoit.model.schema.SchemaColumnConstantName;
@@ -59,15 +60,18 @@ public class ScheduleLineRun extends AuditableEntity<Long> implements ITenantAss
     @Column(name = SchemaColumnConstantName.C_LINE_ID, nullable = false)
     private Long lineId;
 
+    @Criteria
     @Column(name = SchemaColumnConstantName.C_LINE_CODE, length = 20)
     private String lineCode;
 
+    @Criteria
     @Column(name = SchemaColumnConstantName.C_LINE_NAME, length = 100)
     private String lineName;
 
     @Column(name = SchemaColumnConstantName.C_PROJECT_ID)
     private Long projectId;
 
+    @Criteria
     @Column(name = SchemaColumnConstantName.C_WORK_DATE, nullable = false)
     private LocalDate workDate;
 
@@ -95,4 +99,3 @@ public class ScheduleLineRun extends AuditableEntity<Long> implements ITenantAss
     @Column(name = SchemaColumnConstantName.C_SOURCE_TASK_ID, length = 200)
     private String sourceTaskId;
 }
-

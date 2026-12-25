@@ -8,6 +8,7 @@ import com.vaadin.flow.spring.annotation.RouteScope;
 import com.vaadin.flow.spring.annotation.SpringComponent;
 import eu.isygoit.dto.common.PaginatedResponseDto;
 import eu.isygoit.dto.data.MachineShiftRequirementDto;
+import eu.isygoit.enums.CoverageDayType;
 import eu.isygoit.i18n.I18n;
 import eu.isygoit.ui.plan.workforce.views.common.dialog.WorkforceEntityDetailsDialog;
 import eu.isygoit.plan.feign.workforce.MachineFeignService;
@@ -15,6 +16,7 @@ import eu.isygoit.plan.feign.workforce.MachineShiftRequirementFeignService;
 import eu.isygoit.plan.feign.workforce.QualificationFeignService;
 import eu.isygoit.plan.feign.workforce.ShiftTemplateFeignService;
 import eu.isygoit.plan.feign.workforce.SkillFeignService;
+import eu.isygoit.ui.common.filters.FilterBar;
 import eu.isygoit.ui.common.view.AbstractPaginatedView;
 import eu.isygoit.ui.plan.workforce.layout.WorkforceMainLayout;
 import eu.isygoit.ui.plan.workforce.views.common.WorkforceCriteriaSupport;
@@ -66,6 +68,21 @@ public class MachineShiftRequirementView extends AbstractPaginatedView<MachineSh
     @Override
     protected Map<String, String> fetchCriteriaMetadata() {
         return WorkforceCriteriaSupport.fetchMetadata(service::getAnnotatedCriteria);
+    }
+
+    @Override
+    protected Component buildAdditionalToolbar() {
+        Map<String, String> criteria = fetchCriteriaMetadata();
+        if (criteria == null || criteria.isEmpty()) {
+            return null;
+        }
+        FilterBar filterBar = new FilterBar(criteria, List.of(),
+                Map.of("dayType", CoverageDayType.class));
+        filterBar.addClassName("management-filter-bar");
+        filterBar.setEnumLabelPrefix("dayType", "coverage.dayType");
+        filterBar.setOnApply(this::applyCriteria);
+        filterBar.setOnClear(this::clearCriteria);
+        return filterBar;
     }
 
     @Override

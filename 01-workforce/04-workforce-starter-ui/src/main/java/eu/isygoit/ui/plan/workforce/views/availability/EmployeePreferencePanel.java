@@ -19,7 +19,7 @@ final class EmployeePreferencePanel extends WorkforceAvailabilityPanel<EmployeeP
             Consumer<EmployeePreferenceDto> editAction) {
         super("workforce.availability.tab.preferences", "workforce.preference.add",
                 service::findAll, service::findAllFilteredByCriteria, service::getAnnotatedCriteria,
-                EmployeePreferencePanel::matches, createAction);
+                EmployeePreferencePanel::matches, createAction, java.util.Map.of(), java.util.Map.of());
         this.editAction = editAction;
         initPaginatedView();
     }

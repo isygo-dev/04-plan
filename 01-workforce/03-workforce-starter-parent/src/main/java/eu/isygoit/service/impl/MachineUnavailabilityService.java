@@ -1,15 +1,23 @@
 package eu.isygoit.service.impl;
 
 import eu.isygoit.dto.data.MachineUnavailabilityDto;
+import eu.isygoit.dto.common.CriteriaFieldDto;
+import eu.isygoit.dto.common.PaginatedResponseDto;
 import eu.isygoit.exception.BadRequestException;
 import eu.isygoit.exception.ObjectNotFoundException;
+import eu.isygoit.helper.CriteriaHelper;
 import eu.isygoit.model.Machine;
 import eu.isygoit.model.MachineUnavailability;
 import eu.isygoit.repository.MachineRepository;
 import eu.isygoit.repository.MachineUnavailabilityRepository;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Sort;
+import org.springframework.data.jpa.domain.Specification;
 
+import java.time.LocalDate;
 import java.util.List;
 import java.util.Objects;
 
@@ -33,6 +41,44 @@ public class MachineUnavailabilityService {
                         && Objects.equals(value.getMachine().getSite().getId(), siteId))
                 .filter(value -> machineId == null || Objects.equals(value.getMachine().getId(), machineId))
                 .map(MachineUnavailabilityService::toDto).toList();
+    }
+
+    @Transactional(readOnly = true)
+    public PaginatedResponseDto<MachineUnavailabilityDto> findAllFilteredByCriteria(
+            String tenant, String criteria, int page, int size, Long siteId, Long machineId,
+            LocalDate fromDate, LocalDate toDate) {
+        Specification<MachineUnavailability> specification =
+                WorkforceCriteriaSpecification.build(tenant, criteria, MachineUnavailability.class);
+        specification = specification.and((root, query, builder) -> {
+            var predicates = new java.util.ArrayList<jakarta.persistence.criteria.Predicate>();
+            if (siteId != null) {
+                predicates.add(builder.equal(root.get("machine").get("site").get("id"), siteId));
+            }
+            if (machineId != null) {
+                predicates.add(builder.equal(root.get("machine").get("id"), machineId));
+            }
+            if (fromDate != null) {
+                predicates.add(builder.greaterThanOrEqualTo(root.get("endsAt"), fromDate.atStartOfDay()));
+            }
+            if (toDate != null) {
+                predicates.add(builder.lessThan(root.get("startsAt"), toDate.plusDays(1).atStartOfDay()));
+            }
+            return builder.and(predicates.toArray(jakarta.persistence.criteria.Predicate[]::new));
+        });
+        Page<MachineUnavailabilityDto> result = unavailabilities.findAll(specification,
+                        PageRequest.of(page, size, Sort.by(Sort.Order.asc("startsAt"), Sort.Order.asc("id"))))
+                .map(MachineUnavailabilityService::toDto);
+        return PaginatedResponseDto.<MachineUnavailabilityDto>builder()
+                .content(result.getContent())
+                .totalElements(result.getTotalElements())
+                .totalPages(result.getTotalPages())
+                .pageNumber(result.getNumber())
+                .pageSize(result.getSize())
+                .build();
+    }
+
+    public List<CriteriaFieldDto> getAnnotatedCriteria() {
+        return CriteriaHelper.getCriteriaData(MachineUnavailability.class);
     }
 
     public MachineUnavailabilityDto create(String tenant, MachineUnavailabilityDto request) {

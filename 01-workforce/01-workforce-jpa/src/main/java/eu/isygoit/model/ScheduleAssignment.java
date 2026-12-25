@@ -1,5 +1,6 @@
 package eu.isygoit.model;
 
+import eu.isygoit.annotation.Criteria;
 import eu.isygoit.constants.TenantConstants;
 import eu.isygoit.enums.ScheduleAssignmentOrigin;
 import eu.isygoit.model.jakarta.AuditableEntity;
@@ -69,6 +70,7 @@ public class ScheduleAssignment extends AuditableEntity<Long> implements ITenant
     @JoinColumn(name = SchemaColumnConstantName.C_SHIFT_TEMPLATE_ID, nullable = false)
     private ShiftTemplate shiftTemplate;
 
+    @Criteria
     @Column(name = SchemaColumnConstantName.C_WORK_DATE, nullable = false)
     private LocalDate workDate;
 
@@ -87,6 +89,7 @@ public class ScheduleAssignment extends AuditableEntity<Long> implements ITenant
     @Column(name = SchemaColumnConstantName.C_LOCKED, nullable = false)
     @ColumnDefault("false")
     @Builder.Default
+    @Criteria
     private Boolean locked = false;
 
     /**
@@ -98,10 +101,10 @@ public class ScheduleAssignment extends AuditableEntity<Long> implements ITenant
     @Builder.Default
     private Integer breakOffsetMinutes = 0;
 
+    @Criteria
     @Enumerated(EnumType.STRING)
     @Column(name = SchemaColumnConstantName.C_ORIGIN, nullable = false, length = 20)
     @ColumnDefault("'SOLVER'")
     @Builder.Default
     private ScheduleAssignmentOrigin origin = ScheduleAssignmentOrigin.SOLVER;
 }
-

@@ -101,7 +101,7 @@ public class Position extends AuditableEntity<Long> implements ITenantAssignable
 
     @Builder.Default
     @ColumnDefault("true")
+    @Criteria
     @Column(name = SchemaColumnConstantName.C_ACTIVE, nullable = false)
     private Boolean active = true;
 }
-

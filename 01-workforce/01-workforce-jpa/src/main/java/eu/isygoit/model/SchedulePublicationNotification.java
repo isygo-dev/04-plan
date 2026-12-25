@@ -1,5 +1,6 @@
 package eu.isygoit.model;
 
+import eu.isygoit.annotation.Criteria;
 import eu.isygoit.constants.TenantConstants;
 import eu.isygoit.model.jakarta.AuditableEntity;
 import eu.isygoit.model.schema.SchemaColumnConstantName;
@@ -74,4 +75,3 @@ public class SchedulePublicationNotification extends AuditableEntity<Long> imple
     @Column(name = SchemaColumnConstantName.C_READ_AT)
     private Instant readAt;
 }
-

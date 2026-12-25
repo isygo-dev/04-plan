@@ -1,5 +1,6 @@
 package eu.isygoit.model;
 
+import eu.isygoit.annotation.Criteria;
 import eu.isygoit.constants.TenantConstants;
 import eu.isygoit.model.jakarta.AuditableEntity;
 import eu.isygoit.model.schema.SchemaColumnConstantName;
@@ -61,6 +62,7 @@ public class SchedulePublication extends AuditableEntity<Long> implements ITenan
             foreignKey = @ForeignKey(name = SchemaFkConstantName.FK_WORKFORCE_PUBLICATION_SCHEDULE))
     private Schedule schedule;
 
+    @Criteria
     @Column(name = SchemaColumnConstantName.C_VERSION, nullable = false)
     private Integer version;
 
@@ -76,4 +78,3 @@ public class SchedulePublication extends AuditableEntity<Long> implements ITenan
     @Column(name = SchemaColumnConstantName.C_SNAPSHOT_JSON, nullable = false, length = 1000000)
     private String snapshotJson;
 }
-

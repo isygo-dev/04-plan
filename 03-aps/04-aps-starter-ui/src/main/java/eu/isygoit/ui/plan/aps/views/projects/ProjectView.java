@@ -8,6 +8,7 @@ import com.vaadin.flow.spring.annotation.RouteScope;
 import com.vaadin.flow.spring.annotation.SpringComponent;
 import eu.isygoit.dto.common.PaginatedResponseDto;
 import eu.isygoit.dto.data.ProjectDto;
+import eu.isygoit.enums.ProductionPriority;
 import eu.isygoit.i18n.I18n;
 import eu.isygoit.plan.feign.aps.ProjectFeignService;
 import eu.isygoit.plan.feign.workforce.SiteFeignService;
@@ -58,6 +59,14 @@ public class ProjectView extends AbstractPaginatedView<ProjectDto> {
     @Override
     protected Map<String, String> fetchCriteriaMetadata() {
         return ApsCriteriaSupport.fetchMetadata(service::getAnnotatedCriteria);
+    }
+
+    @Override
+    protected Component buildAdditionalToolbar() {
+        return ApsCriteriaSupport.createFilterBar(fetchCriteriaMetadata(),
+                Map.of("priority", ProductionPriority.class),
+                Map.of("priority", "aps.priority"),
+                this::applyCriteria, this::clearCriteria);
     }
 
     @Override

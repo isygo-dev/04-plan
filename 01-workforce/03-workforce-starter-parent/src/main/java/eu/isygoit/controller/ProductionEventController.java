@@ -4,6 +4,7 @@ import eu.isygoit.annotation.InjectMapperAndService;
 import eu.isygoit.api.ProductionEventServiceApi;
 import eu.isygoit.com.rest.controller.ResponseFactory;
 import eu.isygoit.com.rest.controller.impl.tenancy.MappedCrudTenantController;
+import eu.isygoit.dto.common.PaginatedResponseDto;
 import eu.isygoit.dto.data.ProductionEventDto;
 import eu.isygoit.exception.handler.WorkforceExceptionHandler;
 import eu.isygoit.mapper.ProductionEventMapper;
@@ -39,6 +40,22 @@ public class ProductionEventController extends MappedCrudTenantController<Long, 
         return ResponseEntity.ok(eventService.listBySchedule(tenant, scheduleId).stream()
                 .map(eventMapper::entityToDto)
                 .toList());
+    }
+
+    @Override
+    public ResponseEntity<PaginatedResponseDto<ProductionEventDto>> findByScheduleFiltered(
+            Long scheduleId, String criteria, Integer page, Integer size) {
+        String tenant = requestContextService().getCurrentContext().getSenderTenant();
+        var result = eventService.findByScheduleFiltered(tenant, scheduleId, criteria,
+                page == null ? 0 : page, size == null ? 20 : size);
+        var content = result.getContent().stream().map(eventMapper::entityToDto).toList();
+        return ResponseEntity.ok(PaginatedResponseDto.<ProductionEventDto>builder()
+                .content(content)
+                .totalElements(result.getTotalElements())
+                .totalPages(result.getTotalPages())
+                .pageNumber(result.getNumber())
+                .pageSize(result.getSize())
+                .build());
     }
 
     @Override

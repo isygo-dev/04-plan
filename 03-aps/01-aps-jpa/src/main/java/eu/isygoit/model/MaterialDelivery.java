@@ -1,5 +1,6 @@
 package eu.isygoit.model;
 
+import eu.isygoit.annotation.Criteria;
 import eu.isygoit.constants.TenantConstants;
 import eu.isygoit.enums.MaterialDeliveryStatus;
 import eu.isygoit.model.jakarta.AuditableEntity;
@@ -74,6 +75,7 @@ public class MaterialDelivery extends AuditableEntity<Long> implements ITenantAs
             updatable = false, nullable = false)
     private String tenant;
 
+    @Criteria
     @Column(name = SchemaColumnConstantName.C_DELIVERY_REFERENCE, length = 100, nullable = false)
     private String reference;
 
@@ -82,18 +84,21 @@ public class MaterialDelivery extends AuditableEntity<Long> implements ITenantAs
             foreignKey = @ForeignKey(name = SchemaFkConstantName.FK_MATERIAL_DELIVERY_REF_MATERIAL))
     private Material material;
 
+    @Criteria
     @Column(name = SchemaColumnConstantName.C_DELIVERY_DATE, nullable = false)
     private LocalDate deliveryDate;
 
     @Column(name = SchemaColumnConstantName.C_SHIFT_TEMPLATE_ID)
     private Long shiftTemplateId;
 
+    @Criteria
     @Column(name = SchemaColumnConstantName.C_SHIFT_NAME, length = SchemaConstantSize.S_NAME)
     private String shiftName;
 
     @Column(name = SchemaColumnConstantName.C_QUANTITY, precision = 19, scale = 4, nullable = false)
     private BigDecimal quantity;
 
+    @Criteria
     @Enumerated(EnumType.STRING)
     @Column(name = SchemaColumnConstantName.C_DELIVERY_STATUS, length = 20, nullable = false)
     private MaterialDeliveryStatus status;
@@ -103,4 +108,3 @@ public class MaterialDelivery extends AuditableEntity<Long> implements ITenantAs
     @Column(name = SchemaColumnConstantName.C_DELAY_HOURS, nullable = false)
     private Integer delayHours = 0;
 }
-

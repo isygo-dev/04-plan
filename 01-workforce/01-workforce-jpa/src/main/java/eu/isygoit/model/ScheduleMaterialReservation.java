@@ -1,5 +1,6 @@
 package eu.isygoit.model;
 
+import eu.isygoit.annotation.Criteria;
 import eu.isygoit.constants.TenantConstants;
 import eu.isygoit.model.jakarta.AuditableEntity;
 import eu.isygoit.model.schema.SchemaColumnConstantName;
@@ -66,19 +67,22 @@ public class ScheduleMaterialReservation extends AuditableEntity<Long> implement
     @Column(name = SchemaColumnConstantName.C_MATERIAL_ID, nullable = false)
     private Long materialId;
 
+    @Criteria
     @Column(name = SchemaColumnConstantName.C_PROJECT_NAME, length = 150)
     private String projectName;
 
+    @Criteria
     @Column(name = SchemaColumnConstantName.C_MATERIAL_NAME, length = 100)
     private String materialName;
 
+    @Criteria
     @Column(name = SchemaColumnConstantName.C_UNIT, length = 30)
     private String unit;
 
+    @Criteria
     @Column(name = SchemaColumnConstantName.C_RESERVATION_DATE, nullable = false)
     private LocalDate reservationDate;
 
     @Column(name = SchemaColumnConstantName.C_QUANTITY, precision = 19, scale = 4, nullable = false)
     private BigDecimal quantity;
 }
-

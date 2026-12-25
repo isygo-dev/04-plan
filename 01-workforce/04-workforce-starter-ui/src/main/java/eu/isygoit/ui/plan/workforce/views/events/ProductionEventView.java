@@ -19,6 +19,7 @@ import eu.isygoit.dto.data.ProductionEventDto;
 import eu.isygoit.dto.data.ScheduleMetricsDto;
 import eu.isygoit.dto.data.ScheduleProductionOrderMetricDto;
 import eu.isygoit.dto.data.ScheduleDto;
+import eu.isygoit.dto.common.PaginatedResponseDto;
 import eu.isygoit.enums.ProductionEventStatus;
 import eu.isygoit.enums.ProductionEventType;
 import eu.isygoit.i18n.I18n;
@@ -29,16 +30,17 @@ import eu.isygoit.plan.feign.workforce.ProductionEventFeignService;
 import eu.isygoit.plan.feign.workforce.ScheduleFeignService;
 import eu.isygoit.plan.feign.workforce.TeamFeignService;
 import eu.isygoit.ui.common.component.PageHeader;
+import eu.isygoit.ui.common.filters.FilterBar;
 import eu.isygoit.ui.common.notification.AppNotifications;
 import eu.isygoit.ui.plan.workforce.layout.WorkforceMainLayout;
 import eu.isygoit.ui.plan.workforce.views.common.BackgroundActions;
 import eu.isygoit.ui.plan.workforce.views.common.WorkforceListCard;
+import eu.isygoit.ui.plan.workforce.views.common.WorkforceCriteriaSupport;
 import eu.isygoit.ui.plan.workforce.views.events.dialog.ProductionScenarioBatchDialog;
 import jakarta.annotation.security.PermitAll;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.ResponseEntity;
 
-import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Locale;
 import java.util.Objects;
@@ -58,8 +60,16 @@ public class ProductionEventView extends Div {
     private final ApsProductionModelFeignService productionModels;
     private final ComboBox<ScheduleDto> schedule = new ComboBox<>(I18n.t("production.event.field.schedule"));
     private final Div eventCards = WorkforceListCard.collection();
+    private final FilterBar filterBar;
+    private final Button previousPage = new Button(VaadinIcon.CHEVRON_LEFT.create());
+    private final Button nextPage = new Button(VaadinIcon.CHEVRON_RIGHT.create());
+    private final Span pageLabel = new Span();
     private final Div simulationResults = new Div();
     private List<ProductionEventDto> loadedEvents = List.of();
+    private String criteria = "";
+    private int page;
+    private int totalPages = 1;
+    private static final int PAGE_SIZE = 20;
     private Long pendingScenarioScheduleId;
     private Integer pendingScenarioTimeLimit;
     private final BackgroundActions background;
@@ -77,6 +87,23 @@ public class ProductionEventView extends Div {
         this.teams = teams;
         this.productionModels = productionModels;
         addClassNames("management-view", "administration-view", "production-event-view");
+        filterBar = new FilterBar(WorkforceCriteriaSupport.fetchMetadata(events::getAnnotatedCriteria),
+                List.of(), java.util.Map.of(
+                "type", ProductionEventType.class,
+                "status", ProductionEventStatus.class));
+        filterBar.setEnumLabelPrefix("type", "production.event.type");
+        filterBar.setEnumLabelPrefix("status", "production.event.status");
+        filterBar.addClassName("management-filter-bar");
+        filterBar.setOnApply(value -> {
+            criteria = value;
+            page = 0;
+            refreshEvents();
+        });
+        filterBar.setOnClear(() -> {
+            criteria = "";
+            page = 0;
+            refreshEvents();
+        });
         Button create = new Button(I18n.t("production.event.action.report"), VaadinIcon.PLUS.create(),
                 click -> createEvent());
         create.addThemeVariants(ButtonVariant.LUMO_PRIMARY);
@@ -86,12 +113,29 @@ public class ProductionEventView extends Div {
                 .withAction(new Div(create, refresh)));
         Div eventZone = new Div();
         eventZone.addClassName("production-event-view__events");
-        eventZone.add(new H3(I18n.t("production.event.events.title")), eventCards);
+        previousPage.addClickListener(event -> {
+            if (page > 0) {
+                page--;
+                refreshEvents();
+            }
+        });
+        nextPage.addClickListener(event -> {
+            if (page + 1 < totalPages) {
+                page++;
+                refreshEvents();
+            }
+        });
+        Div pagination = new Div(previousPage, pageLabel, nextPage);
+        pagination.addClassName("workforce-pagination");
+        eventZone.add(new H3(I18n.t("production.event.events.title")), filterBar, eventCards, pagination);
         simulationResults.addClassName("production-event-view__results");
         schedule.setWidthFull();
         schedule.setItemLabelGenerator(value -> value.code() + " · " + value.siteName()
                 + " · " + value.startDate() + " – " + value.endDate());
-        schedule.addValueChangeListener(event -> refreshEvents());
+        schedule.addValueChangeListener(event -> {
+            page = 0;
+            refreshEvents();
+        });
         add(schedule, eventZone, simulationResults);
         loadSchedules();
     }
@@ -194,15 +238,24 @@ public class ProductionEventView extends Div {
         eventCards.removeAll();
         if (selected == null) {
             loadedEvents = List.of();
+            totalPages = 1;
+            updatePagination();
             eventCards.add(WorkforceListCard.state(VaadinIcon.INFO_CIRCLE_O,
                     I18n.t("production.event.empty.title"), I18n.t("production.event.empty.description"), false));
             refreshSimulationResults(null);
             return;
         }
         try {
-            ResponseEntity<List<ProductionEventDto>> response = events.listBySchedule(selected.id());
-            List<ProductionEventDto> items = response == null || response.getBody() == null
-                    ? List.of() : response.getBody();
+            ResponseEntity<PaginatedResponseDto<ProductionEventDto>> response =
+                    events.findByScheduleFiltered(selected.id(), criteria, page, PAGE_SIZE);
+            PaginatedResponseDto<ProductionEventDto> result = response == null ? null : response.getBody();
+            List<ProductionEventDto> items = result == null || result.getContent() == null
+                    ? List.of() : result.getContent();
+            totalPages = result == null ? 1 : Math.max(1, result.getTotalPages());
+            if (page >= totalPages) {
+                page = totalPages - 1;
+            }
+            updatePagination();
             loadedEvents = items;
             if (items.isEmpty()) {
                 eventCards.add(WorkforceListCard.state(VaadinIcon.INFO_CIRCLE_O,
@@ -218,6 +271,12 @@ public class ProductionEventView extends Div {
                     I18n.t("production.event.error.load"), I18n.t("workforce.common.error.retry"), true));
         }
         refreshSimulationResults(selected);
+    }
+
+    private void updatePagination() {
+        previousPage.setEnabled(page > 0);
+        nextPage.setEnabled(page + 1 < totalPages);
+        pageLabel.setText((page + 1) + " / " + totalPages);
     }
 
     private void refreshSimulationResults(ScheduleDto selected) {

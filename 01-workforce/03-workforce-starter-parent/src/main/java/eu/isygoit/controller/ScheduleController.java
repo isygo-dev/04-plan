@@ -74,6 +74,19 @@ public class ScheduleController extends ControllerUtils implements ScheduleServi
     }
 
     @Override
+    public ResponseEntity<eu.isygoit.dto.common.PaginatedResponseDto<ScheduleDto>> findAllFilteredByCriteria(
+            String criteria, Integer page, Integer size, Long siteId) {
+        return ResponseEntity.ok(schedules.findAllFilteredByCriteria(
+                requestContextService().getCurrentContext().getSenderTenant(), criteria,
+                page == null ? 0 : page, size == null ? 20 : size, siteId));
+    }
+
+    @Override
+    public ResponseEntity<List<eu.isygoit.dto.common.CriteriaFieldDto>> getAnnotatedCriteria() {
+        return ResponseEntity.ok(schedules.getAnnotatedCriteria());
+    }
+
+    @Override
     public ResponseEntity<ScheduleDto> get(Long id) {
         return ResponseEntity.ok(schedules.get(requestContextService().getCurrentContext().getSenderTenant(), id));
     }

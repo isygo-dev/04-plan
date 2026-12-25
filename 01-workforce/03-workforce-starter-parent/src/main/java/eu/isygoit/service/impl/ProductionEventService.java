@@ -19,6 +19,9 @@ import eu.isygoit.repository.TeamRepository;
 import eu.isygoit.service.IProductionEventService;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Sort;
 
 import java.util.Objects;
 
@@ -82,6 +85,18 @@ public class ProductionEventService extends CrudTenantService<Long, ProductionEv
         schedules.findByTenantIgnoreCaseAndId(tenant, scheduleId)
                 .orElseThrow(() -> new ObjectNotFoundException("Schedule not found."));
         return events.findByTenantIgnoreCaseAndScheduleIdOrderByOccurredAtDesc(tenant, scheduleId);
+    }
+
+    @Transactional(readOnly = true)
+    public Page<ProductionEvent> findByScheduleFiltered(
+            String tenant, Long scheduleId, String criteria, int page, int size) {
+        schedules.findByTenantIgnoreCaseAndId(tenant, scheduleId)
+                .orElseThrow(() -> new ObjectNotFoundException("Schedule not found."));
+        org.springframework.data.jpa.domain.Specification<ProductionEvent> specification =
+                WorkforceCriteriaSpecification.build(tenant, criteria, ProductionEvent.class)
+                .and((root, query, builder) -> builder.equal(root.get("schedule").get("id"), scheduleId));
+        return events.findAll(specification,
+                PageRequest.of(page, size, Sort.by(Sort.Order.desc("occurredAt"), Sort.Order.desc("id"))));
     }
 
     @Override

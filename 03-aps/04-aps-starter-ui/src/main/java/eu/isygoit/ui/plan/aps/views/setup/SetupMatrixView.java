@@ -19,8 +19,10 @@ import eu.isygoit.plan.feign.aps.ProductionLineFeignService;
 import eu.isygoit.plan.feign.aps.SetupMatrixEntryFeignService;
 import eu.isygoit.plan.feign.workforce.SiteFeignService;
 import eu.isygoit.ui.common.component.PageHeader;
+import eu.isygoit.ui.common.filters.FilterBar;
 import eu.isygoit.ui.common.notification.AppNotifications;
 import eu.isygoit.ui.plan.aps.layout.ApsMainLayout;
+import eu.isygoit.ui.plan.aps.views.common.ApsCriteriaSupport;
 import eu.isygoit.ui.plan.aps.views.common.ApsFieldHelp;
 import eu.isygoit.ui.plan.aps.views.common.ApsGridColumns;
 import eu.isygoit.ui.plan.aps.views.common.ServiceErrors;
@@ -28,6 +30,7 @@ import jakarta.annotation.security.PermitAll;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.ResponseEntity;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -51,6 +54,7 @@ public class SetupMatrixView extends Div {
     private final ComboBox<SiteDto> site = new ComboBox<>();
     private final Grid<SetupMatrixRow> matrix = new Grid<>(SetupMatrixRow.class, false);
     private final Grid<SetupMatrixEntryDto> grid = new Grid<>(SetupMatrixEntryDto.class, false);
+    private String criteria = "";
 
     public SetupMatrixView(SetupMatrixEntryFeignService service, ProductionLineFeignService lines,
                            SiteFeignService sites) {
@@ -79,7 +83,14 @@ public class SetupMatrixView extends Div {
         grid.setWidthFull();
         ApsGridColumns.textColumn(matrix, I18n.t("aps.setupMatrix.field.from"), SetupMatrixRow::fromClass);
         matrix.setWidthFull();
-        add(site, matrix, grid);
+        FilterBar filterBar = ApsCriteriaSupport.createFilterBar(
+                ApsCriteriaSupport.fetchMetadata(service::getAnnotatedCriteria),
+                Map.of(), Map.of(), this::applyCriteria, this::clearCriteria);
+        if (filterBar == null) {
+            add(site, matrix, grid);
+        } else {
+            add(site, filterBar, matrix, grid);
+        }
         loadSites();
     }
 
@@ -127,13 +138,44 @@ public class SetupMatrixView extends Div {
                 throw new IllegalStateException("APS returned no setup matrix.");
             }
             List<SetupMatrixEntryDto> entries = response.getBody();
-            grid.setItems(entries);
+            List<SetupMatrixEntryDto> filteredEntries = criteria.isBlank()
+                    ? entries : loadFilteredEntries(selected.getId());
+            grid.setItems(filteredEntries);
             renderMatrix(classes, entries);
         } catch (RuntimeException exception) {
             log.error("Failed to load setup matrix for site {}", selected.getId(), exception);
             AppNotifications.error(ServiceErrors.withDetail(
                     I18n.t("aps.setupMatrix.error.loadEntries"), exception));
         }
+    }
+
+    private void applyCriteria(String value) {
+        criteria = value == null ? "" : value;
+        refresh();
+    }
+
+    private void clearCriteria() {
+        criteria = "";
+        refresh();
+    }
+
+    private List<SetupMatrixEntryDto> loadFilteredEntries(Long siteId) {
+        List<SetupMatrixEntryDto> filteredEntries = new ArrayList<>();
+        int pageNumber = 0;
+        int totalPages;
+        do {
+            ResponseEntity<PaginatedResponseDto<SetupMatrixEntryDto>> response =
+                    service.findAllFilteredByCriteria(siteId, criteria, pageNumber, 100);
+            PaginatedResponseDto<SetupMatrixEntryDto> page = response == null ? null : response.getBody();
+            if (response == null || !response.getStatusCode().is2xxSuccessful()
+                    || page == null || page.getContent() == null) {
+                throw new IllegalStateException("APS returned no filtered setup matrix entries.");
+            }
+            filteredEntries.addAll(page.getContent());
+            totalPages = page.getTotalPages();
+            pageNumber++;
+        } while (pageNumber < totalPages);
+        return filteredEntries;
     }
 
     private List<String> loadClasses(Long siteId) {

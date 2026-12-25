@@ -1,5 +1,6 @@
 package eu.isygoit.model;
 
+import eu.isygoit.annotation.Criteria;
 import eu.isygoit.constants.TenantConstants;
 import eu.isygoit.enums.ProductionEventStatus;
 import eu.isygoit.enums.ProductionEventType;
@@ -56,26 +57,32 @@ public class ProductionEvent extends AuditableEntity<Long> implements ITenantAss
     @JoinColumn(name = SchemaColumnConstantName.C_SCHEDULE_ID, nullable = false)
     private Schedule schedule;
 
+    @Criteria
     @Enumerated(EnumType.STRING)
     @Column(name = SchemaColumnConstantName.C_EVENT_TYPE, length = 40, nullable = false)
     private ProductionEventType type;
 
     @Builder.Default
+    @Criteria
     @Enumerated(EnumType.STRING)
     @Column(name = SchemaColumnConstantName.C_EVENT_STATUS, length = 20, nullable = false)
     @ColumnDefault("'REPORTED'")
     private ProductionEventStatus status = ProductionEventStatus.REPORTED;
 
+    @Criteria
     @Column(name = SchemaColumnConstantName.C_OCCURRED_AT, nullable = false)
     private LocalDateTime occurredAt;
 
     @Column(name = SchemaColumnConstantName.C_STARTS_AT)
+    @Criteria
     private LocalDateTime startsAt;
 
     @Column(name = SchemaColumnConstantName.C_ENDS_AT)
+    @Criteria
     private LocalDateTime endsAt;
 
     @Column(name = SchemaColumnConstantName.C_DUE_AT)
+    @Criteria
     private LocalDateTime dueAt;
 
     @Column(name = SchemaColumnConstantName.C_EMPLOYEE_ID)
@@ -97,9 +104,9 @@ public class ProductionEvent extends AuditableEntity<Long> implements ITenantAss
     private Long quantity;
 
     @Column(name = SchemaColumnConstantName.C_APPLIED_AT)
+    @Criteria
     private LocalDateTime appliedAt;
 
     @Column(name = SchemaColumnConstantName.C_COMMENT, length = 1000)
     private String comment;
 }
-

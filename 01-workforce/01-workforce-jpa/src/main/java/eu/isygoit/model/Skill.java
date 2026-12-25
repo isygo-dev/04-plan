@@ -66,12 +66,13 @@ public class Skill extends AuditableEntity<Long> implements ITenantAssignable, I
     @Column(name = SchemaColumnConstantName.C_NAME, length = SchemaConstantSize.S_NAME, nullable = false)
     private String name;
 
+    @Criteria
     @Column(name = SchemaColumnConstantName.C_CATEGORY, length = SchemaConstantSize.SKILL)
     private String category;
 
     @Builder.Default
     @ColumnDefault("true")
+    @Criteria
     @Column(name = SchemaColumnConstantName.C_ACTIVE, nullable = false)
     private Boolean active = true;
 }
-

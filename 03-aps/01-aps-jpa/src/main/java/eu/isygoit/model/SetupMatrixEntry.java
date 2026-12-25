@@ -1,5 +1,6 @@
 package eu.isygoit.model;
 
+import eu.isygoit.annotation.Criteria;
 import eu.isygoit.constants.TenantConstants;
 import eu.isygoit.model.jakarta.AuditableEntity;
 import eu.isygoit.model.schema.SchemaColumnConstantName;
@@ -47,13 +48,15 @@ public class SetupMatrixEntry extends AuditableEntity<Long> implements ITenantAs
     @Column(name = SchemaColumnConstantName.C_SITE_ID, nullable = false)
     private Long siteId;
 
+    @Criteria
     @Column(name = SchemaColumnConstantName.C_FROM_CLASS, nullable = false, length = 50)
     private String fromClass;
 
+    @Criteria
     @Column(name = SchemaColumnConstantName.C_TO_CLASS, nullable = false, length = 50)
     private String toClass;
 
+    @Criteria
     @Column(name = SchemaColumnConstantName.C_SETUP_MINUTES, nullable = false)
     private Integer setupMinutes;
 }
-

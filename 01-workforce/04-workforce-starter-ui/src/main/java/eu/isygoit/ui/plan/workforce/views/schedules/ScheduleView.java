@@ -34,6 +34,8 @@ import com.vaadin.flow.server.StreamResource;
 import com.vaadin.flow.spring.annotation.RouteScope;
 import com.vaadin.flow.spring.annotation.SpringComponent;
 import eu.isygoit.dto.data.*;
+import eu.isygoit.dto.common.PaginatedResponseDto;
+import eu.isygoit.dto.data.SiteDto;
 import eu.isygoit.enums.ScheduleAssignmentOrigin;
 import eu.isygoit.enums.ScheduleFindingSeverity;
 import eu.isygoit.enums.ScheduleStatus;
@@ -43,12 +45,14 @@ import eu.isygoit.plan.feign.aps.ApsProductionModelFeignService;
 import eu.isygoit.plan.feign.aps.ApsProductionLineDependencyFeignService;
 import eu.isygoit.plan.feign.workforce.*;
 import eu.isygoit.ui.common.component.PageHeader;
+import eu.isygoit.ui.common.filters.FilterBar;
 import eu.isygoit.ui.common.notification.AppNotifications;
 import eu.isygoit.ui.plan.workforce.layout.WorkforceMainLayout;
 import eu.isygoit.ui.plan.workforce.views.common.BackgroundActions;
 import eu.isygoit.ui.plan.workforce.views.common.WorkforceCardActions;
 import eu.isygoit.ui.plan.workforce.views.common.WorkforceEnumTag;
 import eu.isygoit.ui.plan.workforce.views.common.WorkforceListCard;
+import eu.isygoit.ui.plan.workforce.views.common.WorkforceCriteriaSupport;
 import eu.isygoit.dto.response.ScenarioComparison;
 import eu.isygoit.ui.plan.workforce.views.schedules.dialog.ScheduleAssignmentEditDialog;
 import eu.isygoit.ui.plan.workforce.views.schedules.dialog.ScheduleAssignmentSwapDialog;
@@ -82,12 +86,21 @@ public class ScheduleView extends Div {
     private final ApsProductionModelFeignService productionModels;
     private final ApsProductionLineDependencyFeignService productionLineDependencies;
     private final Div scheduleList = WorkforceListCard.collection();
+    private final ComboBox<SiteDto> siteFilter = new ComboBox<>();
+    private final FilterBar filterBar;
+    private final Button previousPage = new Button(VaadinIcon.CHEVRON_LEFT.create());
+    private final Button nextPage = new Button(VaadinIcon.CHEVRON_RIGHT.create());
+    private final Span pageLabel = new Span();
     private final Div detail = new Div();
     private final BackgroundActions background;
     private final List<com.vaadin.flow.shared.Registration> registrations = new ArrayList<>();
     private boolean attachedBefore;
     private long lastJobRefresh;
     private List<ScheduleDto> scheduleItems = new ArrayList<>();
+    private String criteria = "";
+    private int page;
+    private int totalPages = 1;
+    private static final int PAGE_SIZE = 20;
     private ScheduleDto selectedSchedule;
     private ScheduleProductionGlobalDto productionGlobalForSelectedSchedule;
 
@@ -117,6 +130,41 @@ public class ScheduleView extends Div {
         this.productionModels = productionModels;
         this.productionLineDependencies = productionLineDependencies;
         addClassNames("management-view", "administration-view", "schedule-view");
+        filterBar = new FilterBar(WorkforceCriteriaSupport.fetchMetadata(service::getAnnotatedCriteria),
+                List.of(), Map.of("status", ScheduleStatus.class));
+        filterBar.setEnumLabelPrefix("status", "schedule.status");
+        filterBar.addClassName("management-filter-bar");
+        filterBar.setOnApply(value -> {
+            criteria = value;
+            page = 0;
+            refresh();
+        });
+        filterBar.setOnClear(() -> {
+            criteria = "";
+            page = 0;
+            refresh();
+        });
+        siteFilter.setLabel(I18n.t("schedule.field.site"));
+        siteFilter.setItemLabelGenerator(SiteDto::getName);
+        siteFilter.setClearButtonVisible(true);
+        siteFilter.addValueChangeListener(event -> {
+            page = 0;
+            refresh();
+        });
+        previousPage.addClickListener(event -> {
+            if (page > 0) {
+                page--;
+                refresh();
+            }
+        });
+        nextPage.addClickListener(event -> {
+            if (page + 1 < totalPages) {
+                page++;
+                refresh();
+            }
+        });
+        Div pagination = new Div(previousPage, pageLabel, nextPage);
+        pagination.addClassName("workforce-pagination");
         Button create = new Button(I18n.t("schedule.view.create"), VaadinIcon.PLUS.create(),
                 event -> createDialog().open());
         create.addThemeVariants(ButtonVariant.LUMO_PRIMARY);
@@ -132,21 +180,31 @@ public class ScheduleView extends Div {
         Span sidebarTitle = new Span(I18n.t("schedule.view.sidebar"));
         sidebarTitle.addClassName("schedule-sidebar__title");
         Div sidebarList = ScheduleWidgets.box("schedule-sidebar__list");
-        sidebarList.add(scheduleList);
+        sidebarList.add(siteFilter, filterBar, scheduleList, pagination);
         Div sidebar = ScheduleWidgets.box("schedule-sidebar");
         sidebar.add(sidebarTitle, sidebarList);
         detail.addClassName("schedule-main");
         Div workspace = ScheduleWidgets.box("schedule-workspace");
         workspace.add(sidebar, detail);
         add(workspace);
+        loadSites();
         refresh();
     }
 
     private void refresh() {
         try {
-            ResponseEntity<List<ScheduleDto>> response = service.list();
-            scheduleItems = response == null || response.getBody() == null
-                    ? new ArrayList<>() : new ArrayList<>(response.getBody());
+            ResponseEntity<PaginatedResponseDto<ScheduleDto>> response =
+                    service.findAllFilteredByCriteria(criteria, page, PAGE_SIZE,
+                            siteFilter.getValue() == null ? null : siteFilter.getValue().getId());
+            PaginatedResponseDto<ScheduleDto> result = response == null ? null : response.getBody();
+            scheduleItems = result == null || result.getContent() == null
+                    ? new ArrayList<>() : new ArrayList<>(result.getContent());
+            totalPages = result == null ? 1 : Math.max(1, result.getTotalPages());
+            if (page >= totalPages) {
+                page = totalPages - 1;
+            }
+
+            updatePagination();
             Object selectedId = selectedSchedule == null ? null : selectedSchedule.id();
             selectedSchedule = selectedId == null ? null : scheduleItems.stream()
                     .filter(value -> Objects.equals(value.id(), selectedId)).findFirst().orElse(null);
@@ -158,6 +216,7 @@ public class ScheduleView extends Div {
             } else {
                 showDetails(selectedSchedule);
             }
+
             getUI().ifPresent(this::applyPolling);
         } catch (RuntimeException exception) {
             log.error("Failed to load Workforce schedules", exception);
@@ -167,6 +226,22 @@ public class ScheduleView extends Div {
             scheduleList.add(errorState("schedule.view.load.error"));
             detail.removeAll();
         }
+    }
+
+    private void loadSites() {
+        try {
+            ResponseEntity<PaginatedResponseDto<SiteDto>> response = sites.findAll(0, 1000);
+            PaginatedResponseDto<SiteDto> result = response == null ? null : response.getBody();
+            siteFilter.setItems(result == null || result.getContent() == null ? List.of() : result.getContent());
+        } catch (RuntimeException exception) {
+            log.warn("Failed to load sites for schedule filtering", exception);
+        }
+    }
+
+    private void updatePagination() {
+        previousPage.setEnabled(page > 0);
+        nextPage.setEnabled(page + 1 < totalPages);
+        pageLabel.setText((page + 1) + " / " + totalPages);
     }
 
     private void renderScheduleList() {

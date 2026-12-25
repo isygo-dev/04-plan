@@ -1,5 +1,6 @@
 package eu.isygoit.model;
 
+import eu.isygoit.annotation.Criteria;
 import eu.isygoit.constants.TenantConstants;
 import eu.isygoit.model.jakarta.AuditableEntity;
 import eu.isygoit.model.schema.SchemaColumnConstantName;
@@ -62,12 +63,14 @@ public class ScheduleProductionActualSnapshot extends AuditableEntity<Long> impl
     @Column(name = SchemaColumnConstantName.C_LINE_ID, nullable = false)
     private Long lineId;
 
+    @Criteria
     @Column(name = SchemaColumnConstantName.C_WORK_DATE, nullable = false)
     private LocalDate workDate;
 
     @Column(name = SchemaColumnConstantName.C_SHIFT_TEMPLATE_ID, nullable = false)
     private Long shiftTemplateId;
 
+    @Criteria
     @Column(name = SchemaColumnConstantName.C_SHIFT_NAME, length = 100)
     private String shiftName;
 
@@ -77,4 +80,3 @@ public class ScheduleProductionActualSnapshot extends AuditableEntity<Long> impl
     @Column(name = SchemaColumnConstantName.C_SCRAP_QUANTITY, nullable = false)
     private Long scrapQuantity;
 }
-

@@ -68,15 +68,17 @@ public class Qualification extends AuditableEntity<Long> implements ITenantAssig
 
     @Builder.Default
     @ColumnDefault("false")
+    @Criteria
     @Column(name = SchemaColumnConstantName.C_REGULATED, nullable = false)
     private Boolean regulated = false;
 
+    @Criteria
     @Column(name = SchemaColumnConstantName.C_VALIDITY_DAYS)
     private Integer validityDays;
 
     @Builder.Default
     @ColumnDefault("true")
+    @Criteria
     @Column(name = SchemaColumnConstantName.C_ACTIVE, nullable = false)
     private Boolean active = true;
 }
-

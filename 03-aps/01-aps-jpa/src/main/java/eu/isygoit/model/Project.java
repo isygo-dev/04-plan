@@ -96,6 +96,7 @@ public class Project extends AuditableEntity<Long> implements ITenantAssignable,
     @Column(name = SchemaColumnConstantName.C_PRIORITY, length = 20, nullable = false)
     private ProductionPriority priority;
 
+    @Criteria
     @Column(name = SchemaColumnConstantName.C_DUE_DATE)
     private LocalDate dueDate;
 
@@ -108,15 +109,17 @@ public class Project extends AuditableEntity<Long> implements ITenantAssignable,
     @Column(name = SchemaColumnConstantName.C_SITE_ID, nullable = false)
     private Long siteId;
 
+    @Criteria
     @Column(name = SchemaColumnConstantName.C_SITE_CODE, length = SchemaConstantSize.CODE)
     private String siteCode;
 
+    @Criteria
     @Column(name = SchemaColumnConstantName.C_SITE_NAME, length = SchemaConstantSize.S_NAME)
     private String siteName;
 
     @Builder.Default
     @ColumnDefault("true")
+    @Criteria
     @Column(name = SchemaColumnConstantName.C_ACTIVE, nullable = false)
     private Boolean active = true;
 }
-

@@ -1,5 +1,6 @@
 package eu.isygoit.model;
 
+import eu.isygoit.annotation.Criteria;
 import eu.isygoit.constants.TenantConstants;
 import eu.isygoit.enums.CoverageDayType;
 import eu.isygoit.model.jakarta.AuditableEntity;
@@ -71,16 +72,20 @@ public class MachineShiftRequirement extends AuditableEntity<Long> implements IT
             foreignKey = @ForeignKey(name = SchemaFkConstantName.FK_MACHINE_SHIFT_REQ_REF_SHIFT))
     private ShiftTemplate shiftTemplate;
 
+    @Criteria
     @Enumerated(EnumType.STRING)
     @Column(name = SchemaColumnConstantName.C_DAY_TYPE, length = 20)
     private CoverageDayType dayType;
 
+    @Criteria
     @Column(name = SchemaColumnConstantName.C_START_DATE)
     private LocalDate startDate;
 
+    @Criteria
     @Column(name = SchemaColumnConstantName.C_END_DATE)
     private LocalDate endDate;
 
+    @Criteria
     @Column(name = SchemaColumnConstantName.C_OPERATOR_COUNT, nullable = false)
     private Integer operatorCount;
 
@@ -99,7 +104,7 @@ public class MachineShiftRequirement extends AuditableEntity<Long> implements IT
 
     @Builder.Default
     @ColumnDefault("true")
+    @Criteria
     @Column(name = SchemaColumnConstantName.C_ACTIVE, nullable = false)
     private Boolean active = true;
 }
-

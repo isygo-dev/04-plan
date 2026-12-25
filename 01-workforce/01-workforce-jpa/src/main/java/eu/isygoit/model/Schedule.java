@@ -1,5 +1,6 @@
 package eu.isygoit.model;
 
+import eu.isygoit.annotation.Criteria;
 import eu.isygoit.constants.TenantConstants;
 import eu.isygoit.enums.BreakCoveragePolicy;
 import eu.isygoit.enums.BreakLoadMode;
@@ -50,6 +51,7 @@ public class Schedule extends AuditableEntity<Long> implements ITenantAssignable
 
     @Column(name = SchemaColumnConstantName.C_CODE, nullable = false, updatable = false,
             length = SchemaConstantSize.CODE)
+    @Criteria
     private String code;
 
     @ManyToOne(fetch = FetchType.LAZY, optional = false)
@@ -64,12 +66,15 @@ public class Schedule extends AuditableEntity<Long> implements ITenantAssignable
     @JoinColumn(name = SchemaColumnConstantName.C_OPTIMIZATION_PROFILE_ID)
     private OptimizationProfile optimizationProfile;
 
+    @Criteria
     @Column(name = SchemaColumnConstantName.C_START_DATE, nullable = false)
     private LocalDate startDate;
 
+    @Criteria
     @Column(name = SchemaColumnConstantName.C_END_DATE, nullable = false)
     private LocalDate endDate;
 
+    @Criteria
     @Enumerated(EnumType.STRING)
     @Column(name = SchemaColumnConstantName.C_STATUS, nullable = false, length = 20)
     @ColumnDefault("'DRAFT'")
@@ -89,6 +94,7 @@ public class Schedule extends AuditableEntity<Long> implements ITenantAssignable
      * When true, the production lines of the site (APS service) are planned together with the staff; when false the
      * schedule is built exactly as before.
      */
+    @Criteria
     @Column(name = SchemaColumnConstantName.C_INCLUDE_PRODUCTION, nullable = false)
     @ColumnDefault("false")
     @Builder.Default
@@ -227,6 +233,7 @@ public class Schedule extends AuditableEntity<Long> implements ITenantAssignable
     @Column(name = SchemaColumnConstantName.C_PLAN_JOB_ID)
     private Long planJobId;
 
+    @Criteria
     @Column(name = SchemaColumnConstantName.C_PLAN_JOB_STATUS, length = 24)
     private String planJobStatus;
 

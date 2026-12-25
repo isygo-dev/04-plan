@@ -49,12 +49,15 @@ public class LeaveRequest extends AuditableEntity<Long> implements ITenantAssign
     @ManyToOne(fetch = FetchType.LAZY, optional = false)
     @JoinColumn(name = SchemaColumnConstantName.C_LEAVE_TYPE_ID, nullable = false, foreignKey = @ForeignKey(name = SchemaFkConstantName.FK_LEAVE_REQUEST_TYPE))
     private LeaveType leaveType;
+    @Criteria
     @Column(name = SchemaColumnConstantName.C_START_DATE, nullable = false)
     private LocalDate startDate;
+    @Criteria
     @Column(name = SchemaColumnConstantName.C_END_DATE, nullable = false)
     private LocalDate endDate;
     @Column(name = SchemaColumnConstantName.C_REASON, length = 1000)
     private String reason;
+    @Criteria
     @Enumerated(EnumType.STRING)
     @Column(name = SchemaColumnConstantName.C_STATUS, length = 20, nullable = false)
     @ColumnDefault("'REQUESTED'")
@@ -73,4 +76,3 @@ public class LeaveRequest extends AuditableEntity<Long> implements ITenantAssign
                 && !date.isBefore(startDate) && !date.isAfter(endDate);
     }
 }
-

@@ -1,5 +1,6 @@
 package eu.isygoit.model;
 
+import eu.isygoit.annotation.Criteria;
 import eu.isygoit.constants.TenantConstants;
 import eu.isygoit.enums.AvailabilityKind;
 import eu.isygoit.model.jakarta.AuditableEntity;
@@ -36,13 +37,17 @@ public class EmployeeAvailabilityBlock extends AuditableEntity<Long> implements 
     @ManyToOne(fetch = FetchType.LAZY, optional = false)
     @JoinColumn(name = SchemaColumnConstantName.C_EMPLOYEE_ID, nullable = false, foreignKey = @ForeignKey(name = SchemaFkConstantName.FK_AVAILABILITY_BLOCK_EMPLOYEE))
     private Employee employee;
+    @Criteria
     @Column(name = SchemaColumnConstantName.C_STARTS_AT, nullable = false)
     private LocalDateTime startsAt;
+    @Criteria
     @Column(name = SchemaColumnConstantName.C_ENDS_AT, nullable = false)
     private LocalDateTime endsAt;
+    @Criteria
     @Enumerated(EnumType.STRING)
     @Column(name = SchemaColumnConstantName.C_KIND, length = 20, nullable = false)
     private AvailabilityKind kind;
+    @Criteria
     @Column(name = SchemaColumnConstantName.C_MANDATORY, nullable = false)
     @ColumnDefault("false")
     @Builder.Default
@@ -58,4 +63,3 @@ public class EmployeeAvailabilityBlock extends AuditableEntity<Long> implements 
         return kind == AvailabilityKind.AVAILABLE && !Boolean.TRUE.equals(mandatory);
     }
 }
-

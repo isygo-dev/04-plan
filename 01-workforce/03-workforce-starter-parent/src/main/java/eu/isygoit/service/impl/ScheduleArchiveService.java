@@ -2,6 +2,8 @@ package eu.isygoit.service.impl;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import eu.isygoit.dto.common.CriteriaFieldDto;
+import eu.isygoit.dto.common.PaginatedResponseDto;
 import eu.isygoit.dto.data.ScheduleArchiveDto;
 import eu.isygoit.dto.data.ScheduleArchiveSummaryDto;
 import eu.isygoit.dto.data.ScheduleDto;
@@ -9,6 +11,7 @@ import eu.isygoit.dto.data.SchedulePublicationDto;
 import eu.isygoit.enums.ScheduleStatus;
 import eu.isygoit.exception.BadRequestException;
 import eu.isygoit.exception.ObjectNotFoundException;
+import eu.isygoit.helper.CriteriaHelper;
 import eu.isygoit.model.Schedule;
 import eu.isygoit.model.ScheduleArchive;
 import eu.isygoit.repository.*;
@@ -16,6 +19,9 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Sort;
 
 import java.time.Instant;
 import java.util.Comparator;
@@ -126,6 +132,27 @@ public class ScheduleArchiveService {
     @Transactional(readOnly = true)
     public List<ScheduleArchiveSummaryDto> list(String tenant) {
         return archives.findByTenantIgnoreCaseOrderByArchivedAtDesc(tenant).stream().map(this::summary).toList();
+    }
+
+    @Transactional(readOnly = true)
+    public PaginatedResponseDto<ScheduleArchiveSummaryDto> findAllFilteredByCriteria(
+            String tenant, String criteria, int page, int size) {
+        var specification = CriteriaHelper.<ScheduleArchive>buildSpecification(tenant,
+                CriteriaHelper.convertSqlWhereToCriteria(criteria), ScheduleArchive.class);
+        Page<ScheduleArchiveSummaryDto> result = archives.findAll(specification,
+                        PageRequest.of(page, size, Sort.by(Sort.Order.desc("archivedAt"), Sort.Order.desc("id"))))
+                .map(this::summary);
+        return PaginatedResponseDto.<ScheduleArchiveSummaryDto>builder()
+                .content(result.getContent())
+                .totalElements(result.getTotalElements())
+                .totalPages(result.getTotalPages())
+                .pageNumber(result.getNumber())
+                .pageSize(result.getSize())
+                .build();
+    }
+
+    public List<CriteriaFieldDto> getAnnotatedCriteria() {
+        return CriteriaHelper.getCriteriaData(ScheduleArchive.class);
     }
 
     @Transactional(readOnly = true)

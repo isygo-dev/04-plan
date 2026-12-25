@@ -1,5 +1,6 @@
 package eu.isygoit.model;
 
+import eu.isygoit.annotation.Criteria;
 import eu.isygoit.constants.TenantConstants;
 import eu.isygoit.enums.MaterialKind;
 import eu.isygoit.model.jakarta.AuditableEntity;
@@ -72,6 +73,7 @@ public class Material extends AuditableEntity<Long> implements ITenantAssignable
             updatable = false, nullable = false)
     private String tenant;
 
+    @Criteria
     @Column(name = SchemaColumnConstantName.C_CODE, length = SchemaConstantSize.CODE,
             updatable = false, nullable = false)
     private String code;
@@ -79,15 +81,19 @@ public class Material extends AuditableEntity<Long> implements ITenantAssignable
     @Column(name = SchemaColumnConstantName.C_SITE_ID, nullable = false)
     private Long siteId;
 
+    @Criteria
     @Column(name = SchemaColumnConstantName.C_SITE_CODE, length = SchemaConstantSize.CODE)
     private String siteCode;
 
+    @Criteria
     @Column(name = SchemaColumnConstantName.C_SITE_NAME, length = SchemaConstantSize.S_NAME)
     private String siteName;
 
+    @Criteria
     @Column(name = SchemaColumnConstantName.C_NAME, length = SchemaConstantSize.S_NAME, nullable = false)
     private String name;
 
+    @Criteria
     @Enumerated(EnumType.STRING)
     @Column(name = SchemaColumnConstantName.C_KIND, length = 20, nullable = false)
     private MaterialKind kind;
@@ -112,6 +118,7 @@ public class Material extends AuditableEntity<Long> implements ITenantAssignable
 
     @Builder.Default
     @ColumnDefault("true")
+    @Criteria
     @Column(name = SchemaColumnConstantName.C_ACTIVE, nullable = false)
     private Boolean active = true;
 }

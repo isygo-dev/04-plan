@@ -4,6 +4,7 @@ import com.vaadin.flow.component.Component;
 import com.vaadin.flow.component.grid.Grid;
 import com.vaadin.flow.component.icon.VaadinIcon;
 import eu.isygoit.dto.data.EmployeeAvailabilityDto;
+import eu.isygoit.enums.AvailabilityKind;
 import eu.isygoit.i18n.I18n;
 import eu.isygoit.plan.feign.workforce.EmployeeAvailabilityFeignService;
 import eu.isygoit.ui.plan.workforce.views.common.WorkforceEnumTag;
@@ -21,7 +22,9 @@ final class WeeklyAvailabilityPanel extends WorkforceAvailabilityPanel<EmployeeA
             Consumer<EmployeeAvailabilityDto> editAction) {
         super("workforce.availability.tab.weekly", "workforce.availability.add.weekly",
                 service::findAll, service::findAllFilteredByCriteria, service::getAnnotatedCriteria,
-                WeeklyAvailabilityPanel::matches, createAction);
+                WeeklyAvailabilityPanel::matches, createAction,
+                java.util.Map.of("kind", AvailabilityKind.class),
+                java.util.Map.of("kind", "workforce.availability.kind"));
         this.editAction = editAction;
         initPaginatedView();
     }

@@ -37,13 +37,14 @@ public class LeaveType extends AuditableEntity<Long> implements ITenantAssignabl
     @Criteria
     @Column(name = SchemaColumnConstantName.C_NAME, length = 120, nullable = false)
     private String name;
+    @Criteria
     @Column(name = SchemaColumnConstantName.C_PAID, nullable = false)
     @ColumnDefault("false")
     @Builder.Default
     private Boolean paid = false;
+    @Criteria
     @Column(name = SchemaColumnConstantName.C_ACTIVE, nullable = false)
     @ColumnDefault("true")
     @Builder.Default
     private Boolean active = true;
 }
-

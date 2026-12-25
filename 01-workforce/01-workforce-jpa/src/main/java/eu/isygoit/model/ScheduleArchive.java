@@ -1,5 +1,6 @@
 package eu.isygoit.model;
 
+import eu.isygoit.annotation.Criteria;
 import eu.isygoit.constants.TenantConstants;
 import eu.isygoit.model.jakarta.AuditableEntity;
 import eu.isygoit.model.schema.SchemaColumnConstantName;
@@ -51,22 +52,28 @@ public class ScheduleArchive extends AuditableEntity<Long> implements ITenantAss
     @ColumnDefault("'" + TenantConstants.DEFAULT_TENANT_NAME + "'")
     private String tenant;
 
+    @Criteria
     @Column(name = SchemaColumnConstantName.C_SCHEDULE_CODE, nullable = false, updatable = false, length = 50)
     private String scheduleCode;
 
+    @Criteria
     @Column(name = SchemaColumnConstantName.C_SITE_NAME, length = 100)
     private String siteName;
 
+    @Criteria
     @Column(name = SchemaColumnConstantName.C_RULE_SET_NAME, length = 100)
     private String ruleSetName;
 
+    @Criteria
     @Column(name = SchemaColumnConstantName.C_START_DATE, nullable = false)
     private LocalDate startDate;
 
+    @Criteria
     @Column(name = SchemaColumnConstantName.C_END_DATE, nullable = false)
     private LocalDate endDate;
 
     /** Version of the last publication at archive time. */
+    @Criteria
     @Column(name = SchemaColumnConstantName.C_PUBLICATION_VERSION)
     private Integer publicationVersion;
 
@@ -79,6 +86,7 @@ public class ScheduleArchive extends AuditableEntity<Long> implements ITenantAss
     @Column(name = SchemaColumnConstantName.C_ARCHIVED_AT, nullable = false)
     private Instant archivedAt;
 
+    @Criteria
     @Column(name = SchemaColumnConstantName.C_ARCHIVED_BY, length = 150)
     private String archivedBy;
 
@@ -86,4 +94,3 @@ public class ScheduleArchive extends AuditableEntity<Long> implements ITenantAss
     @Column(name = SchemaColumnConstantName.C_SNAPSHOT_JSON, nullable = false, length = 10_000_000)
     private String snapshotJson;
 }
-

@@ -4,10 +4,16 @@ import eu.isygoit.dto.data.SetupMatrixEntryDto;
 import eu.isygoit.dto.data.SiteDto;
 import eu.isygoit.exception.BadRequestException;
 import eu.isygoit.exception.ObjectNotFoundException;
+import eu.isygoit.filter.QueryCriteria;
+import eu.isygoit.helper.CriteriaHelper;
 import eu.isygoit.model.ProductionLine;
 import eu.isygoit.model.SetupMatrixEntry;
 import eu.isygoit.repository.ProductionLineRepository;
 import eu.isygoit.repository.SetupMatrixEntryRepository;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Sort;
+import org.springframework.data.jpa.domain.Specification;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -39,6 +45,24 @@ public class SetupMatrixEntryService {
         }
         return entries.findByTenantIgnoreCaseAndSiteIdOrderByFromClassAscToClassAsc(tenant, siteId).stream()
                 .map(SetupMatrixEntryService::toDto).toList();
+    }
+
+    @Transactional(readOnly = true)
+    public Page<SetupMatrixEntryDto> findAllFilteredByCriteria(String tenant, Long siteId, String criteria,
+                                                                Integer page, Integer size) {
+        if (siteId == null) {
+            throw new BadRequestException("A site is required to read the setup matrix.");
+        }
+        int pageNumber = page == null || page < 0 ? 0 : page;
+        int pageSize = size == null || size <= 0 ? 20 : Math.min(size, 100);
+        List<QueryCriteria> parsedCriteria = CriteriaHelper.convertSqlWhereToCriteria(criteria);
+        Specification<SetupMatrixEntry> specification = CriteriaHelper.<SetupMatrixEntry>buildSpecification(
+                        tenant, parsedCriteria, SetupMatrixEntry.class)
+                .and((root, query, criteriaBuilder) ->
+                        criteriaBuilder.equal(root.get("siteId"), siteId));
+        PageRequest pageRequest = PageRequest.of(pageNumber, pageSize,
+                Sort.by(Sort.Order.asc("fromClass"), Sort.Order.asc("toClass")));
+        return entries.findAll(specification, pageRequest).map(SetupMatrixEntryService::toDto);
     }
 
     public SetupMatrixEntryDto create(String tenant, SetupMatrixEntryDto request) {

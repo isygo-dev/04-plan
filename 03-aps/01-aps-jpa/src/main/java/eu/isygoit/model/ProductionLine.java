@@ -107,9 +107,11 @@ public class ProductionLine extends AuditableEntity<Long> implements ITenantAssi
     @Column(name = SchemaColumnConstantName.C_SITE_ID, nullable = false)
     private Long siteId;
 
+    @Criteria
     @Column(name = SchemaColumnConstantName.C_SITE_CODE, length = SchemaConstantSize.CODE)
     private String siteCode;
 
+    @Criteria
     @Column(name = SchemaColumnConstantName.C_SITE_NAME, length = SchemaConstantSize.S_NAME)
     private String siteName;
 
@@ -129,6 +131,7 @@ public class ProductionLine extends AuditableEntity<Long> implements ITenantAssi
     @Column(name = SchemaColumnConstantName.C_TARGET_QUANTITY)
     private Long targetQuantity;
 
+    @Criteria
     @Enumerated(EnumType.STRING)
     @Column(name = SchemaColumnConstantName.C_TARGET_PERIOD, length = 10)
     private TargetPeriod targetPeriod;
@@ -138,6 +141,7 @@ public class ProductionLine extends AuditableEntity<Long> implements ITenantAssi
     @Column(name = SchemaColumnConstantName.C_YIELD_PERCENT, nullable = false)
     private Integer yieldPercent = 100;
 
+    @Criteria
     @Column(name = SchemaColumnConstantName.C_SETUP_CLASS, length = 50)
     private String setupClass;
 
@@ -216,5 +220,6 @@ public class ProductionLine extends AuditableEntity<Long> implements ITenantAssi
     @Builder.Default
     @ColumnDefault("true")
     @Column(name = SchemaColumnConstantName.C_ACTIVE, nullable = false)
+    @Criteria
     private Boolean active = true;
 }

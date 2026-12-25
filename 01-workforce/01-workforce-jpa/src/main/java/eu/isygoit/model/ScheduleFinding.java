@@ -1,5 +1,6 @@
 package eu.isygoit.model;
 
+import eu.isygoit.annotation.Criteria;
 import eu.isygoit.constants.TenantConstants;
 import eu.isygoit.enums.ScheduleFindingSeverity;
 import eu.isygoit.model.jakarta.AuditableEntity;
@@ -39,9 +40,11 @@ public class ScheduleFinding extends AuditableEntity<Long> implements ITenantAss
     @JoinColumn(name = SchemaColumnConstantName.C_SCHEDULE_ID, nullable = false)
     private Schedule schedule;
 
+    @Criteria
     @Column(name = SchemaColumnConstantName.C_FINDING_CODE, nullable = false, length = 60)
     private String code;
 
+    @Criteria
     @Enumerated(EnumType.STRING)
     @Column(name = SchemaColumnConstantName.C_SEVERITY, nullable = false, length = 20)
     private ScheduleFindingSeverity severity;
@@ -50,9 +53,9 @@ public class ScheduleFinding extends AuditableEntity<Long> implements ITenantAss
     private String message;
 
     @Column(name = SchemaColumnConstantName.C_OBJECT_TYPE, length = 50)
+    @Criteria
     private String objectType;
 
     @Column(name = SchemaColumnConstantName.C_OBJECT_ID, length = 80)
     private String objectId;
 }
-

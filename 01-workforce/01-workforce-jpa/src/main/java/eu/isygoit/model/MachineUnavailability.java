@@ -1,5 +1,6 @@
 package eu.isygoit.model;
 
+import eu.isygoit.annotation.Criteria;
 import eu.isygoit.constants.TenantConstants;
 import eu.isygoit.enums.MachineUnavailabilityType;
 import eu.isygoit.model.jakarta.AuditableEntity;
@@ -59,12 +60,15 @@ public class MachineUnavailability extends AuditableEntity<Long> implements ITen
             foreignKey = @ForeignKey(name = SchemaFkConstantName.FK_MACHINE_UNAVAILABILITY_MACHINE))
     private Machine machine;
 
+    @Criteria
     @Column(name = SchemaColumnConstantName.C_STARTS_AT, nullable = false)
     private LocalDateTime startsAt;
 
+    @Criteria
     @Column(name = SchemaColumnConstantName.C_ENDS_AT, nullable = false)
     private LocalDateTime endsAt;
 
+    @Criteria
     @Enumerated(EnumType.STRING)
     @Column(name = SchemaColumnConstantName.C_UNAVAILABILITY_TYPE, nullable = false, length = 20)
     private MachineUnavailabilityType type;
@@ -72,4 +76,3 @@ public class MachineUnavailability extends AuditableEntity<Long> implements ITen
     @Column(name = SchemaColumnConstantName.C_COMMENT, length = 500)
     private String comment;
 }
-

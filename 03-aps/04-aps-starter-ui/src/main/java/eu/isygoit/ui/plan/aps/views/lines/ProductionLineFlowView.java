@@ -8,6 +8,7 @@ import com.vaadin.flow.component.html.Div;
 import com.vaadin.flow.component.html.H3;
 import com.vaadin.flow.component.html.Span;
 import com.vaadin.flow.component.icon.VaadinIcon;
+import eu.isygoit.dto.common.PaginatedResponseDto;
 import eu.isygoit.dto.data.LineDependencyDto;
 import eu.isygoit.dto.data.ProductionLineDto;
 import eu.isygoit.enums.LineDependencyType;
@@ -21,10 +22,12 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 import java.util.TreeMap;
 import java.util.function.BiConsumer;
 import java.util.function.Consumer;
@@ -56,6 +59,7 @@ final class ProductionLineFlowView extends Div {
     private final Consumer<ProductionLineDto> onEditLine;
     private final BiConsumer<ProductionLineDto, ProductionLineDto> onEditDependencies;
     private Map<Long, ProductionLineDto> lines = new LinkedHashMap<>();
+    private Set<Long> criteriaMatches;
     private String search = "";
 
     ProductionLineFlowView(ProductionLineFeignService service, Consumer<ProductionLineDto> onEditLine,
@@ -66,9 +70,10 @@ final class ProductionLineFlowView extends Div {
         addClassName("aps-line-flow");
     }
 
-    /** Loads every line: the diagram is not paginated. */
-    void reload() {
+    /** Loads all lines for dependency context and pages through matching IDs for the diagram's own nodes. */
+    void reload(String criteria) {
         try {
+            criteriaMatches = criteria == null || criteria.isBlank() ? null : findCriteriaMatches(criteria);
             var response = service.findAllList();
             if (response == null || !response.getStatusCode().is2xxSuccessful()) {
                 throw new IllegalStateException("No lines response");
@@ -79,10 +84,31 @@ final class ProductionLineFlowView extends Div {
         } catch (Exception exception) {
             log.error("Failed to load the production lines of the flow diagram", exception);
             lines = new LinkedHashMap<>();
+            criteriaMatches = null;
             AppNotifications.error(I18n.t("aps.line.view.load.error",
                     ServiceErrors.detail(exception).orElse(I18n.t("aps.error.noServiceDetails"))));
         }
         render();
+    }
+
+    private Set<Long> findCriteriaMatches(String criteria) {
+        Set<Long> matches = new LinkedHashSet<>();
+        int page = 0;
+        int totalPages;
+        do {
+            var response = service.findAllFilteredByCriteria(criteria, page, 500);
+            PaginatedResponseDto<? extends ProductionLineDto> result =
+                    response == null ? null : response.getBody();
+            if (response == null || !response.getStatusCode().is2xxSuccessful()
+                    || result == null || result.getContent() == null) {
+                throw new IllegalStateException("No filtered production-line page response");
+            }
+            result.getContent().stream().map(ProductionLineDto::getId)
+                    .filter(Objects::nonNull).forEach(matches::add);
+            totalPages = result.getTotalPages();
+            page++;
+        } while (page < totalPages);
+        return matches;
     }
 
     void search(String value) {
@@ -100,6 +126,7 @@ final class ProductionLineFlowView extends Div {
         removeAll();
         add(legend());
         Map<Long, List<ProductionLineDto>> projects = lines.values().stream()
+                .filter(line -> criteriaMatches == null || criteriaMatches.contains(line.getId()))
                 .sorted(Comparator.comparing(ProductionLineFlowView::projectName, String.CASE_INSENSITIVE_ORDER)
                         .thenComparing(line -> Objects.toString(line.getName(), ""), String.CASE_INSENSITIVE_ORDER))
                 .collect(Collectors.groupingBy(ProductionLineFlowView::projectId, LinkedHashMap::new,

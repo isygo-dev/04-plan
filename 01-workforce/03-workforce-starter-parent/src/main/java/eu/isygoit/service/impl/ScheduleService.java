@@ -4,6 +4,8 @@ import eu.isygoit.annotation.InjectCodeGen;
 import eu.isygoit.annotation.InjectRepository;
 import eu.isygoit.com.rest.service.tenancy.CodeAssignableTenantService;
 import eu.isygoit.constants.TenantConstants;
+import eu.isygoit.dto.common.CriteriaFieldDto;
+import eu.isygoit.dto.common.PaginatedResponseDto;
 import eu.isygoit.dto.data.*;
 import eu.isygoit.dto.request.*;
 import eu.isygoit.dto.response.CapabilitiesDto;
@@ -13,6 +15,7 @@ import eu.isygoit.dto.response.ValidationReportDto;
 import eu.isygoit.enums.*;
 import eu.isygoit.exception.BadRequestException;
 import eu.isygoit.exception.ObjectNotFoundException;
+import eu.isygoit.helper.CriteriaHelper;
 import eu.isygoit.model.*;
 import eu.isygoit.model.schema.SchemaColumnConstantName;
 import eu.isygoit.remote.aps.ApsUnavailableException;
@@ -22,6 +25,9 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.BeanUtils;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.ResponseEntity;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -247,6 +253,29 @@ public class ScheduleService extends CodeAssignableTenantService<Long, Schedule,
                 .sorted(Comparator.comparing(Schedule::getStartDate).reversed()
                         .thenComparing(Schedule::getId))
                 .map(schedule -> toDto(schedule, tenant)).toList();
+    }
+
+    @Transactional(readOnly = true)
+    public PaginatedResponseDto<ScheduleDto> findAllFilteredByCriteria(
+            String tenant, String criteria, int page, int size, Long siteId) {
+        org.springframework.data.jpa.domain.Specification<Schedule> specification =
+                WorkforceCriteriaSpecification.build(tenant, criteria, Schedule.class)
+                        .and((root, query, builder) -> siteId == null ? builder.conjunction()
+                                : builder.equal(root.get("site").get("id"), siteId));
+        Page<ScheduleDto> result = schedules.findAll(specification,
+                        PageRequest.of(page, size, Sort.by(Sort.Order.desc("startDate"), Sort.Order.asc("id"))))
+                .map(schedule -> toDto(schedule, tenant));
+        return PaginatedResponseDto.<ScheduleDto>builder()
+                .content(result.getContent())
+                .totalElements(result.getTotalElements())
+                .totalPages(result.getTotalPages())
+                .pageNumber(result.getNumber())
+                .pageSize(result.getSize())
+                .build();
+    }
+
+    public List<CriteriaFieldDto> getAnnotatedCriteria() {
+        return CriteriaHelper.getCriteriaData(Schedule.class);
     }
 
     @Transactional(readOnly = true)

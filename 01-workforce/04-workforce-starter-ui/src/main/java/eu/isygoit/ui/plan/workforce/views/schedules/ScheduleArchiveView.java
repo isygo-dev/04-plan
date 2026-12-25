@@ -15,6 +15,7 @@ import com.vaadin.flow.spring.annotation.RouteScope;
 import com.vaadin.flow.spring.annotation.SpringComponent;
 import eu.isygoit.dto.data.ScheduleArchiveDto;
 import eu.isygoit.dto.data.ScheduleArchiveSummaryDto;
+import eu.isygoit.dto.common.PaginatedResponseDto;
 import eu.isygoit.dto.data.ScheduleAssignmentDto;
 import eu.isygoit.dto.data.SchedulePublicationDto;
 import eu.isygoit.dto.data.UserPreferenceDto;
@@ -22,7 +23,9 @@ import eu.isygoit.i18n.I18n;
 import eu.isygoit.plan.feign.workforce.ScheduleArchiveFeignService;
 import eu.isygoit.plan.feign.workforce.ScheduleFeignService;
 import eu.isygoit.ui.common.component.PageHeader;
+import eu.isygoit.ui.common.filters.FilterBar;
 import eu.isygoit.ui.plan.workforce.layout.WorkforceMainLayout;
+import eu.isygoit.ui.plan.workforce.views.common.WorkforceCriteriaSupport;
 import eu.isygoit.ui.plan.workforce.views.common.WorkforceListCard;
 import jakarta.annotation.security.PermitAll;
 import lombok.extern.slf4j.Slf4j;
@@ -49,15 +52,49 @@ public class ScheduleArchiveView extends Div {
     private final ScheduleArchiveFeignService archives;
     private final ScheduleFeignService schedules;
     private final Div archiveList = WorkforceListCard.collection();
+    private final FilterBar filterBar;
+    private final Button previousPage = new Button(VaadinIcon.CHEVRON_LEFT.create());
+    private final Button nextPage = new Button(VaadinIcon.CHEVRON_RIGHT.create());
+    private final Span pageLabel = new Span();
     private final Div detail = new Div();
     private List<ScheduleArchiveSummaryDto> items = new ArrayList<>();
     private Long selectedId;
+    private String criteria = "";
+    private int page;
+    private int totalPages = 1;
+    private static final int PAGE_SIZE = 20;
 
     @Autowired
     public ScheduleArchiveView(ScheduleArchiveFeignService archives, ScheduleFeignService schedules) {
         this.archives = archives;
         this.schedules = schedules;
         addClassNames("management-view", "administration-view", "schedule-view");
+        filterBar = new FilterBar(WorkforceCriteriaSupport.fetchMetadata(archives::getAnnotatedCriteria));
+        filterBar.addClassName("management-filter-bar");
+        filterBar.setOnApply(value -> {
+            criteria = value;
+            page = 0;
+            refresh();
+        });
+        filterBar.setOnClear(() -> {
+            criteria = "";
+            page = 0;
+            refresh();
+        });
+        previousPage.addClickListener(event -> {
+            if (page > 0) {
+                page--;
+                refresh();
+            }
+        });
+        nextPage.addClickListener(event -> {
+            if (page + 1 < totalPages) {
+                page++;
+                refresh();
+            }
+        });
+        Div pagination = new Div(previousPage, pageLabel, nextPage);
+        pagination.addClassName("workforce-pagination");
         Button refresh = new Button(I18n.t("schedule.view.refresh"), VaadinIcon.REFRESH.create(),
                 event -> refresh());
         refresh.addThemeVariants(ButtonVariant.LUMO_TERTIARY);
@@ -66,7 +103,7 @@ public class ScheduleArchiveView extends Div {
         Span sidebarTitle = new Span(I18n.t("schedule.archive.view.sidebar"));
         sidebarTitle.addClassName("schedule-sidebar__title");
         Div sidebarList = ScheduleWidgets.box("schedule-sidebar__list");
-        sidebarList.add(archiveList);
+        sidebarList.add(filterBar, archiveList, pagination);
         Div sidebar = ScheduleWidgets.box("schedule-sidebar");
         sidebar.add(sidebarTitle, sidebarList);
         detail.addClassName("schedule-main");
@@ -78,12 +115,20 @@ public class ScheduleArchiveView extends Div {
 
     private void refresh() {
         try {
-            ResponseEntity<List<ScheduleArchiveSummaryDto>> response = archives.list();
-            items = response == null || response.getBody() == null ? new ArrayList<>()
-                    : new ArrayList<>(response.getBody());
+            ResponseEntity<PaginatedResponseDto<ScheduleArchiveSummaryDto>> response =
+                    archives.findAllFilteredByCriteria(criteria, page, PAGE_SIZE);
+            PaginatedResponseDto<ScheduleArchiveSummaryDto> result = response == null ? null : response.getBody();
+            items = result == null || result.getContent() == null ? new ArrayList<>()
+                    : new ArrayList<>(result.getContent());
+            totalPages = result == null ? 1 : Math.max(1, result.getTotalPages());
+            if (page >= totalPages) {
+                page = totalPages - 1;
+            }
+            updatePagination();
             if (selectedId != null && items.stream().noneMatch(value -> Objects.equals(value.id(), selectedId))) {
                 selectedId = null;
             }
+
             renderList();
             if (selectedId == null) {
                 detail.removeAll();
@@ -100,6 +145,12 @@ public class ScheduleArchiveView extends Div {
             archiveList.add(WorkforceListCard.state(VaadinIcon.WARNING, I18n.t("schedule.archive.error"),
                     I18n.t("workforce.common.error.retry"), true));
         }
+    }
+
+    private void updatePagination() {
+        previousPage.setEnabled(page > 0);
+        nextPage.setEnabled(page + 1 < totalPages);
+        pageLabel.setText((page + 1) + " / " + totalPages);
     }
 
     private void renderList() {

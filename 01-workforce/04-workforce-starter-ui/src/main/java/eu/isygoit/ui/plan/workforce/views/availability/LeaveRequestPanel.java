@@ -27,7 +27,9 @@ final class LeaveRequestPanel extends WorkforceAvailabilityPanel<LeaveRequestDto
             BiConsumer<LeaveRequestDto, LeaveRequestStatus> transitionAction) {
         super("workforce.availability.tab.leaves", "workforce.leave.add",
                 service::findAll, service::findAllFilteredByCriteria, service::getAnnotatedCriteria,
-                LeaveRequestPanel::matches, createAction);
+                LeaveRequestPanel::matches, createAction,
+                java.util.Map.of("status", LeaveRequestStatus.class),
+                java.util.Map.of("status", "workforce.leave.status"));
         this.editAction = editAction;
         this.transitionAction = transitionAction;
         initPaginatedView();

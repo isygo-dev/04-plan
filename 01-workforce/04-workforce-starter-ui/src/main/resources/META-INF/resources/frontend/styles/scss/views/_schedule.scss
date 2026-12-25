@@ -1691,6 +1691,7 @@ $gantt-divider: #e6eef8;
   &__title {
     margin: 0 0 var(--lumo-space-s);
     font-size: var(--lumo-font-size-m);
+    text-align: left;
   }
 
   &__scroll {
@@ -1836,9 +1837,15 @@ $gantt-divider: #e6eef8;
     color: var(--lumo-header-text-color);
     font-size: var(--lumo-font-size-s);
     font-weight: 600;
+    // a Vaadin button centres its content: push the name to the start of the card
+    justify-content: flex-start;
     text-align: left;
-    text-overflow: ellipsis;
     white-space: nowrap;
+
+    &::part(label) {
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
   }
 
   &__footer {

@@ -1,6 +1,8 @@
 package eu.isygoit.api;
 
 import eu.isygoit.dto.data.*;
+import eu.isygoit.dto.common.CriteriaFieldDto;
+import eu.isygoit.dto.common.PaginatedResponseDto;
 import eu.isygoit.dto.response.ScenarioComparison;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
@@ -12,6 +14,16 @@ public interface ScheduleServiceApi {
 
     @GetMapping
     ResponseEntity<List<ScheduleDto>> list();
+
+    @GetMapping("/filter")
+    ResponseEntity<PaginatedResponseDto<ScheduleDto>> findAllFilteredByCriteria(
+            @RequestParam("criteria") String criteria,
+            @RequestParam(value = "page", required = false, defaultValue = "0") Integer page,
+            @RequestParam(value = "size", required = false, defaultValue = "20") Integer size,
+            @RequestParam(value = "siteId", required = false) Long siteId);
+
+    @GetMapping("/filter/criteria")
+    ResponseEntity<List<CriteriaFieldDto>> getAnnotatedCriteria();
 
     @GetMapping("/{id}")
     ResponseEntity<ScheduleDto> get(@PathVariable("id") Long id);

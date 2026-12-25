@@ -28,6 +28,19 @@ public class ScheduleArchiveController extends ControllerUtils implements Schedu
     }
 
     @Override
+    public ResponseEntity<eu.isygoit.dto.common.PaginatedResponseDto<ScheduleArchiveSummaryDto>>
+    findAllFilteredByCriteria(String criteria, Integer page, Integer size) {
+        return ResponseEntity.ok(archives.findAllFilteredByCriteria(
+                requestContextService().getCurrentContext().getSenderTenant(), criteria,
+                page == null ? 0 : page, size == null ? 20 : size));
+    }
+
+    @Override
+    public ResponseEntity<List<eu.isygoit.dto.common.CriteriaFieldDto>> getAnnotatedCriteria() {
+        return ResponseEntity.ok(archives.getAnnotatedCriteria());
+    }
+
+    @Override
     public ResponseEntity<ScheduleArchiveDto> get(Long id) {
         return ResponseEntity.ok(archives.get(requestContextService().getCurrentContext().getSenderTenant(), id));
     }

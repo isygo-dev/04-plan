@@ -1,5 +1,6 @@
 package eu.isygoit.model;
 
+import eu.isygoit.annotation.Criteria;
 import eu.isygoit.constants.TenantConstants;
 import eu.isygoit.model.jakarta.AuditableEntity;
 import eu.isygoit.model.schema.SchemaColumnConstantName;
@@ -54,13 +55,16 @@ public class OptimizationProfile extends AuditableEntity<Long> implements ITenan
     @ColumnDefault("'" + TenantConstants.DEFAULT_TENANT_NAME + "'")
     private String tenant;
 
+    @Criteria
     @Column(name = SchemaColumnConstantName.C_CODE, nullable = false, updatable = false,
             length = SchemaConstantSize.CODE)
     private String code;
 
+    @Criteria
     @Column(name = SchemaColumnConstantName.C_NAME, nullable = false, length = SchemaConstantSize.S_NAME)
     private String name;
 
+    @Criteria
     @Column(name = SchemaColumnConstantName.C_PRESET_KEY, length = 32)
     private String presetKey;
 
@@ -70,6 +74,7 @@ public class OptimizationProfile extends AuditableEntity<Long> implements ITenan
     @Column(name = SchemaColumnConstantName.C_IS_DEFAULT, nullable = false)
     @ColumnDefault("false")
     @lombok.Builder.Default
+    @Criteria
     private Boolean defaultProfile = false;
 
     @Column(name = SchemaColumnConstantName.C_WEIGHT_DEADLINES, nullable = false)

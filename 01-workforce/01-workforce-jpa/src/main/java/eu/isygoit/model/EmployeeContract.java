@@ -93,15 +93,17 @@ public class EmployeeContract extends AuditableEntity<Long> implements ITenantAs
     @Column(name = SchemaColumnConstantName.C_HOURLY_RATE, precision = 10, scale = 2)
     private BigDecimal hourlyRate;
 
+    @Criteria
     @Column(name = SchemaColumnConstantName.C_CONTRACT_START_DATE, nullable = false)
     private LocalDate startDate;
 
+    @Criteria
     @Column(name = SchemaColumnConstantName.C_CONTRACT_END_DATE)
     private LocalDate endDate;
 
     @lombok.Builder.Default
     @ColumnDefault("true")
+    @Criteria
     @Column(name = SchemaColumnConstantName.C_ACTIVE, nullable = false)
     private Boolean active = true;
 }
-

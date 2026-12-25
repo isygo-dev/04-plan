@@ -8,6 +8,7 @@ import com.vaadin.flow.spring.annotation.RouteScope;
 import com.vaadin.flow.spring.annotation.SpringComponent;
 import eu.isygoit.dto.common.PaginatedResponseDto;
 import eu.isygoit.dto.data.ProductionLineDto;
+import eu.isygoit.enums.TargetPeriod;
 import eu.isygoit.i18n.I18n;
 import eu.isygoit.plan.feign.aps.ProductionActualFeignService;
 import eu.isygoit.plan.feign.aps.MaterialFeignService;
@@ -49,6 +50,7 @@ public class ProductionLineView extends AbstractPaginatedView<ProductionLineDto>
     private final SkillFeignService skills;
     private final ShiftTemplateFeignService shifts;
     private final ProductionLineFlowView flow;
+    private String activeCriteria = "";
     private boolean initialized;
 
     @Autowired
@@ -82,7 +84,7 @@ public class ProductionLineView extends AbstractPaginatedView<ProductionLineDto>
         // while the view is being built, the first page load fills the diagram
         if (initialized) {
             if (active) {
-                flow.reload();
+                flow.reload(activeCriteria);
             }
             applyLocalFilter();
             showLoading(false);
@@ -92,8 +94,20 @@ public class ProductionLineView extends AbstractPaginatedView<ProductionLineDto>
     @Override
     protected void onPageLoaded() {
         if (customModeActive) {
-            flow.reload();
+            flow.reload(activeCriteria);
         }
+    }
+
+    @Override
+    public void applyCriteria(String criteria) {
+        activeCriteria = criteria == null ? "" : criteria;
+        super.applyCriteria(criteria);
+    }
+
+    @Override
+    public void clearCriteria() {
+        activeCriteria = "";
+        super.clearCriteria();
     }
 
     @Override
@@ -125,6 +139,14 @@ public class ProductionLineView extends AbstractPaginatedView<ProductionLineDto>
     @Override
     protected Map<String, String> fetchCriteriaMetadata() {
         return ApsCriteriaSupport.fetchMetadata(service::getAnnotatedCriteria);
+    }
+
+    @Override
+    protected Component buildAdditionalToolbar() {
+        return ApsCriteriaSupport.createFilterBar(fetchCriteriaMetadata(),
+                Map.of("targetPeriod", TargetPeriod.class),
+                Map.of("targetPeriod", "aps.period"),
+                this::applyCriteria, this::clearCriteria);
     }
 
     @Override

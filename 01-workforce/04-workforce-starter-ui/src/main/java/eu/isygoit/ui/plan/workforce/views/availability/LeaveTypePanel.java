@@ -18,7 +18,7 @@ final class LeaveTypePanel extends WorkforceAvailabilityPanel<LeaveTypeDto> {
     LeaveTypePanel(LeaveTypeFeignService service, Runnable createAction, Consumer<LeaveTypeDto> editAction) {
         super("workforce.availability.tab.leave-types", "workforce.leave.type.add",
                 service::findAll, service::findAllFilteredByCriteria, service::getAnnotatedCriteria,
-                LeaveTypePanel::matches, createAction);
+                LeaveTypePanel::matches, createAction, java.util.Map.of(), java.util.Map.of());
         this.editAction = editAction;
         initPaginatedView();
     }

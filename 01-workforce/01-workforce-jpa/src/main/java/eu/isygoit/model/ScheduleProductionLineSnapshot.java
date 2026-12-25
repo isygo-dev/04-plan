@@ -1,5 +1,6 @@
 package eu.isygoit.model;
 
+import eu.isygoit.annotation.Criteria;
 import eu.isygoit.constants.TenantConstants;
 import eu.isygoit.model.jakarta.AuditableEntity;
 import eu.isygoit.model.schema.SchemaColumnConstantName;
@@ -60,12 +61,15 @@ public class ScheduleProductionLineSnapshot extends AuditableEntity<Long> implem
     @Column(name = SchemaColumnConstantName.C_LINE_ID, nullable = false)
     private Long lineId;
 
+    @Criteria
     @Column(name = SchemaColumnConstantName.C_LINE_CODE, length = 20)
     private String lineCode;
 
+    @Criteria
     @Column(name = SchemaColumnConstantName.C_LINE_NAME, length = 100)
     private String lineName;
 
+    @Criteria
     @Column(name = SchemaColumnConstantName.C_OUTPUT_LABEL, length = 100)
     private String outputLabel;
 
@@ -75,13 +79,14 @@ public class ScheduleProductionLineSnapshot extends AuditableEntity<Long> implem
     @Column(name = SchemaColumnConstantName.C_PROJECT_ID)
     private Long projectId;
 
+    @Criteria
     @Column(name = SchemaColumnConstantName.C_PROJECT_NAME, length = 150)
     private String projectName;
 
     @Column(name = SchemaColumnConstantName.C_TARGET_QUANTITY)
     private Long targetQuantity;
 
+    @Criteria
     @Column(name = SchemaColumnConstantName.C_TARGET_PERIOD, length = 10)
     private String targetPeriod;
 }
-

@@ -75,21 +75,25 @@ public class RuleSet extends AuditableEntity<Long> implements ITenantAssignable,
     @Column(name = SchemaColumnConstantName.C_NAME, length = SchemaConstantSize.S_NAME, nullable = false)
     private String name;
 
+    @Criteria
     @Column(name = SchemaColumnConstantName.C_RULE_SET_VERSION, nullable = false)
     private Integer version;
 
     @Builder.Default
     @ColumnDefault("false")
+    @Criteria
     @Column(name = SchemaColumnConstantName.C_INDICATIVE, nullable = false)
     private Boolean indicative = false;
 
     @Builder.Default
     @ColumnDefault("false")
+    @Criteria
     @Column(name = SchemaColumnConstantName.C_LOCKED, nullable = false)
     private Boolean locked = false;
 
     @Builder.Default
     @ColumnDefault("true")
+    @Criteria
     @Column(name = SchemaColumnConstantName.C_ACTIVE, nullable = false)
     private Boolean active = true;
 
@@ -126,4 +130,3 @@ public class RuleSet extends AuditableEntity<Long> implements ITenantAssignable,
     @OrderColumn(name = SchemaColumnConstantName.C_ORDER_INDEX)
     private List<WorkforceRule> rules = new ArrayList<>();
 }
-

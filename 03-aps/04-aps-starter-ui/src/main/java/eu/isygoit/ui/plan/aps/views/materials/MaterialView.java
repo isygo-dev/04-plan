@@ -11,6 +11,7 @@ import eu.isygoit.dto.common.PaginatedResponseDto;
 import eu.isygoit.dto.data.MaterialDeliveryDto;
 import eu.isygoit.dto.data.MaterialDto;
 import eu.isygoit.enums.MaterialDeliveryStatus;
+import eu.isygoit.enums.MaterialKind;
 import eu.isygoit.i18n.I18n;
 import eu.isygoit.plan.feign.aps.MaterialDeliveryFeignService;
 import eu.isygoit.plan.feign.aps.MaterialFeignService;
@@ -93,6 +94,14 @@ public class MaterialView extends AbstractPaginatedView<MaterialDto> {
     @Override
     protected Map<String, String> fetchCriteriaMetadata() {
         return ApsCriteriaSupport.fetchMetadata(service::getAnnotatedCriteria);
+    }
+
+    @Override
+    protected Component buildAdditionalToolbar() {
+        return ApsCriteriaSupport.createFilterBar(fetchCriteriaMetadata(),
+                Map.of("kind", MaterialKind.class),
+                Map.of("kind", "aps.material.kind"),
+                this::applyCriteria, this::clearCriteria);
     }
 
     @Override

@@ -1,5 +1,6 @@
 package eu.isygoit.model;
 
+import eu.isygoit.annotation.Criteria;
 import eu.isygoit.constants.TenantConstants;
 import eu.isygoit.model.jakarta.AuditableEntity;
 import eu.isygoit.model.schema.SchemaColumnConstantName;
@@ -78,6 +79,7 @@ public class ProductionActual extends AuditableEntity<Long> implements ITenantAs
             foreignKey = @ForeignKey(name = SchemaFkConstantName.FK_PRODUCTION_ACTUAL_REF_LINE))
     private ProductionLine line;
 
+    @Criteria
     @Column(name = SchemaColumnConstantName.C_WORK_DATE, nullable = false)
     private LocalDate workDate;
 
@@ -97,4 +99,3 @@ public class ProductionActual extends AuditableEntity<Long> implements ITenantAs
     @Column(name = SchemaColumnConstantName.C_COMMENT, length = 1000)
     private String comment;
 }
-

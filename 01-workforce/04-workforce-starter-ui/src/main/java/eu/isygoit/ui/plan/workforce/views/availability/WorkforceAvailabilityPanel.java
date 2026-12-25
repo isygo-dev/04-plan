@@ -1,9 +1,11 @@
 package eu.isygoit.ui.plan.workforce.views.availability;
 
+import com.vaadin.flow.component.Component;
 import com.vaadin.flow.component.icon.VaadinIcon;
 import eu.isygoit.dto.common.CriteriaFieldDto;
 import eu.isygoit.dto.common.PaginatedResponseDto;
 import eu.isygoit.i18n.I18n;
+import eu.isygoit.ui.common.filters.FilterBar;
 import eu.isygoit.ui.common.view.AbstractPaginatedView;
 import eu.isygoit.ui.plan.workforce.views.common.WorkforceCriteriaSupport;
 import org.springframework.http.ResponseEntity;
@@ -32,11 +34,14 @@ abstract class WorkforceAvailabilityPanel<T> extends AbstractPaginatedView<T> {
     private final Supplier<ResponseEntity<List<CriteriaFieldDto>>> criteriaMetadataFetcher;
     private final BiPredicate<T, String> searchMatcher;
     private final Runnable createAction;
+    private final Map<String, Class<? extends Enum<?>>> fieldEnumHints;
+    private final Map<String, String> enumLabelPrefixes;
 
     WorkforceAvailabilityPanel(String titleKey, String createButtonKey,
             PageFetcher<T> pageFetcher, FilteredPageFetcher<T> filteredPageFetcher,
             Supplier<ResponseEntity<List<CriteriaFieldDto>>> criteriaMetadataFetcher,
-            BiPredicate<T, String> searchMatcher, Runnable createAction) {
+            BiPredicate<T, String> searchMatcher, Runnable createAction,
+            Map<String, Class<? extends Enum<?>>> fieldEnumHints, Map<String, String> enumLabelPrefixes) {
         this.titleKey = titleKey;
         this.createButtonKey = createButtonKey;
         this.pageFetcher = pageFetcher;
@@ -44,6 +49,8 @@ abstract class WorkforceAvailabilityPanel<T> extends AbstractPaginatedView<T> {
         this.criteriaMetadataFetcher = criteriaMetadataFetcher;
         this.searchMatcher = searchMatcher;
         this.createAction = createAction;
+        this.fieldEnumHints = fieldEnumHints;
+        this.enumLabelPrefixes = enumLabelPrefixes;
     }
 
     @Override
@@ -61,6 +68,20 @@ abstract class WorkforceAvailabilityPanel<T> extends AbstractPaginatedView<T> {
     @Override
     protected Map<String, String> fetchCriteriaMetadata() {
         return WorkforceCriteriaSupport.fetchMetadata(criteriaMetadataFetcher);
+    }
+
+    @Override
+    protected Component buildAdditionalToolbar() {
+        Map<String, String> criteria = fetchCriteriaMetadata();
+        if (criteria == null || criteria.isEmpty()) {
+            return null;
+        }
+        FilterBar filterBar = new FilterBar(criteria, List.of(), fieldEnumHints);
+        filterBar.addClassName("management-filter-bar");
+        enumLabelPrefixes.forEach(filterBar::setEnumLabelPrefix);
+        filterBar.setOnApply(this::applyCriteria);
+        filterBar.setOnClear(this::clearCriteria);
+        return filterBar;
     }
 
     @Override

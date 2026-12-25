@@ -1,5 +1,6 @@
 package eu.isygoit.model;
 
+import eu.isygoit.annotation.Criteria;
 import eu.isygoit.constants.TenantConstants;
 import eu.isygoit.enums.AvailabilityKind;
 import eu.isygoit.model.jakarta.AuditableEntity;
@@ -37,21 +38,26 @@ public class EmployeeAvailability extends AuditableEntity<Long> implements ITena
     @ManyToOne(fetch = FetchType.LAZY, optional = false)
     @JoinColumn(name = SchemaColumnConstantName.C_EMPLOYEE_ID, nullable = false, foreignKey = @ForeignKey(name = SchemaFkConstantName.FK_AVAILABILITY_EMPLOYEE))
     private Employee employee;
+    @Criteria
     @Column(name = SchemaColumnConstantName.C_DAY_OF_WEEK, nullable = false)
     private Integer dayOfWeek;
     @Column(name = SchemaColumnConstantName.C_START_TIME, nullable = false)
     private LocalTime startTime;
     @Column(name = SchemaColumnConstantName.C_END_TIME, nullable = false)
     private LocalTime endTime;
+    @Criteria
     @Enumerated(EnumType.STRING)
     @Column(name = SchemaColumnConstantName.C_KIND, length = 20, nullable = false)
     private AvailabilityKind kind;
+    @Criteria
     @Column(name = SchemaColumnConstantName.C_MANDATORY, nullable = false)
     @ColumnDefault("false")
     @Builder.Default
     private Boolean mandatory = false;
+    @Criteria
     @Column(name = SchemaColumnConstantName.C_VALID_FROM)
     private LocalDate validFrom;
+    @Criteria
     @Column(name = SchemaColumnConstantName.C_VALID_TO)
     private LocalDate validTo;
 
@@ -63,4 +69,3 @@ public class EmployeeAvailability extends AuditableEntity<Long> implements ITena
         return kind == AvailabilityKind.AVAILABLE && !Boolean.TRUE.equals(mandatory);
     }
 }
-
