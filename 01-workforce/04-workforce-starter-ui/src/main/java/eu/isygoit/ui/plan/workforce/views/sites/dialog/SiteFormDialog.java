@@ -109,7 +109,7 @@ public final class SiteFormDialog extends AbstractEditionDialog {
                     ? service.create(dto)
                     : service.update(dto.getId(), dto);
             if (response == null || !response.getStatusCode().is2xxSuccessful()) {
-                String reason = response == null ? "no response" : "HTTP " + response.getStatusCode();
+                String reason = eu.isygoit.ui.plan.workforce.views.common.ServiceErrors.responseMessage(response);
                 append(I18n.t("site.dialog.save.error", reason));
                 return false;
             }
@@ -118,7 +118,8 @@ public final class SiteFormDialog extends AbstractEditionDialog {
             return true;
         } catch (Exception ex) {
             log.error("Failed to save site", ex);
-            append(I18n.t("site.dialog.save.error", ex.getMessage()));
+            append(I18n.t("site.dialog.save.error",
+                    eu.isygoit.ui.plan.workforce.views.common.ServiceErrors.message(ex)));
             return false;
         } finally {
             parentView.showLoading(false);

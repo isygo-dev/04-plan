@@ -71,6 +71,7 @@ public final class WorkforceCardTable<T> {
     public boolean configure(Predicate<Grid<T>> configurer, Runnable onModeChange) {
         this.onModeChange = onModeChange;
         supported = configurer.test(grid);
+        WorkforceGridColumns.enableFullTextTooltips(grid);
         modeSwitch.setVisible(supported);
         if (!supported) {
             return false;

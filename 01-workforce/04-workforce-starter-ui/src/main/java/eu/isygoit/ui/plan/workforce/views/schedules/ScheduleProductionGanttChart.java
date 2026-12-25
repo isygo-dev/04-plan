@@ -306,7 +306,7 @@ final class ScheduleProductionGanttChart extends Div {
                         .setHeader(I18n.t("schedule.production.explanation.object"));
                 causes.addColumn(cause -> explanationText(cause.suggestedAction()))
                         .setHeader(I18n.t("schedule.production.explanation.action"));
-                causes.setItems(explanation.causes());
+                SchedulePaging.paginate(causes, explanation.causes());
                 causes.addClassNames("schedule-grid", "schedule-grid--dialog");
                 dialog.add(causes);
             }

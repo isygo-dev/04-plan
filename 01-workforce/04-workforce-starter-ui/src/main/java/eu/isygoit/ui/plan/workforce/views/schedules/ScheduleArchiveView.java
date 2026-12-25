@@ -208,7 +208,7 @@ public class ScheduleArchiveView extends Div {
                 .setAutoWidth(true);
         grid.addColumn(value -> hours.format(value.startAt()) + " – " + hours.format(value.endAt()))
                 .setHeader(I18n.t("schedule.assignment.time")).setAutoWidth(true);
-        grid.setItems(archive.schedule().assignments());
+        SchedulePaging.paginate(grid, archive.schedule().assignments());
         return grid;
     }
 
@@ -223,7 +223,7 @@ public class ScheduleArchiveView extends Div {
                 .setFlexGrow(2);
         grid.addColumn(SchedulePublicationDto::assignmentCount).setHeader(I18n.t("schedule.archive.col.assignments"))
                 .setAutoWidth(true);
-        grid.setItems(archive.publications());
+        SchedulePaging.paginate(grid, archive.publications());
         return grid;
     }
 

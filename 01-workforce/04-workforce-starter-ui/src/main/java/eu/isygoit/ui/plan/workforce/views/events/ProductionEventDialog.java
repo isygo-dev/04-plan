@@ -218,7 +218,8 @@ final class ProductionEventDialog extends Dialog {
             close();
             onSuccess.run();
         } catch (RuntimeException exception) {
-            AppNotifications.error(I18n.t("production.event.error.save", exception.getMessage()));
+            AppNotifications.error(I18n.t("production.event.error.save",
+                    eu.isygoit.ui.plan.workforce.views.common.ServiceErrors.message(exception)));
         }
     }
 

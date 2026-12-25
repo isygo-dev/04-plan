@@ -7,6 +7,7 @@ import com.vaadin.flow.component.confirmdialog.ConfirmDialog;
 import com.vaadin.flow.component.datepicker.DatePicker;
 import com.vaadin.flow.component.dialog.Dialog;
 import com.vaadin.flow.component.grid.Grid;
+import eu.isygoit.ui.common.component.GridPager;
 import com.vaadin.flow.component.html.Div;
 import com.vaadin.flow.component.icon.VaadinIcon;
 import com.vaadin.flow.component.orderedlayout.HorizontalLayout;
@@ -35,6 +36,7 @@ final class ScheduleMaterialReservationEditor extends Div {
     private final ScheduleFeignService service;
     private final ApsProductionModelFeignService productionModels;
     private final Grid<ScheduleMaterialReservationDto> grid = new Grid<>(ScheduleMaterialReservationDto.class, false);
+    private final GridPager<ScheduleMaterialReservationDto> pager = SchedulePaging.pager(grid);
     private List<ProjectDto> projects = List.of();
     private List<MaterialDto> materials = List.of();
 
@@ -87,7 +89,7 @@ final class ScheduleMaterialReservationEditor extends Div {
             if (response == null || !response.getStatusCode().is2xxSuccessful() || response.getBody() == null) {
                 throw new IllegalStateException("Workforce returned no material reservations.");
             }
-            grid.setItems(response.getBody());
+            pager.setItems(response.getBody());
         } catch (RuntimeException exception) {
             log.error("Failed to load material reservations for schedule {}", schedule.id(), exception);
             AppNotifications.error(I18n.t("schedule.materialReservation.load.error"));
@@ -172,7 +174,8 @@ final class ScheduleMaterialReservationEditor extends Div {
             AppNotifications.success(I18n.t("schedule.materialReservation.save.success"));
         } catch (RuntimeException exception) {
             log.error("Failed to save material reservation for schedule {}", schedule.id(), exception);
-            AppNotifications.error(I18n.t("schedule.materialReservation.save.error", exception.getMessage()));
+            AppNotifications.error(I18n.t("schedule.materialReservation.save.error",
+                    eu.isygoit.ui.plan.workforce.views.common.ServiceErrors.message(exception)));
         }
     }
 
@@ -195,7 +198,8 @@ final class ScheduleMaterialReservationEditor extends Div {
             } catch (RuntimeException exception) {
                 log.error("Failed to delete material reservation {} from schedule {}",
                         reservation.getId(), schedule.id(), exception);
-                AppNotifications.error(I18n.t("schedule.materialReservation.delete.error", exception.getMessage()));
+                AppNotifications.error(I18n.t("schedule.materialReservation.delete.error",
+                        eu.isygoit.ui.plan.workforce.views.common.ServiceErrors.message(exception)));
             }
         });
         dialog.open();

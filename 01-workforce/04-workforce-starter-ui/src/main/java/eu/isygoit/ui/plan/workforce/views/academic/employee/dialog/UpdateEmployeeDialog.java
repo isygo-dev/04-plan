@@ -110,9 +110,7 @@ public class UpdateEmployeeDialog extends AbstractEmployeeFormDialog {
         }
 
         if (response == null || !response.getStatusCode().is2xxSuccessful()) {
-            String reason = response == null
-                    ? "no response"
-                    : "HTTP " + response.getStatusCode();
+            String reason = eu.isygoit.ui.plan.workforce.views.common.ServiceErrors.responseMessage(response);
             append(I18n.t("employee.dialog.update.error", reason));
             return null;
         }

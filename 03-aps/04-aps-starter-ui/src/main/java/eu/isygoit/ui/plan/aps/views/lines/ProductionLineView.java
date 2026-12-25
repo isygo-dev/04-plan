@@ -16,11 +16,13 @@ import eu.isygoit.plan.feign.aps.ProjectFeignService;
 import eu.isygoit.plan.feign.workforce.MachineFeignService;
 import eu.isygoit.plan.feign.workforce.ShiftTemplateFeignService;
 import eu.isygoit.plan.feign.workforce.SkillFeignService;
+import eu.isygoit.ui.common.component.ManagementViewModeSwitch;
 import eu.isygoit.ui.common.view.AbstractPaginatedView;
 import eu.isygoit.ui.plan.aps.layout.ApsMainLayout;
 import eu.isygoit.ui.plan.aps.views.common.ApsCriteriaSupport;
 import eu.isygoit.ui.plan.aps.views.common.ApsGridColumns;
 import eu.isygoit.ui.plan.aps.views.common.dialog.ApsEntityDetailsDialog;
+import eu.isygoit.ui.plan.aps.views.lines.dialog.LineDependencyDialog;
 import eu.isygoit.ui.plan.aps.views.lines.dialog.ProductionActualDialog;
 import eu.isygoit.ui.plan.aps.views.lines.dialog.ProductionLineFormDialog;
 import jakarta.annotation.security.PermitAll;
@@ -46,6 +48,8 @@ public class ProductionLineView extends AbstractPaginatedView<ProductionLineDto>
     private final MachineFeignService machines;
     private final SkillFeignService skills;
     private final ShiftTemplateFeignService shifts;
+    private final ProductionLineFlowView flow;
+    private boolean initialized;
 
     @Autowired
     public ProductionLineView(ProductionLineFeignService service, ProductionActualFeignService actuals,
@@ -60,7 +64,49 @@ public class ProductionLineView extends AbstractPaginatedView<ProductionLineDto>
         this.machines = machines;
         this.skills = skills;
         this.shifts = shifts;
+        this.flow = new ProductionLineFlowView(service, this::openUpdateDialog, this::openDependencyDialog);
+        flow.setVisible(false);
         initPaginatedView();
+        add(flow);
+        initialized = true;
+    }
+
+    @Override
+    protected void configureViewModes(ManagementViewModeSwitch switchBar) {
+        switchBar.addMode("flow", VaadinIcon.SITEMAP, "aps.line.flow.mode", this::setFlowMode);
+    }
+
+    private void setFlowMode(boolean active) {
+        customModeActive = active;
+        flow.setVisible(active);
+        // while the view is being built, the first page load fills the diagram
+        if (initialized) {
+            if (active) {
+                flow.reload();
+            }
+            applyLocalFilter();
+            showLoading(false);
+        }
+    }
+
+    @Override
+    protected void onPageLoaded() {
+        if (customModeActive) {
+            flow.reload();
+        }
+    }
+
+    @Override
+    protected void onSearchChanged() {
+        super.onSearchChanged();
+        flow.search(searchField.getValue());
+    }
+
+    /**
+     * Edits the dependencies of a line from the diagram; {@code newUpstream} is proposed as an additional one.
+     */
+    private void openDependencyDialog(ProductionLineDto line, ProductionLineDto newUpstream) {
+        new LineDependencyDialog(service, line, flow.lines(), newUpstream, this::refresh).open();
     }
 
     @Override
@@ -88,17 +134,15 @@ public class ProductionLineView extends AbstractPaginatedView<ProductionLineDto>
 
     @Override
     protected boolean configureGrid(Grid<ProductionLineDto> grid) {
-        grid.addColumn(value -> value.getCode() == null ? "" : value.getCode())
-                .setHeader(I18n.t("aps.line.field.code")).setAutoWidth(true);
-        grid.addColumn(ProductionLineDto::getName).setHeader(I18n.t("aps.line.field.name")).setAutoWidth(true);
-        grid.addColumn(value -> value.getProject() == null ? "" : value.getProject().getName())
-                .setHeader(I18n.t("aps.line.field.project")).setAutoWidth(true);
-        grid.addColumn(ProductionLineDto::getRatePerShift).setHeader(I18n.t("aps.line.field.rate"))
-                .setAutoWidth(true);
-        grid.addColumn(value -> value.getMachineNeeds() == null ? 0 : value.getMachineNeeds().size())
-                .setHeader(I18n.t("aps.line.tab.machines")).setAutoWidth(true);
-        grid.addColumn(value -> value.getDependencies() == null ? 0 : value.getDependencies().size())
-                .setHeader(I18n.t("aps.line.tab.dependencies")).setAutoWidth(true);
+        ApsGridColumns.textColumn(grid, I18n.t("aps.line.field.code"), ProductionLineDto::getCode);
+        ApsGridColumns.textColumn(grid, I18n.t("aps.line.field.name"), ProductionLineDto::getName);
+        ApsGridColumns.textColumn(grid, I18n.t("aps.line.field.project"),
+                value -> value.getProject() == null ? "" : value.getProject().getName());
+        ApsGridColumns.textColumn(grid, I18n.t("aps.line.field.rate"), ProductionLineDto::getRatePerShift);
+        ApsGridColumns.textColumn(grid, I18n.t("aps.line.tab.machines"),
+                value -> value.getMachineNeeds() == null ? 0 : value.getMachineNeeds().size());
+        ApsGridColumns.textColumn(grid, I18n.t("aps.line.tab.dependencies"),
+                value -> value.getDependencies() == null ? 0 : value.getDependencies().size());
         ApsGridColumns.activeColumn(grid, I18n.t("aps.line.field.active"), ProductionLineDto::getActive);
         ApsGridColumns.actionsColumn(grid, List.of(
                 ApsGridColumns.RowAction.<ProductionLineDto>of(VaadinIcon.EYE,
@@ -176,7 +220,9 @@ public class ProductionLineView extends AbstractPaginatedView<ProductionLineDto>
                                 .collect(java.util.stream.Collectors.joining(", "))),
                 ApsEntityDetailsDialog.field("aps.line.tab.dependencies", VaadinIcon.EXCHANGE,
                         value.getDependencies() == null ? null : value.getDependencies().stream()
-                                .map(dependency -> dependency.getUpstreamLineName() + " (" + dependency.getType() + ")")
+                                .map(dependency -> dependency.getUpstreamLineName() + " ("
+                                        + (dependency.getType() == null ? "—"
+                                        : I18n.t("aps.dependency.type." + dependency.getType().name())) + ")")
                                 .collect(java.util.stream.Collectors.joining(", "))),
                 ApsEntityDetailsDialog.active("aps.line.field.active", VaadinIcon.CHECK, value.getActive()));
     }

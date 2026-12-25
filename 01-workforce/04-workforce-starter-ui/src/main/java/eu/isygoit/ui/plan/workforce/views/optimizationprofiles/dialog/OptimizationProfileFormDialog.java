@@ -205,7 +205,7 @@ public final class OptimizationProfileFormDialog extends AbstractEditionDialog {
                     ? service.create(dto) : service.update(dto.getId(), dto);
             if (response == null || !response.getStatusCode().is2xxSuccessful()) {
                 append(I18n.t("optimizationProfile.save.error",
-                        response == null ? "no response" : "HTTP " + response.getStatusCode()));
+                        eu.isygoit.ui.plan.workforce.views.common.ServiceErrors.responseMessage(response)));
                 return false;
             }
             AppNotifications.success(I18n.t(original == null
@@ -213,8 +213,10 @@ public final class OptimizationProfileFormDialog extends AbstractEditionDialog {
             return true;
         } catch (Exception exception) {
             log.error("Failed to save Workforce optimization profile", exception);
-            AppNotifications.error(I18n.t("optimizationProfile.save.error", exception.getMessage()));
-            append(I18n.t("optimizationProfile.save.error", exception.getMessage()));
+            AppNotifications.error(I18n.t("optimizationProfile.save.error",
+                    eu.isygoit.ui.plan.workforce.views.common.ServiceErrors.message(exception)));
+            append(I18n.t("optimizationProfile.save.error",
+                    eu.isygoit.ui.plan.workforce.views.common.ServiceErrors.message(exception)));
             return false;
         } finally {
             parent.showLoading(false);

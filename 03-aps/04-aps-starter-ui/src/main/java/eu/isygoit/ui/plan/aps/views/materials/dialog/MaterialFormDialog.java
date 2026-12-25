@@ -26,6 +26,7 @@ import eu.isygoit.plan.feign.workforce.ShiftTemplateFeignService;
 import eu.isygoit.ui.common.dialog.AbstractEditionDialog;
 import eu.isygoit.ui.plan.aps.views.common.ApsDialogLayout;
 import eu.isygoit.ui.plan.aps.views.common.ApsFieldHelp;
+import eu.isygoit.ui.plan.aps.views.common.ApsGridColumns;
 import eu.isygoit.ui.plan.aps.views.common.ServiceErrors;
 import eu.isygoit.ui.plan.aps.views.materials.MaterialView;
 import lombok.extern.slf4j.Slf4j;
@@ -155,17 +156,17 @@ public final class MaterialFormDialog extends AbstractEditionDialog {
 
     private void configureDeliveryGrid() {
         if (deliveryGrid.getColumns().isEmpty()) {
-            deliveryGrid.addColumn(value -> value.getReference() == null ? "" : value.getReference())
-                    .setHeader(I18n.t("aps.material.delivery.reference")).setAutoWidth(true);
-            deliveryGrid.addColumn(value -> value.getDeliveryDate() == null ? "" : value.getDeliveryDate().toString())
-                    .setHeader(I18n.t("aps.material.delivery.date")).setAutoWidth(true);
-            deliveryGrid.addColumn(value -> value.getShiftName() == null ? "" : value.getShiftName())
-                    .setHeader(I18n.t("aps.material.delivery.shift")).setAutoWidth(true);
-            deliveryGrid.addColumn(value -> value.getQuantity() + " " + original.getUnit())
-                    .setHeader(I18n.t("aps.material.delivery.quantity")).setAutoWidth(true);
-            deliveryGrid.addColumn(value -> I18n.t("aps.material.delivery.status."
-                            + value.getStatus().name()))
-                    .setHeader(I18n.t("aps.material.delivery.status")).setAutoWidth(true);
+            ApsGridColumns.textColumn(deliveryGrid, I18n.t("aps.material.delivery.reference"),
+                    MaterialDeliveryDto::getReference);
+            ApsGridColumns.textColumn(deliveryGrid, I18n.t("aps.material.delivery.date"),
+                    value -> value.getDeliveryDate() == null ? "" : value.getDeliveryDate().toString());
+            ApsGridColumns.textColumn(deliveryGrid, I18n.t("aps.material.delivery.shift"),
+                    MaterialDeliveryDto::getShiftName);
+            ApsGridColumns.textColumn(deliveryGrid, I18n.t("aps.material.delivery.quantity"),
+                    value -> value.getQuantity() + " " + original.getUnit());
+            ApsGridColumns.textColumn(deliveryGrid, I18n.t("aps.material.delivery.status"),
+                    value -> value.getStatus() == null ? ""
+                            : I18n.t("aps.material.delivery.status." + value.getStatus().name()));
             deliveryGrid.addComponentColumn(this::deliveryActions)
                     .setHeader(I18n.t("aps.material.delivery.actions")).setAutoWidth(true);
         }
@@ -175,9 +176,11 @@ public final class MaterialFormDialog extends AbstractEditionDialog {
     private Component deliveryActions(MaterialDeliveryDto delivery) {
         Button edit = new Button(VaadinIcon.EDIT.create());
         edit.setTooltipText(I18n.t("aps.material.delivery.edit"));
+        edit.setAriaLabel(I18n.t("aps.material.delivery.edit"));
         edit.addClickListener(event -> openDeliveryDialog(delivery));
         Button delete = new Button(VaadinIcon.TRASH.create());
         delete.setTooltipText(I18n.t("aps.material.delivery.delete"));
+        delete.setAriaLabel(I18n.t("aps.material.delivery.delete"));
         delete.addClickListener(event -> deleteDelivery(delivery));
         return new HorizontalLayout(edit, delete);
     }
@@ -198,7 +201,7 @@ public final class MaterialFormDialog extends AbstractEditionDialog {
         } catch (Exception exception) {
             log.error("Failed to load material deliveries", exception);
             append(I18n.t("aps.material.delivery.load.error",
-                    ServiceErrors.detail(exception).orElse(exception.getMessage())));
+                    ServiceErrors.detail(exception).orElse(I18n.t("aps.error.noServiceDetails"))));
         }
     }
 
@@ -233,7 +236,7 @@ public final class MaterialFormDialog extends AbstractEditionDialog {
         } catch (Exception exception) {
             log.error("Failed to load material usage", exception);
             usage.add(new Span(I18n.t("aps.material.usage.error",
-                    ServiceErrors.detail(exception).orElse(exception.getMessage()))));
+                    ServiceErrors.detail(exception).orElse(I18n.t("aps.error.noServiceDetails")))));
         }
         return usage;
     }
@@ -254,7 +257,7 @@ public final class MaterialFormDialog extends AbstractEditionDialog {
         } catch (Exception exception) {
             log.error("Failed to delete a material delivery", exception);
             append(I18n.t("aps.material.delivery.delete.error",
-                    ServiceErrors.detail(exception).orElse(exception.getMessage())));
+                    ServiceErrors.detail(exception).orElse(I18n.t("aps.error.noServiceDetails"))));
         }
     }
 
@@ -280,7 +283,8 @@ public final class MaterialFormDialog extends AbstractEditionDialog {
             referencesLoaded = true;
         } catch (Exception exception) {
             log.error("Failed to load Workforce sites for materials", exception);
-            append(I18n.t("aps.references.error", ServiceErrors.detail(exception).orElse(exception.getMessage())));
+            append(I18n.t("aps.references.error",
+                    ServiceErrors.detail(exception).orElse(I18n.t("aps.error.noServiceDetails"))));
         }
     }
 
@@ -365,7 +369,7 @@ public final class MaterialFormDialog extends AbstractEditionDialog {
                     ? service.create(dto) : service.update(dto.getId(), dto);
             if (response == null || !response.getStatusCode().is2xxSuccessful()) {
                 append(I18n.t("aps.material.dialog.save.error",
-                        response == null ? "no response" : response.getStatusCode()));
+                        response == null ? I18n.t("aps.error.noResponse") : response.getStatusCode()));
                 return false;
             }
             append(I18n.t("aps.material.dialog.save.success"));
@@ -373,7 +377,7 @@ public final class MaterialFormDialog extends AbstractEditionDialog {
         } catch (Exception exception) {
             log.error("Failed to save material", exception);
             append(I18n.t("aps.material.dialog.save.error",
-                    ServiceErrors.detail(exception).orElse(exception.getMessage())));
+                    ServiceErrors.detail(exception).orElse(I18n.t("aps.error.noServiceDetails"))));
             return false;
         }
     }

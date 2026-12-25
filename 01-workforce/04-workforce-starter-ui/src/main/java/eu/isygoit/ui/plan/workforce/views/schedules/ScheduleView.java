@@ -186,7 +186,8 @@ public class ScheduleView extends Div {
                 card.addTag(WorkforceEnumTag.of(schedule.status(), "schedule.status"));
             }
             if (StringUtils.hasText(schedule.planJobStatus())) {
-                card.addTag(WorkforceListCard.badge(schedule.planJobStatus(), WorkforceListCard.Tone.INFO));
+                card.addTag(WorkforceListCard.badge(WorkforceEnumTag.jobStatus(schedule.planJobStatus()),
+                        WorkforceListCard.Tone.INFO));
             }
             boolean selected = selectedSchedule != null
                     && Objects.equals(selectedSchedule.id(), schedule.id());
@@ -451,7 +452,7 @@ public class ScheduleView extends Div {
         } catch (RuntimeException exception) {
             log.error("Failed to update conditional dependency for schedule {}", scheduleId, exception);
             AppNotifications.error(I18n.t("schedule.analytics.dependencies.condition.error",
-                    Objects.toString(exception.getMessage(), "")));
+                    eu.isygoit.ui.plan.workforce.views.common.ServiceErrors.message(exception)));
         }
     }
 
@@ -485,7 +486,8 @@ public class ScheduleView extends Div {
                                 + Objects.toString(schedule.optimizationProfileName(), "—")),
                 ScheduleWidgets.metaItem(VaadinIcon.COG, Objects.toString(schedule.engine(), "—")));
         if (StringUtils.hasText(schedule.planJobStatus())) {
-            meta.add(ScheduleWidgets.metaItem(VaadinIcon.CLOUD, schedule.planJobStatus()));
+            meta.add(ScheduleWidgets.metaItem(VaadinIcon.CLOUD,
+                    WorkforceEnumTag.jobStatus(schedule.planJobStatus())));
         }
         jobTiming(schedule).ifPresent(meta::add);
         if (schedule.rollingWindowIndex() != null && schedule.rollingWindowCount() != null
@@ -811,15 +813,10 @@ public class ScheduleView extends Div {
                 .setHeader(I18n.t("schedule.finding.objectId"))
                 .setTooltipGenerator(value -> Objects.toString(value.objectLabel(), value.objectId()))
                 .setFlexGrow(2).setResizable(true);
-        findingGrid.setItems(schedule.findings().stream()
+        SchedulePaging.paginate(findingGrid, schedule.findings().stream()
                 .sorted(Comparator.comparing(ScheduleFindingDto::severity)
                         .thenComparing(ScheduleFindingDto::code, Comparator.nullsLast(String::compareTo)))
                 .toList());
-        if (schedule.findings().size() <= 10) {
-            findingGrid.setAllRowsVisible(true);
-        } else {
-            findingGrid.addClassName("schedule-grid--findings-scroll");
-        }
         long blockingCount = schedule.findings().stream()
                 .filter(value -> value.severity() == ScheduleFindingSeverity.BLOCKING).count();
         Div summary = blockingCount > 0
@@ -909,8 +906,7 @@ public class ScheduleView extends Div {
                 .setHeader(I18n.t("schedule.production.actuals.produced")).setAutoWidth(true);
         grid.addColumn(value -> Objects.toString(value.scrapQuantity(), "—"))
                 .setHeader(I18n.t("schedule.production.actuals.scrap")).setAutoWidth(true);
-        grid.setItems(actuals);
-        grid.setAllRowsVisible(actuals.size() <= 10);
+        SchedulePaging.paginate(grid, actuals);
         return ScheduleWidgets.panel(I18n.t("schedule.production.actuals.title"), null, grid);
     }
 
@@ -954,8 +950,7 @@ public class ScheduleView extends Div {
                 .setHeader(I18n.t("schedule.production.planned")).setAutoWidth(true).setFlexGrow(1);
         grid.addComponentColumn(this::productionVariance)
                 .setHeader(I18n.t("schedule.production.variance")).setAutoWidth(true).setFlexGrow(2);
-        grid.setItems(metrics);
-        grid.setAllRowsVisible(metrics.size() <= 10);
+        SchedulePaging.paginate(grid, metrics);
         return ScheduleWidgets.panel(I18n.t("schedule.production.lineObjectives"), null, grid);
     }
 
@@ -1044,8 +1039,7 @@ public class ScheduleView extends Div {
                 .setHeader(I18n.t("schedule.production.status")).setAutoWidth(true).setFlexGrow(0);
         grid.addColumn(value -> value.quantity() == null ? "—" : value.quantity().toString())
                 .setHeader(I18n.t("schedule.production.quantity")).setAutoWidth(true).setFlexGrow(0);
-        grid.setItems(rows);
-        grid.setAllRowsVisible(rows.size() <= 10);
+        SchedulePaging.paginate(grid, rows);
         return ScheduleWidgets.panel(I18n.t("schedule.production.runDetails"), null, grid);
     }
 
@@ -1087,8 +1081,7 @@ public class ScheduleView extends Div {
                     return explain;
                 })
                 .setHeader(I18n.t("schedule.production.order.explanation.button")).setAutoWidth(true).setFlexGrow(0);
-        grid.setItems(orders);
-        grid.setAllRowsVisible(orders.size() <= 10);
+        SchedulePaging.paginate(grid, orders);
         return ScheduleWidgets.panel(I18n.t("schedule.production.tab.orders"), null, grid);
     }
 
@@ -1122,7 +1115,7 @@ public class ScheduleView extends Div {
                         .setHeader(I18n.t("schedule.production.explanation.object"));
                 causes.addColumn(cause -> explanationText(cause.suggestedAction()))
                         .setHeader(I18n.t("schedule.production.explanation.action"));
-                causes.setItems(explanation.causes());
+                SchedulePaging.paginate(causes, explanation.causes());
                 causes.addClassNames("schedule-grid", "schedule-grid--dialog");
                 dialog.add(causes);
             }
@@ -1144,7 +1137,7 @@ public class ScheduleView extends Div {
                                     + material.allocatedQuantity().toPlainString() + ")")
                             .collect(Collectors.joining("; ")))
                     .setHeader(I18n.t("schedule.production.order.explanation.materials"));
-            runs.setItems(explanation.runs());
+            SchedulePaging.paginate(runs, explanation.runs());
             runs.addClassNames("schedule-grid", "schedule-grid--dialog");
             dialog.add(runs);
         } catch (RuntimeException exception) {
@@ -1236,7 +1229,7 @@ public class ScheduleView extends Div {
         }
         grid.addColumn(EmployeeScheduleRow::totalHours)
                 .setHeader(I18n.t("schedule.grid.totalHours")).setAutoWidth(true).setFrozenToEnd(true);
-        grid.setItems(grouped.values());
+        SchedulePaging.paginate(grid, grouped.values());
         return grid;
     }
 
@@ -1264,7 +1257,7 @@ public class ScheduleView extends Div {
                 .setHeader(I18n.t("schedule.machineGrid.operators")).setAutoWidth(true);
         grid.addColumn(MachineScheduleRow::timeRange)
                 .setHeader(I18n.t("schedule.assignment.time")).setAutoWidth(true);
-        grid.setItems(grouped.values());
+        SchedulePaging.paginate(grid, grouped.values());
         return grid;
     }
 
@@ -1395,7 +1388,7 @@ public class ScheduleView extends Div {
             LocalDate columnDate = day;
             grid.addColumn(row -> row.text(columnDate)).setHeader(day.toString()).setAutoWidth(true);
         }
-        grid.setItems(grouped.values());
+        SchedulePaging.paginate(grid, grouped.values());
         return grid;
     }
 
@@ -1406,7 +1399,7 @@ public class ScheduleView extends Div {
                     I18n.t("workforce.common.empty.title"), I18n.t("workforce.common.empty.description"), false));
             return list;
         }
-        for (ScheduleAssignmentDto assignment : schedule.assignments()) {
+        return SchedulePaging.cards(list, schedule.assignments(), assignment -> {
             String employeeName = (Objects.toString(assignment.firstName(), "") + " "
                     + Objects.toString(assignment.lastName(), "")).trim();
             WorkforceListCard card = new WorkforceListCard(employeeName)
@@ -1454,9 +1447,8 @@ public class ScheduleView extends Div {
                             new ScheduleAssignmentLockRequest(!locked))));
             toggle.setEnabled(canLock);
             card.addActions(edit, swap, delete, toggle);
-            list.add(card);
-        }
-        return list;
+            return card;
+        });
     }
 
     private void confirmDeleteAssignment(ScheduleDto schedule, ScheduleAssignmentDto assignment) {
@@ -1475,7 +1467,8 @@ public class ScheduleView extends Div {
             } catch (RuntimeException exception) {
                 log.error("Failed to delete Workforce schedule {} assignment {}",
                         schedule.id(), assignment.id(), exception);
-                AppNotifications.error(I18n.t("schedule.assignment.delete.error", exception.getMessage()));
+                AppNotifications.error(I18n.t("schedule.assignment.delete.error",
+                        eu.isygoit.ui.plan.workforce.views.common.ServiceErrors.message(exception)));
             }
         });
         dialog.open();
@@ -1499,7 +1492,8 @@ public class ScheduleView extends Div {
                 AppNotifications.success(I18n.t("schedule.archive.success", Objects.toString(schedule.code(), "")));
             } catch (RuntimeException exception) {
                 log.error("Failed to archive Workforce schedule {}", schedule.id(), exception);
-                AppNotifications.error(I18n.t("schedule.archive.failed", exception.getMessage()));
+                AppNotifications.error(I18n.t("schedule.archive.failed",
+                        eu.isygoit.ui.plan.workforce.views.common.ServiceErrors.message(exception)));
             }
         });
         dialog.open();
@@ -1536,7 +1530,8 @@ public class ScheduleView extends Div {
                 AppNotifications.success(I18n.t("schedule.publication.success"));
             } catch (RuntimeException exception) {
                 log.error("Failed to publish Workforce schedule {}", schedule.id(), exception);
-                AppNotifications.error(I18n.t("schedule.publication.error", exception.getMessage()));
+                AppNotifications.error(I18n.t("schedule.publication.error",
+                        eu.isygoit.ui.plan.workforce.views.common.ServiceErrors.message(exception)));
             }
         });
         dialog.add(comment);
@@ -1566,7 +1561,7 @@ public class ScheduleView extends Div {
                 event.getItem()).open());
         try {
             ResponseEntity<List<SchedulePublicationDto>> response = service.publicationHistory(schedule.id());
-            grid.setItems(response == null || response.getBody() == null ? List.of() : response.getBody());
+            SchedulePaging.paginate(grid, response == null || response.getBody() == null ? List.of() : response.getBody());
         } catch (RuntimeException exception) {
             log.error("Failed to load publication history for schedule {}", schedule.id(), exception);
             AppNotifications.error(I18n.t("schedule.publication.history.error"));
@@ -1588,7 +1583,7 @@ public class ScheduleView extends Div {
         grid.addColumn(ScheduleAssignmentAuditDto::afterState).setHeader(I18n.t("schedule.audit.after"));
         try {
             ResponseEntity<List<ScheduleAssignmentAuditDto>> response = service.assignmentAudit(schedule.id());
-            grid.setItems(response == null || response.getBody() == null ? List.of() : response.getBody());
+            SchedulePaging.paginate(grid, response == null || response.getBody() == null ? List.of() : response.getBody());
         } catch (RuntimeException exception) {
             log.error("Failed to load assignment audit for schedule {}", schedule.id(), exception);
             AppNotifications.error(I18n.t("schedule.audit.error"));
@@ -1659,7 +1654,8 @@ public class ScheduleView extends Div {
                     response -> AppNotifications.success(I18n.t("schedule.reoptimization.success")),
                     exception -> {
                         String detail = "FROZEN_HORIZON_CONFIRMATION_REQUIRED".equals(exception.getMessage())
-                                ? I18n.t("schedule.reoptimization.frozenHorizon.required") : exception.getMessage();
+                                ? I18n.t("schedule.reoptimization.frozenHorizon.required")
+                                : eu.isygoit.ui.plan.workforce.views.common.ServiceErrors.message(exception);
                         AppNotifications.error(I18n.t("schedule.reoptimization.error", detail));
                         // Give the entries back so the user can correct them, if they are still on this page.
                         if (getUI().isPresent()) {
@@ -1726,7 +1722,8 @@ public class ScheduleView extends Div {
                     return response.getBody();
                 }, scenario -> AppNotifications.success(
                         I18n.t("schedule.scenario.created", String.valueOf(scenario.jobId()))), exception -> {
-                    AppNotifications.error(I18n.t("schedule.scenario.error", exception.getMessage()));
+                    AppNotifications.error(I18n.t("schedule.scenario.error",
+                            eu.isygoit.ui.plan.workforce.views.common.ServiceErrors.message(exception)));
                     if (getUI().isPresent()) {
                         dialog.open();
                     }
@@ -1736,7 +1733,8 @@ public class ScheduleView extends Div {
                 }
             } catch (RuntimeException exception) {
                 log.error("Failed to create a Workforce scenario for schedule {}", schedule.id(), exception);
-                AppNotifications.error(I18n.t("schedule.scenario.error", exception.getMessage()));
+                AppNotifications.error(I18n.t("schedule.scenario.error",
+                        eu.isygoit.ui.plan.workforce.views.common.ServiceErrors.message(exception)));
             }
         });
         dialog.addClassName("schedule-dialog--form");
@@ -1786,7 +1784,7 @@ public class ScheduleView extends Div {
             grid.addColumn(ScheduleExplanationDto.Item::message).setHeader(I18n.t("schedule.explanation.message"));
             grid.addColumn(ScheduleExplanationDto.Item::suggestedAction)
                     .setHeader(I18n.t("schedule.explanation.suggestion"));
-            grid.setItems(explanation.items());
+            SchedulePaging.paginate(grid, explanation.items());
             grid.addClassNames("schedule-grid", "schedule-grid--dialog");
             dialog.add(grid);
         } catch (RuntimeException exception) {
@@ -1892,7 +1890,7 @@ public class ScheduleView extends Div {
                         .setHeader(I18n.t("schedule.compare.rightValue"));
                 tiers.addColumn(ScenarioComparison.TierDelta::delta)
                         .setHeader(I18n.t("schedule.compare.delta"));
-                tiers.setItems(comparison.assignmentComparison().tierDeltas());
+                SchedulePaging.paginate(tiers, comparison.assignmentComparison().tierDeltas());
                 results.add(tiers);
             } catch (RuntimeException exception) {
                 log.error("Failed to compare Workforce scenarios for schedule {}", schedule.id(), exception);
@@ -1917,7 +1915,8 @@ public class ScheduleView extends Div {
                         () -> service.applyScenario(schedule.id(), selected.jobId()),
                         response -> AppNotifications.success(I18n.t("schedule.compare.apply.success")),
                         exception -> AppNotifications.error(
-                                I18n.t("schedule.compare.apply.error", exception.getMessage())));
+                                I18n.t("schedule.compare.apply.error",
+                                        eu.isygoit.ui.plan.workforce.views.common.ServiceErrors.message(exception))));
                 if (started) {
                     dialog.close();
                 }
@@ -1960,7 +1959,7 @@ public class ScheduleView extends Div {
             Grid<ReportMetric> metricGrid = new Grid<>(ReportMetric.class, false);
             metricGrid.addColumn(ReportMetric::name).setHeader(I18n.t("schedule.export.metric"));
             metricGrid.addColumn(ReportMetric::value).setHeader(I18n.t("schedule.export.value"));
-            metricGrid.setItems(reportMetrics(metrics));
+            SchedulePaging.paginate(metricGrid, reportMetrics(metrics));
             Grid<ScheduleQualificationAlertDto> alertGrid =
                     new Grid<>(ScheduleQualificationAlertDto.class, false);
             alertGrid.addColumn(ScheduleQualificationAlertDto::employeeName)
@@ -1974,7 +1973,7 @@ public class ScheduleView extends Div {
                     .setHeader(I18n.t("schedule.report.status"));
             alertGrid.addColumn(ScheduleQualificationAlertDto::daysUntilExpiry)
                     .setHeader(I18n.t("schedule.report.daysRemaining"));
-            alertGrid.setItems(alerts);
+            SchedulePaging.paginate(alertGrid, alerts);
             alertGrid.addClassNames("schedule-grid", "schedule-grid--alerts");
             String filename = "workforce-report-" + schedule.code().replaceAll("[^A-Za-z0-9._-]", "_") + ".csv";
             StreamResource resource = new StreamResource(filename, () -> new ByteArrayInputStream(

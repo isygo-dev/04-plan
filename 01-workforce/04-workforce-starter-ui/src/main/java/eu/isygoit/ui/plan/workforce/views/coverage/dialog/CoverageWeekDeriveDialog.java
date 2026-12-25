@@ -46,7 +46,8 @@ public final class CoverageWeekDeriveDialog extends AbstractEditionDialog {
             return true;
         } catch (Exception ex) {
             log.error("Failed to derive coverage week", ex);
-            append(I18n.t("coverage.derive.error", ex.getMessage()));
+            append(I18n.t("coverage.derive.error",
+                    eu.isygoit.ui.plan.workforce.views.common.ServiceErrors.message(ex)));
             return false;
         }
     }

@@ -117,7 +117,8 @@ public final class MachineFormDialog extends AbstractEditionDialog {
             if (available.isEmpty()) AppNotifications.error(I18n.t("workforce.site.none.active"));
         } catch (Exception exception) {
             log.error("Failed to load machine sites", exception);
-            append(I18n.t("machine.dialog.references.error", exception.getMessage()));
+            append(I18n.t("machine.dialog.references.error",
+                    eu.isygoit.ui.plan.workforce.views.common.ServiceErrors.message(exception)));
         }
     }
 
@@ -166,14 +167,15 @@ public final class MachineFormDialog extends AbstractEditionDialog {
                     ? service.create(dto) : service.update(dto.getId(), dto);
             if (response == null || !response.getStatusCode().is2xxSuccessful()) {
                 append(I18n.t("machine.dialog.save.error",
-                        response == null ? "no response" : response.getStatusCode()));
+                        eu.isygoit.ui.plan.workforce.views.common.ServiceErrors.responseMessage(response)));
                 return false;
             }
             append(I18n.t("machine.dialog.save.success"));
             return true;
         } catch (Exception exception) {
             log.error("Failed to save machine", exception);
-            append(I18n.t("machine.dialog.save.error", exception.getMessage()));
+            append(I18n.t("machine.dialog.save.error",
+                    eu.isygoit.ui.plan.workforce.views.common.ServiceErrors.message(exception)));
             return false;
         } finally {
             parent.showLoading(false);

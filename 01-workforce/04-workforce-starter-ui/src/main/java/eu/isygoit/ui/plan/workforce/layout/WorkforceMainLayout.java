@@ -147,6 +147,27 @@ public class WorkforceMainLayout extends BaseMainLayout implements AfterNavigati
             breadcrumbs = new Breadcrumbs();
             contentHost = new Div();
             contentHost.addClassName("wams-content-host");
+            contentHost.getElement().setAttribute("data-workforce-cell-tooltips", "true");
+            contentHost.getElement().executeJs("""
+                    document.addEventListener('pointerover', event => {
+                      const path = event.composedPath();
+                      if (!path.some(element => element && element.localName === 'vaadin-grid')) return;
+                      const cell = path.find(element =>
+                        element && element.localName === 'vaadin-grid-cell-content');
+                      if (!cell) return;
+                      const text = (cell.innerText || cell.textContent || '').trim();
+                      if (text) cell.title = text;
+                    }, true);
+                    document.addEventListener('focusin', event => {
+                      const path = event.composedPath();
+                      if (!path.some(element => element && element.localName === 'vaadin-grid')) return;
+                      const cell = path.find(element =>
+                        element && element.localName === 'vaadin-grid-cell-content');
+                      if (!cell) return;
+                      const text = (cell.innerText || cell.textContent || '').trim();
+                      if (text) cell.title = text;
+                    }, true);
+                    """);
         }
         contentHost.removeAll();
         contentHost.add(breadcrumbs, view);

@@ -79,14 +79,15 @@ public final class SkillFormDialog extends AbstractEditionDialog {
                     : service.update(dto.getId(), dto);
             if (response == null || !response.getStatusCode().is2xxSuccessful()) {
                 append(I18n.t("skill.dialog.save.error",
-                        response == null ? "no response" : "HTTP " + response.getStatusCode()));
+                        eu.isygoit.ui.plan.workforce.views.common.ServiceErrors.responseMessage(response)));
                 return false;
             }
             append(I18n.t(original == null ? "skill.dialog.create.success" : "skill.dialog.update.success"));
             return true;
         } catch (Exception ex) {
             log.error("Failed to save skill", ex);
-            append(I18n.t("skill.dialog.save.error", ex.getMessage()));
+            append(I18n.t("skill.dialog.save.error",
+                    eu.isygoit.ui.plan.workforce.views.common.ServiceErrors.message(ex)));
             return false;
         } finally {
             parentView.showLoading(false);

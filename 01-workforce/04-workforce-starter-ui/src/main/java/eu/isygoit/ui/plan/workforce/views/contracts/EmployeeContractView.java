@@ -120,14 +120,15 @@ public class EmployeeContractView extends AbstractPaginatedView<EmployeeContract
         try {
             ResponseEntity<EmployeeContractDto> response = service.update(current.getId(), update);
             if (response == null || !response.getStatusCode().is2xxSuccessful()) {
-                throw new IllegalStateException(response == null ? "No response from contract service"
-                        : "HTTP " + response.getStatusCode());
+                throw new IllegalStateException(
+                        eu.isygoit.ui.plan.workforce.views.common.ServiceErrors.responseMessage(response));
             }
             AppNotifications.success(I18n.t("contract.dialog.active.updated"));
             refresh();
         } catch (Exception ex) {
             log.error("Failed to change active state for employee contract {}", current.getId(), ex);
-            AppNotifications.error(I18n.t("contract.dialog.active.error", ex.getMessage()));
+            AppNotifications.error(I18n.t("contract.dialog.active.error",
+                    eu.isygoit.ui.plan.workforce.views.common.ServiceErrors.message(ex)));
         }
     }
 

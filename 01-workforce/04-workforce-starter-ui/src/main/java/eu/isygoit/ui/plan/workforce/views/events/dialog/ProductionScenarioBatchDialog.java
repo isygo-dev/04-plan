@@ -100,7 +100,8 @@ public final class ProductionScenarioBatchDialog extends Dialog {
                         onSuccess.run();
                         AppNotifications.success(I18n.t("production.event.scenarios.created", String.valueOf(count)));
                     }, exception -> AppNotifications.error(I18n.t("production.event.scenarios.error",
-                            String.valueOf(created.get()), Objects.toString(exception.getMessage(), ""))));
+                            String.valueOf(created.get()),
+                            eu.isygoit.ui.plan.workforce.views.common.ServiceErrors.message(exception))));
             if (started) {
                 close();
             }

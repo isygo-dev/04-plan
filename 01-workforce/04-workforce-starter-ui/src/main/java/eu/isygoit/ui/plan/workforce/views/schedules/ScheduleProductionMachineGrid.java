@@ -2,6 +2,7 @@ package eu.isygoit.ui.plan.workforce.views.schedules;
 
 import com.vaadin.flow.component.grid.Grid;
 import com.vaadin.flow.component.html.Div;
+import eu.isygoit.ui.common.component.GridPager;
 import com.vaadin.flow.component.html.Span;
 import com.vaadin.flow.component.orderedlayout.HorizontalLayout;
 import com.vaadin.flow.component.progressbar.ProgressBar;
@@ -17,6 +18,7 @@ final class ScheduleProductionMachineGrid extends Div {
     private final List<ScheduleProductionMachineSlotDto> slots;
     private final Grid<ScheduleProductionMachineSlotDto> grid = new Grid<>(ScheduleProductionMachineSlotDto.class,
             false);
+    private final GridPager<ScheduleProductionMachineSlotDto> pager = SchedulePaging.pager(grid);
     private ScheduleProductionFilterState.Filters filters =
             new ScheduleProductionFilterState.Filters(null, null, null, null, null);
 
@@ -40,7 +42,6 @@ final class ScheduleProductionMachineGrid extends Div {
                 .setHeader(I18n.t("schedule.analytics.machine.capacity"));
         grid.addComponentColumn(this::utilization)
                 .setHeader(I18n.t("schedule.analytics.machine.utilization"));
-        grid.setAllRowsVisible(true);
         add(grid);
         filters = filterState.get();
         filterState.addListener(value -> {
@@ -80,12 +81,14 @@ final class ScheduleProductionMachineGrid extends Div {
                 .filter(slot -> filters.lineId() == null || slot.lineIds().contains(filters.lineId()))
                 .filter(slot -> filters.includes(slot.workDate()))
                 .toList();
-        grid.setItems(filtered);
         if (filtered.isEmpty()) {
             removeAll();
             add(new Span(I18n.t("schedule.analytics.noMachineSlots")));
         } else if (grid.getParent().isEmpty()) {
             add(grid);
+        }
+        if (!filtered.isEmpty()) {
+            pager.setItems(filtered);
         }
     }
 }

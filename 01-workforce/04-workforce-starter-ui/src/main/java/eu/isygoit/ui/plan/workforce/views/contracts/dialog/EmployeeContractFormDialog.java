@@ -117,7 +117,8 @@ public final class EmployeeContractFormDialog extends AbstractEditionDialog {
             referencesLoaded = true;
         } catch (Exception ex) {
             log.error("Failed to load employee contract reference data", ex);
-            AppNotifications.error(I18n.t("contract.dialog.references.error", ex.getMessage()));
+            AppNotifications.error(I18n.t("contract.dialog.references.error",
+                    eu.isygoit.ui.plan.workforce.views.common.ServiceErrors.message(ex)));
         }
     }
 
@@ -186,15 +187,17 @@ public final class EmployeeContractFormDialog extends AbstractEditionDialog {
                     ? service.create(dto) : service.update(dto.getId(), dto);
             if (response == null || !response.getStatusCode().is2xxSuccessful()) {
                 append(I18n.t("contract.dialog.save.error",
-                        response == null ? "no response" : "HTTP " + response.getStatusCode()));
+                        eu.isygoit.ui.plan.workforce.views.common.ServiceErrors.responseMessage(response)));
                 return false;
             }
             append(I18n.t(original == null ? "contract.dialog.create.success" : "contract.dialog.update.success"));
             return true;
         } catch (Exception ex) {
             log.error("Failed to save employee contract", ex);
-            AppNotifications.error(I18n.t("contract.dialog.save.error", ex.getMessage()));
-            append(I18n.t("contract.dialog.save.error", ex.getMessage()));
+            AppNotifications.error(I18n.t("contract.dialog.save.error",
+                    eu.isygoit.ui.plan.workforce.views.common.ServiceErrors.message(ex)));
+            append(I18n.t("contract.dialog.save.error",
+                    eu.isygoit.ui.plan.workforce.views.common.ServiceErrors.message(ex)));
             return false;
         } finally {
             parent.showLoading(false);

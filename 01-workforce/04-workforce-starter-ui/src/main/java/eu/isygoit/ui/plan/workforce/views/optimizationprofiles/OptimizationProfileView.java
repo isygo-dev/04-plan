@@ -118,14 +118,15 @@ public class OptimizationProfileView extends AbstractPaginatedView<OptimizationP
         try {
             ResponseEntity<OptimizationProfileDto> response = service.update(profile.getId(), update);
             if (response == null || !response.getStatusCode().is2xxSuccessful()) {
-                throw new IllegalStateException(response == null ? "No response from optimization-profile service"
-                        : "HTTP " + response.getStatusCode());
+                throw new IllegalStateException(
+                        eu.isygoit.ui.plan.workforce.views.common.ServiceErrors.responseMessage(response));
             }
             AppNotifications.success(I18n.t("optimizationProfile.default.updated"));
             refresh();
         } catch (Exception exception) {
             log.error("Failed to set default optimization profile {}", profile.getId(), exception);
-            AppNotifications.error(I18n.t("optimizationProfile.save.error", exception.getMessage()));
+            AppNotifications.error(I18n.t("optimizationProfile.save.error",
+                    eu.isygoit.ui.plan.workforce.views.common.ServiceErrors.message(exception)));
         }
     }
 
@@ -145,14 +146,15 @@ public class OptimizationProfileView extends AbstractPaginatedView<OptimizationP
         try {
             var response = service.delete(profile.getId());
             if (response == null || !response.getStatusCode().is2xxSuccessful()) {
-                throw new IllegalStateException(response == null ? "No response from optimization-profile service"
-                        : "HTTP " + response.getStatusCode());
+                throw new IllegalStateException(
+                        eu.isygoit.ui.plan.workforce.views.common.ServiceErrors.responseMessage(response));
             }
             AppNotifications.success(I18n.t("optimizationProfile.delete.success"));
             refresh();
         } catch (Exception exception) {
             log.error("Failed to delete optimization profile {}", profile.getId(), exception);
-            AppNotifications.error(I18n.t("optimizationProfile.save.error", exception.getMessage()));
+            AppNotifications.error(I18n.t("optimizationProfile.save.error",
+                    eu.isygoit.ui.plan.workforce.views.common.ServiceErrors.message(exception)));
         }
     }
 

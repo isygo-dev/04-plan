@@ -235,9 +235,11 @@ public class ProductionEventView extends Div {
                 throw new IllegalStateException("Workforce returned no schedule status.");
             }
             simulationResults.add(new Span(I18n.t("production.event.result.scheduleStatus",
-                    Objects.toString(current.status(), "—"))),
+                    current.status() == null ? "—"
+                            : I18n.t("schedule.status." + current.status().name().toLowerCase(Locale.ROOT)))),
                     new Span(I18n.t("production.event.result.jobStatus",
-                            Objects.toString(current.planJobStatus(), "—"))));
+                            eu.isygoit.ui.plan.workforce.views.common.WorkforceEnumTag
+                                    .jobStatus(current.planJobStatus()))));
             handlePendingScenarios(current);
             if (current.status() != eu.isygoit.enums.ScheduleStatus.GENERATED
                     && current.status() != eu.isygoit.enums.ScheduleStatus.VALIDATED
@@ -319,7 +321,8 @@ public class ProductionEventView extends Div {
                             refreshEvents();
                         }
                     }, exception -> AppNotifications.error(
-                            I18n.t("production.event.error.apply", exception.getMessage())));
+                            I18n.t("production.event.error.apply",
+                                    eu.isygoit.ui.plan.workforce.views.common.ServiceErrors.message(exception))));
             if (started) {
                 dialog.close();
             }

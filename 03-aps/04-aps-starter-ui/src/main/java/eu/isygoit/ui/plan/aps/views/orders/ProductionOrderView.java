@@ -72,18 +72,15 @@ public class ProductionOrderView extends AbstractPaginatedView<ProductionOrderDt
 
     @Override
     protected boolean configureGrid(Grid<ProductionOrderDto> grid) {
-        grid.addColumn(value -> value.getCode() == null ? "" : value.getCode())
-                .setHeader(I18n.t("aps.order.field.code")).setAutoWidth(true);
-        grid.addColumn(ProductionOrderDto::getReference).setHeader(I18n.t("aps.order.field.reference"))
-                .setAutoWidth(true);
-        grid.addColumn(value -> value.getProject() == null ? "" : value.getProject().getName())
-                .setHeader(I18n.t("aps.order.field.project")).setAutoWidth(true);
-        grid.addColumn(value -> value.getLine() == null ? "" : value.getLine().getName())
-                .setHeader(I18n.t("aps.order.field.line")).setAutoWidth(true);
-        grid.addColumn(ProductionOrderDto::getQuantity).setHeader(I18n.t("aps.order.field.quantity"))
-                .setAutoWidth(true);
-        grid.addColumn(value -> ApsGridColumns.date(value.getDueDate()))
-                .setHeader(I18n.t("aps.order.field.dueDate")).setAutoWidth(true);
+        ApsGridColumns.textColumn(grid, I18n.t("aps.order.field.code"), ProductionOrderDto::getCode);
+        ApsGridColumns.textColumn(grid, I18n.t("aps.order.field.reference"), ProductionOrderDto::getReference);
+        ApsGridColumns.textColumn(grid, I18n.t("aps.order.field.project"),
+                value -> value.getProject() == null ? "" : value.getProject().getName());
+        ApsGridColumns.textColumn(grid, I18n.t("aps.order.field.line"),
+                value -> value.getLine() == null ? "" : value.getLine().getName());
+        ApsGridColumns.textColumn(grid, I18n.t("aps.order.field.quantity"), ProductionOrderDto::getQuantity);
+        ApsGridColumns.textColumn(grid, I18n.t("aps.order.field.dueDate"),
+                value -> ApsGridColumns.date(value.getDueDate()));
         ApsGridColumns.tagColumn(grid, I18n.t("aps.order.field.priority"), ProductionOrderDto::getPriority,
                 "aps.priority");
         ApsGridColumns.tagColumn(grid, I18n.t("aps.order.field.status"), ProductionOrderDto::getStatus,

@@ -12,6 +12,7 @@ import eu.isygoit.i18n.I18n;
 import eu.isygoit.plan.feign.aps.ProductionLineFeignService;
 import eu.isygoit.plan.feign.aps.SetupMatrixEntryFeignService;
 import eu.isygoit.ui.common.notification.AppNotifications;
+import eu.isygoit.ui.plan.aps.views.common.ServiceErrors;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.ResponseEntity;
 
@@ -84,7 +85,8 @@ final class SetupMatrixEntryDialog extends Dialog {
             toClass.setItems(classes);
         } catch (RuntimeException exception) {
             log.error("Failed to load setup classes for site {}", siteId, exception);
-            AppNotifications.error(I18n.t("aps.setupMatrix.error.loadClasses"));
+            AppNotifications.error(ServiceErrors.withDetail(
+                    I18n.t("aps.setupMatrix.error.loadClasses"), exception));
         }
     }
 
@@ -111,7 +113,8 @@ final class SetupMatrixEntryDialog extends Dialog {
             onSuccess.run();
         } catch (RuntimeException exception) {
             log.error("Failed to save setup matrix entry for site {}", siteId, exception);
-            AppNotifications.error(I18n.t("aps.setupMatrix.error.save"));
+            AppNotifications.error(ServiceErrors.withDetail(
+                    I18n.t("aps.setupMatrix.error.save"), exception));
         }
     }
 }

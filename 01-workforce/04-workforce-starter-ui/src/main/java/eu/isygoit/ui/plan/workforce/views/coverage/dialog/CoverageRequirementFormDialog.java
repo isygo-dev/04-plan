@@ -134,7 +134,8 @@ public final class CoverageRequirementFormDialog extends AbstractEditionDialog {
             referencesLoaded = true;
         } catch (Exception ex) {
             log.error("Failed to load coverage requirement reference data", ex);
-            AppNotifications.error(I18n.t("coverage.dialog.references.error", ex.getMessage()));
+            AppNotifications.error(I18n.t("coverage.dialog.references.error",
+                    eu.isygoit.ui.plan.workforce.views.common.ServiceErrors.message(ex)));
         }
     }
 
@@ -250,14 +251,15 @@ public final class CoverageRequirementFormDialog extends AbstractEditionDialog {
                     ? service.create(dto) : service.update(dto.getId(), dto);
             if (response == null || !response.getStatusCode().is2xxSuccessful()) {
                 append(I18n.t("coverage.dialog.save.error",
-                        response == null ? "no response" : response.getStatusCode()));
+                        eu.isygoit.ui.plan.workforce.views.common.ServiceErrors.responseMessage(response)));
                 return false;
             }
             append(I18n.t("coverage.dialog.save.success"));
             return true;
         } catch (Exception ex) {
             log.error("Failed to save coverage requirement", ex);
-            append(I18n.t("coverage.dialog.save.error", ex.getMessage()));
+            append(I18n.t("coverage.dialog.save.error",
+                    eu.isygoit.ui.plan.workforce.views.common.ServiceErrors.message(ex)));
             return false;
         } finally {
             parent.showLoading(false);

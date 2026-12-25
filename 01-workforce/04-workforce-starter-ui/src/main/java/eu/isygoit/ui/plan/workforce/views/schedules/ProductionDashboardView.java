@@ -179,8 +179,7 @@ public class ProductionDashboardView extends Div implements HasDynamicTitle {
                 .setHeader(I18n.t("schedule.dashboard.project.cost.setup")).setAutoWidth(true);
         grid.addColumn(value -> amount(value.estimatedMaterialCost()))
                 .setHeader(I18n.t("schedule.dashboard.project.cost.material")).setAutoWidth(true);
-        grid.setItems(projects);
-        grid.setAllRowsVisible(projects.size() <= 10);
+        SchedulePaging.paginate(grid, projects);
         section.add(grid);
         return section;
     }

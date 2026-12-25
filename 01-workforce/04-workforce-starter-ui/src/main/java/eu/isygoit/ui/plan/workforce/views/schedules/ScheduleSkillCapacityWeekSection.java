@@ -33,8 +33,7 @@ final class ScheduleSkillCapacityWeekSection extends Div {
         grid.addComponentColumn(value -> value.highestUtilization()
                         ? new Span(I18n.t("schedule.analytics.highestUtilization")) : new Span("—"))
                 .setHeader(I18n.t("schedule.analytics.highestUtilization"));
-        grid.setItems(rows);
-        grid.setAllRowsVisible(rows.size() <= 20);
+        SchedulePaging.paginate(grid, rows);
         add(grid);
     }
 

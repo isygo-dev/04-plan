@@ -56,7 +56,7 @@ public final class ScheduleAssignmentSwapDialog extends AbstractEditionDialog {
                     schedules.swapAssignments(schedule.id(), assignment.id(), other.id());
             if (response == null || !response.getStatusCode().is2xxSuccessful()) {
                 append(I18n.t("schedule.assignment.swap.error",
-                        response == null ? "no response" : "HTTP " + response.getStatusCode()));
+                        eu.isygoit.ui.plan.workforce.views.common.ServiceErrors.responseMessage(response)));
                 return false;
             }
             append(I18n.t("schedule.assignment.swap.success"));
@@ -64,8 +64,10 @@ public final class ScheduleAssignmentSwapDialog extends AbstractEditionDialog {
         } catch (Exception exception) {
             log.error("Failed to swap Workforce schedule {} assignments {} and {}",
                     schedule.id(), assignment.id(), other.id(), exception);
-            AppNotifications.error(I18n.t("schedule.assignment.swap.error", exception.getMessage()));
-            append(I18n.t("schedule.assignment.swap.error", exception.getMessage()));
+            AppNotifications.error(I18n.t("schedule.assignment.swap.error",
+                    eu.isygoit.ui.plan.workforce.views.common.ServiceErrors.message(exception)));
+            append(I18n.t("schedule.assignment.swap.error",
+                    eu.isygoit.ui.plan.workforce.views.common.ServiceErrors.message(exception)));
             return false;
         }
     }

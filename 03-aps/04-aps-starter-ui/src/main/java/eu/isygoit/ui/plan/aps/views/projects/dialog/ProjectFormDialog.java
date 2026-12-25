@@ -125,7 +125,8 @@ public final class ProjectFormDialog extends AbstractEditionDialog {
             }
         } catch (Exception exception) {
             log.error("Failed to load the Workforce sites", exception);
-            append(I18n.t("aps.references.error", exception.getMessage()));
+            append(I18n.t("aps.references.error",
+                    ServiceErrors.detail(exception).orElse(I18n.t("aps.error.noServiceDetails"))));
         }
     }
 
@@ -187,7 +188,7 @@ public final class ProjectFormDialog extends AbstractEditionDialog {
                     ? service.create(dto) : service.update(dto.getId(), dto);
             if (response == null || !response.getStatusCode().is2xxSuccessful()) {
                 append(I18n.t("aps.project.dialog.save.error",
-                        response == null ? "no response" : response.getStatusCode()));
+                        response == null ? I18n.t("aps.error.noResponse") : response.getStatusCode()));
                 return false;
             }
             append(I18n.t("aps.project.dialog.save.success"));
@@ -195,7 +196,7 @@ public final class ProjectFormDialog extends AbstractEditionDialog {
         } catch (Exception exception) {
             log.error("Failed to save the project", exception);
             append(I18n.t("aps.project.dialog.save.error",
-                    ServiceErrors.detail(exception).orElse(exception.getMessage())));
+                    ServiceErrors.detail(exception).orElse(I18n.t("aps.error.noServiceDetails"))));
             return false;
         } finally {
             parent.showLoading(false);

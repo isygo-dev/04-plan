@@ -1,6 +1,7 @@
 package eu.isygoit.ui.plan.workforce.views.schedules.dialog;
 
 import com.vaadin.flow.component.grid.Grid;
+import eu.isygoit.ui.plan.workforce.views.schedules.SchedulePaging;
 import com.vaadin.flow.component.html.Div;
 import com.vaadin.flow.component.html.Span;
 import com.vaadin.flow.component.icon.VaadinIcon;
@@ -85,7 +86,7 @@ public final class SchedulePublishedVersionDialog extends WorkforceDetailsDialog
                 .setAutoWidth(true);
         grid.addColumn(value -> hours.format(value.startAt()) + " – " + hours.format(value.endAt()))
                 .setHeader(I18n.t("schedule.assignment.time")).setAutoWidth(true);
-        grid.setItems(view.assignments());
+        SchedulePaging.paginate(grid, view.assignments());
         return grid;
     }
 

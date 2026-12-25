@@ -67,15 +67,13 @@ public class ProjectView extends AbstractPaginatedView<ProjectDto> {
 
     @Override
     protected boolean configureGrid(Grid<ProjectDto> grid) {
-        grid.addColumn(value -> value.getCode() == null ? "" : value.getCode())
-                .setHeader(I18n.t("aps.project.field.code")).setAutoWidth(true);
-        grid.addColumn(ProjectDto::getName).setHeader(I18n.t("aps.project.field.name")).setAutoWidth(true);
+        ApsGridColumns.textColumn(grid, I18n.t("aps.project.field.code"), ProjectDto::getCode);
+        ApsGridColumns.textColumn(grid, I18n.t("aps.project.field.name"), ProjectDto::getName);
         ApsGridColumns.tagColumn(grid, I18n.t("aps.project.field.priority"), ProjectDto::getPriority,
                 "aps.priority");
-        grid.addColumn(value -> ApsGridColumns.date(value.getDueDate()))
-                .setHeader(I18n.t("aps.project.field.dueDate")).setAutoWidth(true);
-        grid.addColumn(value -> value.getSiteName() == null ? "" : value.getSiteName())
-                .setHeader(I18n.t("aps.project.field.site")).setAutoWidth(true);
+        ApsGridColumns.textColumn(grid, I18n.t("aps.project.field.dueDate"),
+                value -> ApsGridColumns.date(value.getDueDate()));
+        ApsGridColumns.textColumn(grid, I18n.t("aps.project.field.site"), ProjectDto::getSiteName);
         ApsGridColumns.activeColumn(grid, I18n.t("aps.project.field.active"), ProjectDto::getActive);
         ApsGridColumns.actionsColumn(grid, List.of(
                 ApsGridColumns.RowAction.<ProjectDto>of(VaadinIcon.EYE,

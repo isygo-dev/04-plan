@@ -109,7 +109,8 @@ public final class TeamFormDialog extends AbstractEditionDialog {
             referencesLoaded = true;
         } catch (Exception ex) {
             log.error("Failed to load team form reference data", ex);
-            AppNotifications.error(I18n.t("team.dialog.references.error", ex.getMessage()));
+            AppNotifications.error(I18n.t("team.dialog.references.error",
+                    eu.isygoit.ui.plan.workforce.views.common.ServiceErrors.message(ex)));
         }
     }
 
@@ -232,14 +233,15 @@ public final class TeamFormDialog extends AbstractEditionDialog {
                     : service.update(dto.getId(), dto);
             if (response == null || !response.getStatusCode().is2xxSuccessful()) {
                 append(I18n.t("team.dialog.save.error",
-                        response == null ? "no response" : "HTTP " + response.getStatusCode()));
+                        eu.isygoit.ui.plan.workforce.views.common.ServiceErrors.responseMessage(response)));
                 return false;
             }
             append(I18n.t(original == null ? "team.dialog.create.success" : "team.dialog.update.success"));
             return true;
         } catch (Exception ex) {
             log.error("Failed to save team", ex);
-            append(I18n.t("team.dialog.save.error", ex.getMessage()));
+            append(I18n.t("team.dialog.save.error",
+                    eu.isygoit.ui.plan.workforce.views.common.ServiceErrors.message(ex)));
             return false;
         } finally {
             parentView.showLoading(false);

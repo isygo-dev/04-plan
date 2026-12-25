@@ -146,7 +146,10 @@ public interface ScheduleServiceApi {
     @GetMapping("/{id}/explain/line")
     ResponseEntity<ScheduleLineSlotExplanationDto> explainLineSlot(
             @PathVariable("id") Long id, @RequestParam("lineId") Long lineId,
-            @RequestParam("workDate") java.time.LocalDate workDate,
+            // ISO on both sides: without it the Feign client formats the date with the locale of the UI server.
+            @RequestParam("workDate")
+            @org.springframework.format.annotation.DateTimeFormat(
+                    iso = org.springframework.format.annotation.DateTimeFormat.ISO.DATE) java.time.LocalDate workDate,
             @RequestParam("shiftTemplateId") Long shiftTemplateId);
 
     @GetMapping("/{id}/explain/order")

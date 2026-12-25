@@ -1,0 +1,212 @@
+// Flow diagram of the production lines and their dependencies
+.aps-line-flow {
+  display: flex;
+  flex-direction: column;
+  gap: var(--lumo-space-m);
+  width: 100%;
+  min-width: 0;
+
+  &__legend {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--lumo-space-s);
+  }
+
+  &__help,
+  &__summary,
+  &__rate {
+    color: var(--lumo-secondary-text-color);
+    font-size: var(--lumo-font-size-xs);
+  }
+
+  &__project {
+    padding: var(--lumo-space-s) var(--lumo-space-m) var(--lumo-space-m);
+    border: 1px solid var(--lumo-contrast-10pct);
+    border-left: 4px solid var(--project-color, var(--lumo-primary-color));
+    border-radius: var(--lumo-border-radius-m);
+    background: var(--lumo-base-color);
+  }
+
+  &__title {
+    margin: 0;
+    font-size: var(--lumo-font-size-m);
+  }
+
+  &__scroll {
+    margin-top: var(--lumo-space-s);
+    overflow-x: auto;
+  }
+
+  &__canvas {
+    position: relative;
+  }
+
+  &__arrows {
+    position: absolute;
+    inset: 0;
+
+    svg {
+      display: block;
+      overflow: visible;
+    }
+
+    path.link {
+      fill: none;
+      stroke-width: 2;
+    }
+
+    // line styles differ too, so that the types do not rely on colour alone
+    path.link.sequential {
+      stroke: #2563eb;
+    }
+
+    path.head.sequential {
+      fill: #2563eb;
+    }
+
+    path.link.quantity {
+      stroke: #7c3aed;
+    }
+
+    path.head.quantity {
+      fill: #7c3aed;
+    }
+
+    path.link.temporal {
+      stroke: #d97706;
+      stroke-dasharray: 8 4;
+    }
+
+    path.head.temporal {
+      fill: #d97706;
+    }
+
+    path.link.simultaneous {
+      stroke: #0f766e;
+      stroke-dasharray: 2 4;
+    }
+
+    path.head.simultaneous {
+      fill: #0f766e;
+    }
+
+    path.link.conditional {
+      stroke: #db2777;
+      stroke-dasharray: 10 4 2 4;
+    }
+
+    path.head.conditional {
+      fill: #db2777;
+    }
+  }
+
+  &__box {
+    position: absolute;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    box-sizing: border-box;
+    overflow: hidden;
+    padding: var(--lumo-space-xs) var(--lumo-space-s);
+    border: 2px solid var(--project-color, var(--lumo-primary-color));
+    border-radius: var(--lumo-border-radius-m);
+    background: var(--lumo-base-color);
+    cursor: grab;
+
+    &--external {
+      border-style: dashed;
+      opacity: 0.75;
+    }
+
+    &--inactive {
+      border-color: var(--lumo-contrast-30pct);
+      cursor: default;
+    }
+  }
+
+  &__name {
+    display: block;
+    width: 100%;
+    margin: 0;
+    overflow: hidden;
+    color: var(--lumo-header-text-color);
+    font-size: var(--lumo-font-size-s);
+    font-weight: 600;
+    text-align: left;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  &__footer {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--lumo-space-xs);
+  }
+
+  &__chip {
+    position: absolute;
+    max-width: 130px;
+    height: 22px;
+    margin: 0;
+    overflow: hidden;
+    border-radius: 1rem;
+    font-size: var(--lumo-font-size-xxs);
+    font-weight: 700;
+    white-space: nowrap;
+    transform: translate(-50%, -50%);
+    cursor: pointer;
+  }
+
+  &__tag {
+    display: inline-block;
+    padding: 0.1rem 0.5rem;
+    border-radius: 1rem;
+    background: var(--lumo-contrast-10pct);
+    color: var(--lumo-body-text-color);
+    font-size: var(--lumo-font-size-xxs);
+    font-weight: 700;
+    white-space: nowrap;
+
+    &--active {
+      background: var(--lumo-success-color-10pct);
+      color: var(--lumo-success-text-color);
+    }
+
+    &--inactive {
+      color: var(--lumo-secondary-text-color);
+    }
+  }
+
+  // shared by the legend tags and the chips of the arrows
+  &__tag--sequential,
+  &__chip.aps-line-flow__tag--sequential {
+    background: #dbeafe;
+    color: #1e40af;
+  }
+
+  &__tag--quantity,
+  &__chip.aps-line-flow__tag--quantity {
+    background: #ede9fe;
+    color: #5b21b6;
+  }
+
+  &__tag--temporal,
+  &__chip.aps-line-flow__tag--temporal {
+    background: #fef3c7;
+    color: #92400e;
+  }
+
+  &__tag--simultaneous,
+  &__chip.aps-line-flow__tag--simultaneous {
+    background: #ccfbf1;
+    color: #115e59;
+  }
+
+  &__tag--conditional,
+  &__chip.aps-line-flow__tag--conditional {
+    background: #fce7f3;
+    color: #9d174d;
+  }
+}

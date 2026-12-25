@@ -113,14 +113,15 @@ public class RuleSetView extends AbstractPaginatedView<RuleSetDto> {
         try {
             ResponseEntity<RuleSetDto> response = service.update(current.getId(), update);
             if (response == null || !response.getStatusCode().is2xxSuccessful()) {
-                throw new IllegalStateException(response == null ? "No response from rule-set service"
-                        : "HTTP " + response.getStatusCode());
+                throw new IllegalStateException(
+                        eu.isygoit.ui.plan.workforce.views.common.ServiceErrors.responseMessage(response));
             }
             AppNotifications.success(I18n.t("ruleSet.dialog.active.updated"));
             refresh();
         } catch (Exception ex) {
             log.error("Failed to change active state for rule set {}", current.getId(), ex);
-            AppNotifications.error(I18n.t("ruleSet.dialog.active.error", ex.getMessage()));
+            AppNotifications.error(I18n.t("ruleSet.dialog.active.error",
+                    eu.isygoit.ui.plan.workforce.views.common.ServiceErrors.message(ex)));
         }
     }
 

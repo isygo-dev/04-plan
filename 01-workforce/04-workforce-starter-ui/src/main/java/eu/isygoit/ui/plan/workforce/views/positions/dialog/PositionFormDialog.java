@@ -92,7 +92,8 @@ public final class PositionFormDialog extends AbstractEditionDialog {
             referencesLoaded = true;
         } catch (Exception ex) {
             log.error("Failed to load position form reference data", ex);
-            AppNotifications.error(I18n.t("position.dialog.references.error", ex.getMessage()));
+            AppNotifications.error(I18n.t("position.dialog.references.error",
+                    eu.isygoit.ui.plan.workforce.views.common.ServiceErrors.message(ex)));
         }
     }
 
@@ -141,7 +142,7 @@ public final class PositionFormDialog extends AbstractEditionDialog {
                     : service.update(dto.getId(), dto);
             if (response == null || !response.getStatusCode().is2xxSuccessful()) {
                 append(I18n.t("position.dialog.save.error",
-                        response == null ? "no response" : "HTTP " + response.getStatusCode()));
+                        eu.isygoit.ui.plan.workforce.views.common.ServiceErrors.responseMessage(response)));
                 return false;
             }
             append(I18n.t(original == null
@@ -149,7 +150,8 @@ public final class PositionFormDialog extends AbstractEditionDialog {
             return true;
         } catch (Exception ex) {
             log.error("Failed to save position", ex);
-            append(I18n.t("position.dialog.save.error", ex.getMessage()));
+            append(I18n.t("position.dialog.save.error",
+                    eu.isygoit.ui.plan.workforce.views.common.ServiceErrors.message(ex)));
             return false;
         } finally {
             parentView.showLoading(false);

@@ -38,13 +38,32 @@ public final class ApsGridColumns {
     }
 
     /**
+     * Text column with the full cell value available when its content is truncated.
+     */
+    public static <T> Grid.Column<T> textColumn(Grid<T> grid, String header, Function<T, ?> value) {
+        Function<T, String> text = row -> java.util.Objects.toString(value.apply(row), "");
+        return grid.addColumn(text::apply).setHeader(header).setAutoWidth(true).setTooltipGenerator(text::apply);
+    }
+
+    /**
+     * Applies the full displayed value as a tooltip to a component-rendered cell.
+     */
+    public static <C extends Component> C withTooltip(C component, String value) {
+        if (component != null && value != null && !value.isBlank()) {
+            component.getElement().setAttribute("title", value);
+        }
+        return component;
+    }
+
+    /**
      * Enum column rendered as the coloured, translated tag used on the cards.
      */
     public static <T> Grid.Column<T> tagColumn(Grid<T> grid, String header, Function<T, ? extends Enum<?>> value,
                                                String translationPrefix) {
         return grid.addComponentColumn(row -> {
             Enum<?> v = value.apply(row);
-            return v == null ? new Span() : ApsEnumTag.of(v, translationPrefix);
+            return v == null ? new Span() : withTooltip(ApsEnumTag.of(v, translationPrefix),
+                    ApsEnumTag.label(v, translationPrefix));
         }).setHeader(header).setAutoWidth(true).setFlexGrow(0);
     }
 
@@ -54,8 +73,8 @@ public final class ApsGridColumns {
     public static <T> Grid.Column<T> activeColumn(Grid<T> grid, String header, Function<T, Boolean> active) {
         return grid.addComponentColumn(row -> {
             boolean on = Boolean.TRUE.equals(active.apply(row));
-            return ApsEnumTag.ofLabel(eu.isygoit.i18n.I18n.t(on ? "grid.status.active" : "grid.status.inactive"),
-                    on ? "ACTIVE" : "INACTIVE");
+            String label = eu.isygoit.i18n.I18n.t(on ? "grid.status.active" : "grid.status.inactive");
+            return withTooltip(ApsEnumTag.ofLabel(label, on ? "ACTIVE" : "INACTIVE"), label);
         }).setHeader(header).setAutoWidth(true).setFlexGrow(0);
     }
 
@@ -106,7 +125,8 @@ public final class ApsGridColumns {
     public static <T> Grid.Column<T> photoColumn(Grid<T> grid, Function<T, String> nameOf, Function<T, Long> idOf,
                                                  Function<Long, byte[]> imageOf, Map<Long, byte[]> cache) {
         return grid.addComponentColumn(row -> {
-            Avatar avatar = new Avatar(nameOf.apply(row));
+            String name = nameOf.apply(row);
+            Avatar avatar = withTooltip(new Avatar(name), name);
             avatar.addThemeVariants(AvatarVariant.LUMO_LARGE);
             avatar.addClassName("management-grid__photo");
             Long id = idOf.apply(row);

@@ -33,4 +33,13 @@ public final class ServiceErrors {
         }
         return Optional.empty();
     }
+
+    /**
+     * Adds only a plain service-provided explanation to an already translated UI message.
+     */
+    public static String withDetail(String translatedMessage, Throwable failure) {
+        return detail(failure)
+                .map(serviceDetail -> translatedMessage + ": " + serviceDetail)
+                .orElse(translatedMessage);
+    }
 }

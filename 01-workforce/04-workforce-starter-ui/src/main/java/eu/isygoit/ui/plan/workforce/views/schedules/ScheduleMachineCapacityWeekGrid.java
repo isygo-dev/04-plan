@@ -35,8 +35,7 @@ final class ScheduleMachineCapacityWeekGrid extends Div {
         grid.addComponentColumn(value -> value.highestUtilization()
                         ? new Span(I18n.t("schedule.analytics.highestUtilization")) : new Span("—"))
                 .setHeader(I18n.t("schedule.analytics.highestUtilization"));
-        grid.setItems(rows);
-        grid.setAllRowsVisible(rows.size() <= 20);
+        SchedulePaging.paginate(grid, rows);
         add(grid);
     }
 
@@ -62,8 +61,7 @@ final class ScheduleMachineCapacityWeekGrid extends Div {
                 .setHeader(I18n.t("schedule.analytics.bottleneck.quantity"));
         grid.addColumn(value -> String.format(Locale.ROOT, "%.1f%%", value.peakUtilizationPercent()))
                 .setHeader(I18n.t("schedule.analytics.bottleneck.peak"));
-        grid.setItems(bottlenecks);
-        grid.setAllRowsVisible(bottlenecks.size() <= 10);
+        SchedulePaging.paginate(grid, bottlenecks);
         section.add(headline, grid);
         return section;
     }

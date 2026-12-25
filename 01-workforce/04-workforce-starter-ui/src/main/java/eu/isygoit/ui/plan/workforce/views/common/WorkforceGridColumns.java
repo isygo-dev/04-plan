@@ -42,6 +42,7 @@ public final class WorkforceGridColumns {
      */
     public static <T> Grid.Column<T> tagColumn(Grid<T> grid, String header, Function<T, ? extends Enum<?>> value,
                                                String translationPrefix) {
+        enableFullTextTooltips(grid);
         return grid.addComponentColumn(row -> {
             Enum<?> v = value.apply(row);
             return v == null ? new Span() : WorkforceEnumTag.of(v, translationPrefix);
@@ -52,11 +53,37 @@ public final class WorkforceGridColumns {
      * Active / inactive column rendered as the coloured tag used on the cards.
      */
     public static <T> Grid.Column<T> activeColumn(Grid<T> grid, String header, Function<T, Boolean> active) {
+        enableFullTextTooltips(grid);
         return grid.addComponentColumn(row -> {
             boolean on = Boolean.TRUE.equals(active.apply(row));
             return WorkforceEnumTag.ofLabel(eu.isygoit.i18n.I18n.t(on ? "grid.status.active" : "grid.status.inactive"),
                     on ? "ACTIVE" : "INACTIVE");
         }).setHeader(header).setAutoWidth(true).setFlexGrow(0);
+    }
+
+    /**
+     * Adds the full rendered cell text as a native tooltip, including content produced by component renderers.
+     * The browser resolves the text on hover/focus so virtualized rows always expose the current row's value.
+     */
+    public static <T> void enableFullTextTooltips(Grid<T> grid) {
+        if (grid.getElement().hasAttribute("data-workforce-cell-tooltips")) {
+            return;
+        }
+        grid.getElement().setAttribute("data-workforce-cell-tooltips", "true");
+        grid.addAttachListener(event -> grid.getElement().executeJs("""
+                const grid = this;
+                if (grid.__workforceCellTooltips) return;
+                grid.__workforceCellTooltips = true;
+                const addCellTooltip = event => {
+                  const cell = event.composedPath().find(element =>
+                    element && element.localName === 'vaadin-grid-cell-content');
+                  if (!cell) return;
+                  const text = (cell.innerText || cell.textContent || '').trim();
+                  if (text) cell.title = text;
+                };
+                grid.addEventListener('pointerover', addCellTooltip);
+                grid.addEventListener('focusin', addCellTooltip);
+                """));
     }
 
     public static String date(LocalDate value) {
@@ -152,6 +179,7 @@ public final class WorkforceGridColumns {
      * Actions column with the same icon buttons as the cards (same look, tooltip and keyboard focus).
      */
     public static <T> Grid.Column<T> actionsColumn(Grid<T> grid, List<RowAction<T>> actions) {
+        enableFullTextTooltips(grid);
         return grid.addComponentColumn(row -> {
             List<Component> buttons = new ArrayList<>();
             for (RowAction<T> action : actions) {

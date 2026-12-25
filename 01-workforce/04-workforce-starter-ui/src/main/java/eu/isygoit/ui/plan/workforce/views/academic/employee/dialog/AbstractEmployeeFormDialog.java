@@ -751,7 +751,8 @@ abstract class AbstractEmployeeFormDialog extends AbstractEditionDialog {
             return true;
         } catch (Exception e) {
             log.error("Error saving employee", e);
-            append(I18n.t(messagePrefix + ".error", e.getMessage()));
+            append(I18n.t(messagePrefix + ".error",
+                    eu.isygoit.ui.plan.workforce.views.common.ServiceErrors.message(e)));
             return false;
         } finally {
             parentView.showLoading(false);
@@ -768,12 +769,13 @@ abstract class AbstractEmployeeFormDialog extends AbstractEditionDialog {
                 if (response == null || !response.getStatusCode().is2xxSuccessful()) {
                     failures++;
                     append(I18n.t("employee.image.upload.error",
-                            response == null ? "no response" : "HTTP " + response.getStatusCode()));
+                            eu.isygoit.ui.plan.workforce.views.common.ServiceErrors.responseMessage(response)));
                 }
             } catch (Exception ex) {
                 failures++;
                 log.error("Image upload failed for employee {}", employeeId, ex);
-                append(I18n.t("employee.image.upload.error", ex.getMessage()));
+                append(I18n.t("employee.image.upload.error",
+                        eu.isygoit.ui.plan.workforce.views.common.ServiceErrors.message(ex)));
             }
         }
 
@@ -783,7 +785,8 @@ abstract class AbstractEmployeeFormDialog extends AbstractEditionDialog {
             } catch (Exception ex) {
                 failures++;
                 log.error("Single file delete failed for employee {}", employeeId, ex);
-                append(I18n.t("employee.file.delete.error", ex.getMessage()));
+                append(I18n.t("employee.file.delete.error",
+                        eu.isygoit.ui.plan.workforce.views.common.ServiceErrors.message(ex)));
             }
         }
         if (singleFileManager.getPendingFile() != null) {
@@ -795,12 +798,13 @@ abstract class AbstractEmployeeFormDialog extends AbstractEditionDialog {
                 if (response == null || !response.getStatusCode().is2xxSuccessful()) {
                     failures++;
                     append(I18n.t("employee.file.upload.error",
-                            response == null ? "no response" : "HTTP " + response.getStatusCode()));
+                            eu.isygoit.ui.plan.workforce.views.common.ServiceErrors.responseMessage(response)));
                 }
             } catch (Exception ex) {
                 failures++;
                 log.error("Single file upload failed for employee {}", employeeId, ex);
-                append(I18n.t("employee.file.upload.error", ex.getMessage()));
+                append(I18n.t("employee.file.upload.error",
+                        eu.isygoit.ui.plan.workforce.views.common.ServiceErrors.message(ex)));
             }
         }
 
@@ -813,12 +817,13 @@ abstract class AbstractEmployeeFormDialog extends AbstractEditionDialog {
                 if (response == null || !response.getStatusCode().is2xxSuccessful()) {
                     failures++;
                     append(I18n.t("employee.upload.error",
-                            response == null ? "no response" : "HTTP " + response.getStatusCode()));
+                            eu.isygoit.ui.plan.workforce.views.common.ServiceErrors.responseMessage(response)));
                 }
             } catch (Exception ex) {
                 failures++;
                 log.error("Additional file upload failed for employee {}", employeeId, ex);
-                append(I18n.t("employee.upload.error", ex.getMessage()));
+                append(I18n.t("employee.upload.error",
+                        eu.isygoit.ui.plan.workforce.views.common.ServiceErrors.message(ex)));
             }
         }
         additionalFilesManager.clearPendingFiles();

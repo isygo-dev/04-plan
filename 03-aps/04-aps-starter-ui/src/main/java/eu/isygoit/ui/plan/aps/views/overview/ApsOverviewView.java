@@ -218,17 +218,31 @@ public class ApsOverviewView extends ManagementVerticalView implements HasDynami
             return section;
         }
         Grid<ProductionOrderDto> grid = new Grid<>();
-        grid.addComponentColumn(order -> DeepLink.link(label(order), "aps/production-orders", order.getReference(),
-                I18n.t("plan.aps.overview.link.order"))).setHeader(I18n.t("aps.order.field.reference")).setAutoWidth(true);
-        grid.addComponentColumn(order -> DeepLink.link(project(order), "aps/projects", project(order),
-                I18n.t("plan.aps.overview.link.project"))).setHeader(I18n.t("aps.order.field.project")).setAutoWidth(true);
-        grid.addComponentColumn(order -> DeepLink.link(order.getLine() == null ? "" : order.getLine().getName(),
-                "aps/production-lines", order.getLine() == null ? null : order.getLine().getName(),
-                I18n.t("plan.aps.overview.link.line"))).setHeader(I18n.t("aps.order.field.line")).setAutoWidth(true);
-        grid.addColumn(order -> ApsGridColumns.date(order.getDueDate())).setHeader(I18n.t("aps.order.field.dueDate"))
-                .setAutoWidth(true);
-        grid.addComponentColumn(this::dueBadge).setHeader(I18n.t("plan.aps.overview.watch.due")).setAutoWidth(true);
-        grid.addComponentColumn(order -> ApsEnumTag.ofOrUnknown(order.getPriority(), "aps.priority"))
+        grid.addComponentColumn(order -> ApsGridColumns.withTooltip(
+                DeepLink.link(label(order), "aps/production-orders", order.getReference(),
+                        I18n.t("plan.aps.overview.link.order")), label(order)))
+                .setHeader(I18n.t("aps.order.field.reference")).setAutoWidth(true);
+        grid.addComponentColumn(order -> ApsGridColumns.withTooltip(
+                DeepLink.link(project(order), "aps/projects", project(order),
+                        I18n.t("plan.aps.overview.link.project")), project(order)))
+                .setHeader(I18n.t("aps.order.field.project")).setAutoWidth(true);
+        grid.addComponentColumn(order -> {
+            String lineName = order.getLine() == null ? "" : order.getLine().getName();
+            return ApsGridColumns.withTooltip(DeepLink.link(lineName, "aps/production-lines",
+                    order.getLine() == null ? null : order.getLine().getName(),
+                    I18n.t("plan.aps.overview.link.line")), lineName);
+        }).setHeader(I18n.t("aps.order.field.line")).setAutoWidth(true);
+        ApsGridColumns.textColumn(grid, I18n.t("aps.order.field.dueDate"),
+                order -> ApsGridColumns.date(order.getDueDate()));
+        grid.addComponentColumn(order -> {
+            Span badge = dueBadge(order);
+            return ApsGridColumns.withTooltip(badge, badge.getText());
+        })
+                .setHeader(I18n.t("plan.aps.overview.watch.due")).setAutoWidth(true);
+        grid.addComponentColumn(order -> {
+                    Span tag = ApsEnumTag.ofOrUnknown(order.getPriority(), "aps.priority");
+                    return ApsGridColumns.withTooltip(tag, tag.getText());
+                })
                 .setHeader(I18n.t("aps.order.field.priority")).setAutoWidth(true);
         grid.setItems(watch);
         grid.setAllRowsVisible(true);
@@ -242,7 +256,7 @@ public class ApsOverviewView extends ManagementVerticalView implements HasDynami
         Span badge = new Span(I18n.t(late ? "plan.aps.overview.badge.late" : "plan.aps.overview.badge.soon",
                 String.valueOf(days)));
         badge.getElement().getThemeList().add("badge " + (late ? "error" : days <= 2 ? "warning" : "contrast"));
-        return badge;
+        return ApsGridColumns.withTooltip(badge, badge.getText());
     }
 
     private boolean isLate(ProductionOrderDto order) {

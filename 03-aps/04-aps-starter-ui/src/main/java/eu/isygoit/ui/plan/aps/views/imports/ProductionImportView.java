@@ -22,6 +22,8 @@ import eu.isygoit.ui.common.component.PageHeader;
 import eu.isygoit.ui.common.notification.AppNotifications;
 import eu.isygoit.ui.common.view.ManagementVerticalView;
 import eu.isygoit.ui.plan.aps.layout.ApsMainLayout;
+import eu.isygoit.ui.plan.aps.views.common.ApsGridColumns;
+import eu.isygoit.ui.plan.aps.views.common.ServiceErrors;
 import eu.isygoit.ui.plan.aps.views.common.ApsUploads;
 import jakarta.annotation.security.PermitAll;
 import lombok.extern.slf4j.Slf4j;
@@ -125,7 +127,8 @@ public class ProductionImportView extends ManagementVerticalView implements HasD
                     encoded, selectedType.name().toLowerCase(Locale.ROOT) + ".csv"));
         } catch (RuntimeException exception) {
             log.warn("Failed to download the {} CSV template", selectedType, exception);
-            AppNotifications.error(I18n.t("aps.productionImport.templateError"));
+            AppNotifications.error(ServiceErrors.withDetail(
+                    I18n.t("aps.productionImport.templateError"), exception));
         }
     }
 
@@ -149,7 +152,8 @@ public class ProductionImportView extends ManagementVerticalView implements HasD
             report = null;
             apply.setEnabled(false);
             log.warn("Failed to preview the uploaded {} CSV", selectedType, exception);
-            AppNotifications.error(I18n.t("aps.productionImport.previewError"));
+            AppNotifications.error(ServiceErrors.withDetail(
+                    I18n.t("aps.productionImport.previewError"), exception));
         }
     }
 
@@ -167,7 +171,8 @@ public class ProductionImportView extends ManagementVerticalView implements HasD
             renderReport();
         } catch (RuntimeException exception) {
             log.warn("Failed to apply the {} CSV import", selectedType, exception);
-            AppNotifications.error(I18n.t("aps.productionImport.applyError"));
+            AppNotifications.error(ServiceErrors.withDetail(
+                    I18n.t("aps.productionImport.applyError"), exception));
         }
     }
 
@@ -184,14 +189,12 @@ public class ProductionImportView extends ManagementVerticalView implements HasD
         summary.addClassName("aps-production-import__summary");
         reportPanel.add(summary);
         Grid<ProductionImportRowDto> grid = new Grid<>(ProductionImportRowDto.class, false);
-        grid.addColumn(ProductionImportRowDto::rowNumber).setHeader(I18n.t("aps.productionImport.row"));
-        grid.addColumn(value -> Objects.toString(value.key(), "—"))
-                .setHeader(I18n.t("aps.productionImport.key"));
+        ApsGridColumns.textColumn(grid, I18n.t("aps.productionImport.row"), ProductionImportRowDto::rowNumber);
+        ApsGridColumns.textColumn(grid, I18n.t("aps.productionImport.key"),
+                value -> Objects.toString(value.key(), "—"));
         grid.addComponentColumn(value -> actionBadge(value.action()))
                 .setHeader(I18n.t("aps.productionImport.action"));
-        grid.addColumn(ProductionImportRowDto::message)
-                .setHeader(I18n.t("aps.productionImport.message"))
-                .setTooltipGenerator(ProductionImportRowDto::message);
+        ApsGridColumns.textColumn(grid, I18n.t("aps.productionImport.message"), ProductionImportRowDto::message);
         grid.setItems(report.rows());
         grid.setAllRowsVisible(report.rows().size() <= 15);
         reportPanel.add(grid);
@@ -199,15 +202,20 @@ public class ProductionImportView extends ManagementVerticalView implements HasD
     }
 
     private Span actionBadge(String action) {
-        Span badge = new Span(I18n.t("aps.productionImport.action."
-                + action.toLowerCase(Locale.ROOT)));
-        badge.getElement().getThemeList().add(switch (action) {
+        String normalized = action == null ? "" : action.toUpperCase(Locale.ROOT);
+        String label = switch (normalized) {
+            case "CREATE", "CREATED", "UPDATE", "UPDATED", "REJECTED" ->
+                    I18n.t("aps.productionImport.action." + normalized.toLowerCase(Locale.ROOT));
+            default -> Objects.toString(action, "—");
+        };
+        Span badge = new Span(label);
+        badge.getElement().getThemeList().add(switch (normalized) {
             case "CREATE", "CREATED" -> "badge success";
             case "UPDATE", "UPDATED" -> "badge primary";
             case "REJECTED" -> "badge error";
             default -> "badge contrast";
         });
-        return badge;
+        return ApsGridColumns.withTooltip(badge, badge.getText());
     }
 
     @Override

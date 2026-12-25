@@ -98,7 +98,7 @@ final class MaterialDeliveryFormDialog extends AbstractEditionDialog {
         } catch (Exception exception) {
             log.error("Failed to load shift templates for material delivery", exception);
             append(I18n.t("aps.references.error",
-                    ServiceErrors.detail(exception).orElse(exception.getMessage())));
+                    ServiceErrors.detail(exception).orElse(I18n.t("aps.error.noServiceDetails"))));
         }
     }
 
@@ -155,7 +155,7 @@ final class MaterialDeliveryFormDialog extends AbstractEditionDialog {
                     ? service.create(dto) : service.update(dto.getId(), dto);
             if (response == null || !response.getStatusCode().is2xxSuccessful()) {
                 append(I18n.t("aps.material.delivery.dialog.save.error",
-                        response == null ? "no response" : response.getStatusCode()));
+                        response == null ? I18n.t("aps.error.noResponse") : response.getStatusCode()));
                 return false;
             }
             append(I18n.t("aps.material.delivery.dialog.save.success"));
@@ -163,7 +163,7 @@ final class MaterialDeliveryFormDialog extends AbstractEditionDialog {
         } catch (Exception exception) {
             log.error("Failed to save material delivery", exception);
             append(I18n.t("aps.material.delivery.dialog.save.error",
-                    ServiceErrors.detail(exception).orElse(exception.getMessage())));
+                    ServiceErrors.detail(exception).orElse(I18n.t("aps.error.noServiceDetails"))));
             return false;
         }
     }

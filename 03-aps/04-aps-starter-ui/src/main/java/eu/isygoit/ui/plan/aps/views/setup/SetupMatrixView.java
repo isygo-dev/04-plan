@@ -22,6 +22,8 @@ import eu.isygoit.ui.common.component.PageHeader;
 import eu.isygoit.ui.common.notification.AppNotifications;
 import eu.isygoit.ui.plan.aps.layout.ApsMainLayout;
 import eu.isygoit.ui.plan.aps.views.common.ApsFieldHelp;
+import eu.isygoit.ui.plan.aps.views.common.ApsGridColumns;
+import eu.isygoit.ui.plan.aps.views.common.ServiceErrors;
 import jakarta.annotation.security.PermitAll;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.ResponseEntity;
@@ -69,16 +71,13 @@ public class SetupMatrixView extends Div {
         site.setItemLabelGenerator(value -> value.getCode() + " — " + value.getName());
         site.setClearButtonVisible(true);
         site.addValueChangeListener(event -> refresh());
-        grid.addColumn(SetupMatrixEntryDto::getFromClass)
-                .setHeader(I18n.t("aps.setupMatrix.field.from")).setAutoWidth(true);
-        grid.addColumn(SetupMatrixEntryDto::getToClass)
-                .setHeader(I18n.t("aps.setupMatrix.field.to")).setAutoWidth(true);
-        grid.addColumn(SetupMatrixEntryDto::getSetupMinutes)
-                .setHeader(I18n.t("aps.setupMatrix.field.minutes")).setAutoWidth(true);
+        ApsGridColumns.textColumn(grid, I18n.t("aps.setupMatrix.field.from"), SetupMatrixEntryDto::getFromClass);
+        ApsGridColumns.textColumn(grid, I18n.t("aps.setupMatrix.field.to"), SetupMatrixEntryDto::getToClass);
+        ApsGridColumns.textColumn(grid, I18n.t("aps.setupMatrix.field.minutes"),
+                SetupMatrixEntryDto::getSetupMinutes);
         grid.addComponentColumn(this::actions).setHeader(I18n.t("aps.setupMatrix.field.actions"));
         grid.setWidthFull();
-        matrix.addColumn(SetupMatrixRow::fromClass).setHeader(I18n.t("aps.setupMatrix.field.from"))
-                .setAutoWidth(true);
+        ApsGridColumns.textColumn(matrix, I18n.t("aps.setupMatrix.field.from"), SetupMatrixRow::fromClass);
         matrix.setWidthFull();
         add(site, matrix, grid);
         loadSites();
@@ -100,7 +99,8 @@ public class SetupMatrixView extends Div {
             }
         } catch (RuntimeException exception) {
             log.error("Failed to load APS setup matrix sites", exception);
-            AppNotifications.error(I18n.t("aps.setupMatrix.error.loadSites"));
+            AppNotifications.error(ServiceErrors.withDetail(
+                    I18n.t("aps.setupMatrix.error.loadSites"), exception));
         }
     }
 
@@ -117,7 +117,8 @@ public class SetupMatrixView extends Div {
             classes = loadClasses(selected.getId());
         } catch (RuntimeException exception) {
             log.error("Failed to load setup classes for site {}", selected.getId(), exception);
-            AppNotifications.error(I18n.t("aps.setupMatrix.error.loadClasses"));
+            AppNotifications.error(ServiceErrors.withDetail(
+                    I18n.t("aps.setupMatrix.error.loadClasses"), exception));
             return;
         }
         try {
@@ -130,7 +131,8 @@ public class SetupMatrixView extends Div {
             renderMatrix(classes, entries);
         } catch (RuntimeException exception) {
             log.error("Failed to load setup matrix for site {}", selected.getId(), exception);
-            AppNotifications.error(I18n.t("aps.setupMatrix.error.loadEntries"));
+            AppNotifications.error(ServiceErrors.withDetail(
+                    I18n.t("aps.setupMatrix.error.loadEntries"), exception));
         }
     }
 
@@ -152,11 +154,9 @@ public class SetupMatrixView extends Div {
 
     private void renderMatrix(List<String> classes, List<SetupMatrixEntryDto> entries) {
         matrix.removeAllColumns();
-        matrix.addColumn(SetupMatrixRow::fromClass).setHeader(I18n.t("aps.setupMatrix.field.from"))
-                .setAutoWidth(true);
+        ApsGridColumns.textColumn(matrix, I18n.t("aps.setupMatrix.field.from"), SetupMatrixRow::fromClass);
         for (String toClass : classes) {
-            matrix.addColumn(row -> row.minutesByToClass().getOrDefault(toClass, 0))
-                    .setHeader(toClass).setAutoWidth(true);
+            ApsGridColumns.textColumn(matrix, toClass, row -> row.minutesByToClass().getOrDefault(toClass, 0));
         }
         Map<String, Integer> transitionMinutes = entries.stream()
                 .filter(entry -> entry.getFromClass() != null && entry.getToClass() != null)
@@ -175,8 +175,12 @@ public class SetupMatrixView extends Div {
     private Div actions(SetupMatrixEntryDto entry) {
         Button edit = new Button(I18n.t("aps.setupMatrix.action.edit"), VaadinIcon.EDIT.create(),
                 event -> editEntry(entry));
+        edit.setTooltipText(I18n.t("aps.setupMatrix.action.edit"));
+        edit.setAriaLabel(I18n.t("aps.setupMatrix.action.edit"));
         Button delete = new Button(I18n.t("aps.setupMatrix.action.delete"), VaadinIcon.TRASH.create(),
                 event -> deleteEntry(entry));
+        delete.setTooltipText(I18n.t("aps.setupMatrix.action.delete"));
+        delete.setAriaLabel(I18n.t("aps.setupMatrix.action.delete"));
         return new Div(edit, delete);
     }
 
@@ -205,7 +209,8 @@ public class SetupMatrixView extends Div {
             refresh();
         } catch (RuntimeException exception) {
             log.error("Failed to delete setup matrix entry {}", entry.getId(), exception);
-            AppNotifications.error(I18n.t("aps.setupMatrix.error.delete"));
+            AppNotifications.error(ServiceErrors.withDetail(
+                    I18n.t("aps.setupMatrix.error.delete"), exception));
         }
     }
 }

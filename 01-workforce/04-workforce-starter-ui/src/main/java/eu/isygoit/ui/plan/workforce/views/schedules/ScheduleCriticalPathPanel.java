@@ -58,8 +58,7 @@ final class ScheduleCriticalPathPanel extends Div {
                 }
                 return badge;
             }).setHeader(I18n.t("schedule.analytics.criticalPath.status"));
-            grid.setItems(path.steps());
-            grid.setAllRowsVisible(true);
+            SchedulePaging.paginate(grid, path.steps());
             block.add(grid);
             add(block);
         }

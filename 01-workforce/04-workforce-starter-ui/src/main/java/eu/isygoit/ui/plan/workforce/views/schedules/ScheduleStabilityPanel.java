@@ -30,8 +30,7 @@ final class ScheduleStabilityPanel extends Div {
         grid.addColumn(ScheduleStabilityReportDto.Move::after).setHeader(I18n.t("schedule.stability.after"));
         grid.addColumn(move -> I18n.t("schedule.stability.reason." + move.reason()))
                 .setHeader(I18n.t("schedule.stability.reason"));
-        grid.setItems(report.moves());
-        grid.setAllRowsVisible(report.moves().size() <= 20);
+        SchedulePaging.paginate(grid, report.moves());
         add(grid);
     }
 }

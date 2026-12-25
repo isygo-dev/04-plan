@@ -64,9 +64,7 @@ public class CreateEmployeeDialog extends AbstractEmployeeFormDialog {
                 || !response.getStatusCode().is2xxSuccessful()
                 || response.getBody() == null
                 || response.getBody().getId() == null) {
-            String reason = response == null
-                    ? "no response"
-                    : "HTTP " + response.getStatusCode();
+            String reason = eu.isygoit.ui.plan.workforce.views.common.ServiceErrors.responseMessage(response);
             append(I18n.t("employee.dialog.create.error", reason));
             return null;
         }

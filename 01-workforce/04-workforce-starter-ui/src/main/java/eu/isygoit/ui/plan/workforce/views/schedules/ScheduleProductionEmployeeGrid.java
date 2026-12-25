@@ -2,6 +2,7 @@ package eu.isygoit.ui.plan.workforce.views.schedules;
 
 import com.vaadin.flow.component.grid.Grid;
 import com.vaadin.flow.component.html.Div;
+import eu.isygoit.ui.common.component.GridPager;
 import com.vaadin.flow.component.html.Span;
 import eu.isygoit.dto.data.ScheduleProductionEmployeeDto;
 import eu.isygoit.i18n.I18n;
@@ -14,6 +15,7 @@ final class ScheduleProductionEmployeeGrid extends Div {
 
     private final List<ScheduleProductionEmployeeDto> employees;
     private final Grid<ScheduleProductionEmployeeDto> grid = new Grid<>(ScheduleProductionEmployeeDto.class, false);
+    private final GridPager<ScheduleProductionEmployeeDto> pager = SchedulePaging.pager(grid);
     private ScheduleProductionFilterState.Filters filters =
             new ScheduleProductionFilterState.Filters(null, null, null, null, null);
 
@@ -52,7 +54,6 @@ final class ScheduleProductionEmployeeGrid extends Div {
                 .setHeader(I18n.t("schedule.analytics.employee.overtime"));
         grid.addColumn(value -> String.format(Locale.ROOT, "%.2f", value.estimatedCost()))
                 .setHeader(I18n.t("schedule.analytics.employee.cost"));
-        grid.setAllRowsVisible(true);
         add(grid);
         filters = filterState.get();
         filterState.addListener(value -> {
@@ -69,12 +70,14 @@ final class ScheduleProductionEmployeeGrid extends Div {
                 .filter(employee -> filters.machineId() == null || filters.machineId().equals(employee.machineId()))
                 .filter(employee -> filters.includes(employee.workDate()))
                 .toList();
-        grid.setItems(filtered);
         if (filtered.isEmpty()) {
             removeAll();
             add(new Span(I18n.t("schedule.analytics.noEmployees")));
         } else if (grid.getParent().isEmpty()) {
             add(grid);
+        }
+        if (!filtered.isEmpty()) {
+            pager.setItems(filtered);
         }
     }
 }

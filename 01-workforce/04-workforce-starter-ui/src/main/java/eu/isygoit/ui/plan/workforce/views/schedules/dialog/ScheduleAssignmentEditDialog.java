@@ -79,7 +79,8 @@ public final class ScheduleAssignmentEditDialog extends AbstractEditionDialog {
             employeesLoaded = true;
         } catch (Exception ex) {
             log.error("Failed to load employees for manual schedule assignment", ex);
-            AppNotifications.error(I18n.t("schedule.assignment.edit.load.error", ex.getMessage()));
+            AppNotifications.error(I18n.t("schedule.assignment.edit.load.error",
+                    eu.isygoit.ui.plan.workforce.views.common.ServiceErrors.message(ex)));
         }
     }
 
@@ -95,7 +96,7 @@ public final class ScheduleAssignmentEditDialog extends AbstractEditionDialog {
                     new ScheduleAssignmentUpdateRequest(employee.getValue().getId(), workDate.getValue()));
             if (response == null || !response.getStatusCode().is2xxSuccessful()) {
                 append(I18n.t("schedule.assignment.edit.save.error",
-                        response == null ? "no response" : "HTTP " + response.getStatusCode()));
+                        eu.isygoit.ui.plan.workforce.views.common.ServiceErrors.responseMessage(response)));
                 return false;
             }
             append(I18n.t("schedule.assignment.edit.save.success"));
@@ -103,8 +104,10 @@ public final class ScheduleAssignmentEditDialog extends AbstractEditionDialog {
         } catch (Exception ex) {
             log.error("Manual Workforce assignment update was rejected for schedule {} assignment {}",
                     schedule.id(), assignment.id(), ex);
-            AppNotifications.error(I18n.t("schedule.assignment.edit.save.error", ex.getMessage()));
-            append(I18n.t("schedule.assignment.edit.save.error", ex.getMessage()));
+            AppNotifications.error(I18n.t("schedule.assignment.edit.save.error",
+                    eu.isygoit.ui.plan.workforce.views.common.ServiceErrors.message(ex)));
+            append(I18n.t("schedule.assignment.edit.save.error",
+                    eu.isygoit.ui.plan.workforce.views.common.ServiceErrors.message(ex)));
             return false;
         } finally {
             employee.setEnabled(true);

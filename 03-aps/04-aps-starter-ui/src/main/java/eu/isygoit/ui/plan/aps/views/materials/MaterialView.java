@@ -21,6 +21,7 @@ import eu.isygoit.ui.common.view.AbstractPaginatedView;
 import eu.isygoit.ui.plan.aps.layout.ApsMainLayout;
 import eu.isygoit.ui.plan.aps.views.common.ApsCriteriaSupport;
 import eu.isygoit.ui.plan.aps.views.common.ApsGridColumns;
+import eu.isygoit.ui.plan.aps.views.common.ServiceErrors;
 import eu.isygoit.ui.plan.aps.views.common.dialog.ApsEntityDetailsDialog;
 import eu.isygoit.ui.plan.aps.views.materials.dialog.MaterialFormDialog;
 import jakarta.annotation.security.PermitAll;
@@ -84,7 +85,8 @@ public class MaterialView extends AbstractPaginatedView<MaterialDto> {
         } catch (Exception exception) {
             log.error("Failed to load material deliveries for the materials view", exception);
             deliveryItems = List.of();
-            AppNotifications.error(I18n.t("aps.material.delivery.load.error", exception.getMessage()));
+            AppNotifications.error(I18n.t("aps.material.delivery.load.error",
+                    ServiceErrors.detail(exception).orElse(I18n.t("aps.error.noServiceDetails"))));
         }
     }
 
@@ -100,12 +102,11 @@ public class MaterialView extends AbstractPaginatedView<MaterialDto> {
 
     @Override
     protected boolean configureGrid(Grid<MaterialDto> grid) {
-        grid.addColumn(MaterialDto::getCode).setHeader(I18n.t("aps.material.field.code")).setAutoWidth(true);
-        grid.addColumn(MaterialDto::getName).setHeader(I18n.t("aps.material.field.name")).setAutoWidth(true);
+        ApsGridColumns.textColumn(grid, I18n.t("aps.material.field.code"), MaterialDto::getCode);
+        ApsGridColumns.textColumn(grid, I18n.t("aps.material.field.name"), MaterialDto::getName);
         ApsGridColumns.tagColumn(grid, I18n.t("aps.material.field.kind"), MaterialDto::getKind, "aps.material.kind");
-        grid.addColumn(value -> value.getSiteName() == null ? "" : value.getSiteName())
-                .setHeader(I18n.t("aps.material.field.site")).setAutoWidth(true);
-        grid.addColumn(value -> stockLabel(value)).setHeader(I18n.t("aps.material.field.stock")).setAutoWidth(true);
+        ApsGridColumns.textColumn(grid, I18n.t("aps.material.field.site"), MaterialDto::getSiteName);
+        ApsGridColumns.textColumn(grid, I18n.t("aps.material.field.stock"), this::stockLabel);
         ApsGridColumns.activeColumn(grid, I18n.t("aps.material.field.active"), MaterialDto::getActive);
         ApsGridColumns.actionsColumn(grid, List.of(
                 ApsGridColumns.RowAction.<MaterialDto>of(VaadinIcon.EYE, I18n.t("common.action.view"),

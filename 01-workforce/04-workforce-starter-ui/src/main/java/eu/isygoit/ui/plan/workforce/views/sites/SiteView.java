@@ -153,15 +153,15 @@ public class SiteView extends AbstractPaginatedView<SiteDto> {
         try {
             ResponseEntity<SiteDto> response = service.update(site.getId(), update);
             if (response == null || !response.getStatusCode().is2xxSuccessful()) {
-                throw new IllegalStateException(response == null
-                        ? "No response from site service"
-                        : "HTTP " + response.getStatusCode());
+                throw new IllegalStateException(
+                        eu.isygoit.ui.plan.workforce.views.common.ServiceErrors.responseMessage(response));
             }
             AppNotifications.success(I18n.t("site.dialog.active.updated"));
             refresh();
         } catch (Exception ex) {
             log.error("Failed to change active state for site {}", site.getId(), ex);
-            AppNotifications.error(I18n.t("site.dialog.active.error", ex.getMessage()));
+            AppNotifications.error(I18n.t("site.dialog.active.error",
+                    eu.isygoit.ui.plan.workforce.views.common.ServiceErrors.message(ex)));
         }
     }
 

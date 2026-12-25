@@ -97,7 +97,7 @@ public final class ProductionActualDialog extends AbstractEditionDialog {
             ResponseEntity<ProductionActualDto> response = service.create(actual);
             if (response == null || !response.getStatusCode().is2xxSuccessful()) {
                 append(I18n.t("aps.actual.dialog.save.error",
-                        response == null ? "no response" : response.getStatusCode()));
+                        response == null ? I18n.t("aps.error.noResponse") : response.getStatusCode()));
                 return false;
             }
             append(I18n.t("aps.actual.dialog.save.success"));
@@ -105,7 +105,7 @@ public final class ProductionActualDialog extends AbstractEditionDialog {
         } catch (Exception exception) {
             log.error("Failed to record production actual for line {}", line.getId(), exception);
             append(I18n.t("aps.actual.dialog.save.error",
-                    ServiceErrors.detail(exception).orElse(exception.getMessage())));
+                    ServiceErrors.detail(exception).orElse(I18n.t("aps.error.noServiceDetails"))));
             return false;
         } finally {
             parent.showLoading(false);

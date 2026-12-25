@@ -9,6 +9,7 @@ import com.vaadin.flow.component.orderedlayout.HorizontalLayout;
 import com.vaadin.flow.data.renderer.ComponentRenderer;
 import eu.isygoit.ui.common.component.EnumTags;
 
+import java.util.Locale;
 import java.util.function.Function;
 
 /**
@@ -48,6 +49,21 @@ public final class WorkforceEnumTag {
 
     public static String label(String value, String translationPrefix) {
         return TAGS.label(value, translationPrefix);
+    }
+
+    /**
+     * Translates known planner job states while leaving unknown service-provided values untouched.
+     */
+    public static String jobStatus(String value) {
+        if (value == null || value.isBlank()) {
+            return "—";
+        }
+        return switch (value.toUpperCase(Locale.ROOT)) {
+            case "CREATED", "ACCEPTED", "RUNNING", "SUCCEEDED", "FAILED", "INFEASIBLE", "UNKNOWN", "CANCELLED" ->
+                    eu.isygoit.i18n.I18n.t("schedule.job.status."
+                            + value.toLowerCase(Locale.ROOT));
+            default -> value;
+        };
     }
 
     public static void update(Span tag, Enum<?> value, String translationPrefix) {
