@@ -13,11 +13,19 @@ import eu.isygoit.dto.data.ProductionModelDto;
 import eu.isygoit.dto.data.LineDependencyDto;
 import eu.isygoit.dto.data.LineNeedMachineDto;
 import eu.isygoit.dto.data.LineMachineNeedDto;
+import eu.isygoit.dto.data.ProductionActualDto;
+import java.util.stream.Collectors;
 
 /**
  * Independently verifies imported production runs against the APS snapshot and Workforce machine requirements.
  */
 final class ProductionVerifier {
+
+    private eu.isygoit.config.WorkforcePlanningProperties planning = new eu.isygoit.config.WorkforcePlanningProperties();
+
+    void setPlanningProperties(eu.isygoit.config.WorkforcePlanningProperties planning) {
+        this.planning = planning;
+    }
 
     private record Slot(LocalDate day, Long shiftId) {
     }
@@ -48,7 +56,8 @@ final class ProductionVerifier {
                 .forEach(run -> runsByTaskId.put(run.getSourceTaskId(), run));
 
         verifyDependencies(schedule, safeRuns, linesById, safeRequirements, safeCalendar,
-                ProductionRequestBuilder.producedRunIds(model), violations);
+                ProductionRequestBuilder.producedRunIds(model),
+                model.getActuals() == null ? List.of() : model.getActuals(), violations);
         verifyStaffing(safeRuns, safeAssignments, linesById, safeRequirements, violations);
         verifySupervisorStaffing(schedule, safeRuns, safeAssignments, linesById, runsByTaskId, violations);
         verifyMachineCapacity(schedule, safeAssignments, runsByTaskId, violations);
@@ -75,6 +84,7 @@ final class ProductionVerifier {
                                     List<MachineShiftRequirement> machineRequirements,
                                     List<WorkforceCalendarEntry> calendarEntries,
                                     Set<String> producedRunIds,
+                                    List<ProductionActualDto> actuals,
                                     List<ScheduleVerifier.Violation> violations) {
         Set<Long> productionMachineIds = new HashSet<>();
         linesById.values().stream().filter(line -> line.getNeedMachines() != null)
@@ -107,7 +117,10 @@ final class ProductionVerifier {
                                 currentIndex - offset);
                     }
                     case CONDITIONAL -> !Boolean.TRUE.equals(dependency.getConditionSatisfied());
-                    case SEQUENTIAL -> violatesSequential(runs, run, dependency, schedule,
+                    case SEQUENTIAL -> violatesFlow(runs, run, dependency, schedule, actuals)
+                            || (planning.isSequentialDependencyCampaign()
+                            || dependency.getShiftOffset() != null && dependency.getShiftOffset() > 0)
+                            && violatesSequential(runs, run, dependency, schedule,
                             machineRequirements, productionMachineIds);
                     case QUANTITY -> false;
                 };
@@ -165,6 +178,44 @@ final class ProductionVerifier {
         return lineId != null && slotIndex != null && slotIndexes.entrySet().stream()
                 .anyMatch(entry -> Objects.equals(entry.getValue(), slotIndex) && producedRunIds.contains(
                         ProductionTaskIds.runId(lineId, entry.getKey().day(), entry.getKey().shiftId())));
+    }
+
+    /** The downstream line never starts more than the upstream line has finished (plus the leftover actuals). */
+    private boolean violatesFlow(List<ScheduleLineRun> runs, ScheduleLineRun downstream,
+                                 LineDependencyDto dependency, Schedule schedule,
+                                 List<ProductionActualDto> actuals) {
+        if (dependency.getUpstreamLineId() == null) {
+            return false;
+        }
+        ZoneId zone = ZoneId.of(schedule.getSite().getTimezone());
+        Instant start = runStart(downstream, zone);
+        Set<String> plannedRunIds = runs.stream().map(ScheduleLineRun::getSourceTaskId)
+                .filter(Objects::nonNull).collect(Collectors.toSet());
+        long initial = Math.max(0, unplannedActualQuantity(actuals, dependency.getUpstreamLineId(), plannedRunIds)
+                - unplannedActualQuantity(actuals, downstream.getLineId(), plannedRunIds));
+        long finished = initial + runs.stream()
+                .filter(run -> Objects.equals(run.getLineId(), dependency.getUpstreamLineId()))
+                .filter(run -> !runEnd(run, zone).isAfter(start))
+                .mapToLong(run -> Objects.requireNonNullElse(run.getPlannedQuantity(), 0L))
+                .sum();
+        long started = runs.stream()
+                .filter(run -> Objects.equals(run.getLineId(), downstream.getLineId()))
+                .filter(run -> !runStart(run, zone).isAfter(start))
+                .mapToLong(run -> Objects.requireNonNullElse(run.getPlannedQuantity(), 0L))
+                .sum();
+        return started > finished;
+    }
+
+    private static long unplannedActualQuantity(List<ProductionActualDto> actuals, Long lineId,
+                                                Set<String> plannedRunIds) {
+        return actuals.stream()
+                .filter(actual -> actual != null && Objects.equals(actual.getLineId(), lineId)
+                        && actual.getWorkDate() != null && actual.getShiftTemplateId() != null
+                        && actual.getProducedQuantity() != null)
+                .filter(actual -> !plannedRunIds.contains(ProductionTaskIds.runId(lineId, actual.getWorkDate(),
+                        actual.getShiftTemplateId())))
+                .mapToLong(actual -> actual.getProducedQuantity())
+                .sum();
     }
 
     private boolean violatesSequential(List<ScheduleLineRun> runs, ScheduleLineRun downstream,

@@ -1,26 +1,48 @@
 package eu.isygoit.ui.plan.workforce.views.schedules;
 
 import com.vaadin.flow.component.button.Button;
+import com.vaadin.flow.component.button.ButtonVariant;
 import com.vaadin.flow.component.confirmdialog.ConfirmDialog;
 import com.vaadin.flow.component.dialog.Dialog;
 import com.vaadin.flow.component.html.Div;
 import com.vaadin.flow.component.html.H3;
 import com.vaadin.flow.component.html.Span;
 import com.vaadin.flow.component.icon.VaadinIcon;
-import com.vaadin.flow.component.orderedlayout.HorizontalLayout;
+import com.vaadin.flow.component.shared.Tooltip;
 import eu.isygoit.dto.data.ScheduleDependencyGraphDto;
 import eu.isygoit.i18n.I18n;
 
+import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
+import java.util.TreeMap;
 import java.util.function.BiConsumer;
 import java.util.function.Consumer;
 import java.util.stream.Collectors;
 
+/**
+ * Line dependencies drawn as a left-to-right flow diagram, one per project: a box per production line and an arrow per
+ * dependency, coloured by type. The arrows are an SVG layer under the boxes; the boxes stay server-side components.
+ */
 final class ScheduleDependencyGraphView extends Div {
+
+    /** Dependency types, in the order of the legend. */
+    private static final List<String> TYPES =
+            List.of("SEQUENTIAL", "QUANTITY", "TEMPORAL", "SIMULTANEOUS", "CONDITIONAL");
+    private static final int NODE_WIDTH = 190;
+    private static final int NODE_HEIGHT = 66;
+    private static final int COLUMN_GAP = 76;
+    private static final int ROW_GAP = 22;
+    /** Height of one lane under the boxes, for the arrows that jump over a column. */
+    private static final int LANE_HEIGHT = 16;
+
+    private record Point(int x, int y) {
+    }
 
     private final ScheduleDependencyGraphDto graph;
     private final Consumer<Long> onSelectLine;
@@ -45,104 +67,281 @@ final class ScheduleDependencyGraphView extends Div {
 
     private void render() {
         removeAll();
-        Button help = new Button(I18n.t("schedule.analytics.dependencies.help"), VaadinIcon.INFO_CIRCLE_O.create(),
-                event -> showHelp());
-        add(help);
-        Map<Long, ScheduleDependencyGraphDto.Node> nodes = graph.nodes().stream()
+        Map<Long, ScheduleDependencyGraphDto.Node> allNodes = graph.nodes().stream()
                 .filter(node -> node.lineId() != null)
-                .filter(node -> filters.projectId() == null || filters.projectId().equals(node.projectId()))
-                .filter(node -> filters.lineId() == null || filters.lineId().equals(node.lineId()))
                 .collect(Collectors.toMap(ScheduleDependencyGraphDto.Node::lineId, node -> node,
                         (first, ignored) -> first, LinkedHashMap::new));
-        if (nodes.isEmpty()) {
+        List<ScheduleDependencyGraphDto.Node> visible = allNodes.values().stream()
+                .filter(node -> filters.projectId() == null || filters.projectId().equals(node.projectId()))
+                .filter(node -> filters.lineId() == null || filters.lineId().equals(node.lineId()))
+                .sorted(Comparator.comparing(ScheduleDependencyGraphDto.Node::projectName,
+                                Comparator.nullsLast(String.CASE_INSENSITIVE_ORDER))
+                        .thenComparing(ScheduleDependencyGraphDto.Node::lineName,
+                                Comparator.nullsLast(String.CASE_INSENSITIVE_ORDER)))
+                .toList();
+        add(toolbar());
+        if (visible.isEmpty()) {
             add(new Span(I18n.t("schedule.analytics.dependencies.empty")));
             return;
         }
-        add(legend(nodes.values().stream().toList()));
-        Map<Integer, List<ScheduleDependencyGraphDto.Node>> levels = nodes.values().stream()
-                .sorted(Comparator.comparingInt(ScheduleDependencyGraphDto.Node::depth)
-                        .thenComparing(ScheduleDependencyGraphDto.Node::lineName,
-                                Comparator.nullsLast(String.CASE_INSENSITIVE_ORDER)))
-                .collect(Collectors.groupingBy(ScheduleDependencyGraphDto.Node::depth, LinkedHashMap::new,
-                        Collectors.toList()));
-        HorizontalLayout columns = new HorizontalLayout();
-        columns.addClassName("schedule-dependency-graph__levels");
-        columns.setWidthFull();
-        levels.forEach((depth, levelNodes) -> {
-            Div column = new Div();
-            column.addClassName("schedule-dependency-graph__level");
-            column.add(new Span(I18n.t("schedule.analytics.dependencies.level", String.valueOf(depth))));
-            levelNodes.forEach(node -> column.add(nodeButton(node)));
-            columns.add(column);
-        });
-        add(columns);
+        visible.stream()
+                .collect(Collectors.groupingBy(node -> Objects.requireNonNullElse(node.projectId(), 0L),
+                        LinkedHashMap::new, Collectors.toList()))
+                .forEach((projectId, nodes) -> add(projectSection(projectId, nodes, allNodes)));
+    }
 
-        List<ScheduleDependencyGraphDto.Edge> visibleEdges = graph.edges().stream()
-                .filter(edge -> nodes.containsKey(edge.upstreamLineId())
-                        && nodes.containsKey(edge.downstreamLineId()))
+    /** Legend: one coloured tag per dependency type, then the help button. */
+    private Div toolbar() {
+        Div toolbar = new Div();
+        toolbar.addClassName("schedule-dependency-graph__legend");
+        TYPES.forEach(type -> toolbar.add(tag(typeLabel(type), "type-" + type.toLowerCase(Locale.ROOT),
+                I18n.t("schedule.analytics.dependencies.rule." + type,
+                        I18n.t("schedule.analytics.dependencies.downstream"),
+                        I18n.t("schedule.analytics.dependencies.upstream"), "N"))));
+        toolbar.add(tag(I18n.t("schedule.analytics.dependencies.violated"), "violated", null));
+        Button help = new Button(I18n.t("schedule.analytics.dependencies.help"), VaadinIcon.INFO_CIRCLE_O.create(),
+                event -> showHelp());
+        help.addThemeVariants(ButtonVariant.LUMO_TERTIARY, ButtonVariant.LUMO_SMALL);
+        toolbar.add(help);
+        return toolbar;
+    }
+
+    /** One project: its lines, plus the lines of other projects they depend on (dashed boxes). */
+    private Div projectSection(Long projectId, List<ScheduleDependencyGraphDto.Node> own,
+                               Map<Long, ScheduleDependencyGraphDto.Node> allNodes) {
+        Map<Long, ScheduleDependencyGraphDto.Node> nodes = new LinkedHashMap<>();
+        own.forEach(node -> nodes.put(node.lineId(), node));
+        List<ScheduleDependencyGraphDto.Edge> edges = graph.edges().stream()
+                .filter(edge -> nodes.containsKey(edge.downstreamLineId())
+                        && allNodes.containsKey(edge.upstreamLineId()))
                 .toList();
-        if (!visibleEdges.isEmpty()) {
-            add(new H3(I18n.t("schedule.analytics.dependencies.edges")));
-            Div edges = new Div();
-            edges.addClassName("schedule-dependency-graph__edges");
-            visibleEdges.forEach(edge -> edges.add(edgeRow(edge, nodes)));
-            add(edges);
-        }
+        edges.forEach(edge -> nodes.putIfAbsent(edge.upstreamLineId(), allNodes.get(edge.upstreamLineId())));
+
+        Map<Long, Point> positions = new HashMap<>();
+        Map<Long, Integer> columns = new HashMap<>();
+        int rows = layout(nodes, edges, columns, positions);
+        int columnCount = columns.values().stream().mapToInt(Integer::intValue).max().orElse(0) + 1;
+        long jumping = edges.stream()
+                .filter(edge -> columns.get(edge.downstreamLineId()) - columns.get(edge.upstreamLineId()) != 1)
+                .count();
+        int width = columnCount * NODE_WIDTH + (columnCount - 1) * COLUMN_GAP;
+        int boxesHeight = rows * (NODE_HEIGHT + ROW_GAP);
+        int height = boxesHeight + (int) jumping * LANE_HEIGHT;
+
+        Div canvas = new Div();
+        canvas.addClassName("schedule-dependency-graph__canvas");
+        canvas.getStyle().set("width", width + "px").set("height", height + "px");
+        Div arrows = new Div();
+        arrows.addClassName("schedule-dependency-graph__arrows");
+        arrows.getElement().setProperty("innerHTML",
+                svg(projectId, edges, nodes, columns, positions, width, height, boxesHeight));
+        canvas.add(arrows);
+        String prefix = commonPrefix(own);
+        nodes.values().forEach(node -> canvas.add(box(node, positions.get(node.lineId()),
+                Objects.requireNonNullElse(node.projectId(), 0L).equals(projectId) ? prefix : "",
+                Objects.requireNonNullElse(node.projectId(), 0L).equals(projectId), edges)));
+
+        Div section = new Div();
+        section.addClassName("schedule-dependency-graph__project");
+        section.getStyle().set("--project-color", color(own.get(0).projectId()));
+        H3 title = new H3(Objects.toString(own.get(0).projectName(),
+                I18n.t("schedule.analytics.unknownProject")));
+        title.addClassName("schedule-dependency-graph__title");
+        Div scroll = new Div(canvas);
+        scroll.addClassName("schedule-dependency-graph__scroll");
+        section.add(title, scroll);
+        return section;
     }
 
-    private Div legend(List<ScheduleDependencyGraphDto.Node> nodes) {
-        Div legend = new Div();
-        legend.addClassName("schedule-dependency-graph__legend");
-        Map<Long, ScheduleDependencyGraphDto.Node> projects = new LinkedHashMap<>();
-        nodes.stream().filter(node -> node.projectId() != null)
-                .forEach(node -> projects.putIfAbsent(node.projectId(), node));
-        projects.values().forEach(project -> {
-            Span swatch = new Span();
-            swatch.addClassName("schedule-dependency-graph__swatch");
-            swatch.getStyle().set("background-color", color(project.projectId()));
-            legend.add(new Div(swatch, new Span(Objects.toString(project.projectName(),
-                    String.valueOf(project.projectId())))));
-        });
-        legend.add(new Span("✓ " + I18n.t("schedule.analytics.dependencies.legend.ready")));
-        legend.add(new Span("⛔ " + I18n.t("schedule.analytics.dependencies.legend.blocked")));
-        return legend;
+    /**
+     * Columns follow the dependency depth; inside a column, a box sits near the average height of the boxes it depends
+     * on, which limits crossing arrows.
+     *
+     * @return the number of rows of the tallest column
+     */
+    private static int layout(Map<Long, ScheduleDependencyGraphDto.Node> nodes,
+                              List<ScheduleDependencyGraphDto.Edge> edges, Map<Long, Integer> columns,
+                              Map<Long, Point> positions) {
+        TreeMap<Integer, List<ScheduleDependencyGraphDto.Node>> byDepth = nodes.values().stream()
+                .collect(Collectors.groupingBy(ScheduleDependencyGraphDto.Node::depth, TreeMap::new,
+                        Collectors.toList()));
+        int rows = byDepth.values().stream().mapToInt(List::size).max().orElse(1);
+        Map<Long, Double> rowOf = new HashMap<>();
+        int column = 0;
+        for (List<ScheduleDependencyGraphDto.Node> stage : byDepth.values()) {
+            Map<Long, Double> wanted = new HashMap<>();
+            stage.forEach(node -> wanted.put(node.lineId(), edges.stream()
+                    .filter(edge -> edge.downstreamLineId().equals(node.lineId())
+                            && rowOf.containsKey(edge.upstreamLineId()))
+                    .mapToDouble(edge -> rowOf.get(edge.upstreamLineId()))
+                    .average().orElse((rows - 1) / 2.0)));
+            List<ScheduleDependencyGraphDto.Node> ordered = new ArrayList<>(stage);
+            ordered.sort(Comparator.comparingDouble(node -> wanted.get(node.lineId())));
+            double offset = (rows - ordered.size()) / 2.0;
+            for (int index = 0; index < ordered.size(); index++) {
+                Long lineId = ordered.get(index).lineId();
+                rowOf.put(lineId, offset + index);
+                columns.put(lineId, column);
+                positions.put(lineId, new Point(column * (NODE_WIDTH + COLUMN_GAP),
+                        (int) Math.round((offset + index) * (NODE_HEIGHT + ROW_GAP)) + ROW_GAP / 2));
+            }
+            column++;
+        }
+        return rows;
     }
 
-    private Button nodeButton(ScheduleDependencyGraphDto.Node node) {
-        String title = (node.blocked() ? "⛔ " : node.hasRuns() ? "✓ " : "○ ")
-                + Objects.toString(node.lineCode(), Objects.toString(node.lineName(),
-                String.valueOf(node.lineId())));
-        Button button = new Button(title, event -> onSelectLine.accept(node.lineId()));
-        button.addClassName("schedule-dependency-graph__node");
-        button.setWidthFull();
-        button.getStyle().set("--project-color", color(node.projectId()));
-        button.setTooltipText(Objects.toString(node.projectName(), "")
-                + (node.blocked() ? " · " + I18n.t("schedule.analytics.dependencies.blocked") : "")
-                + (node.hasRuns() ? "" : " · " + I18n.t("schedule.analytics.dependencies.noRuns")));
-        return button;
+    private String svg(Long projectId, List<ScheduleDependencyGraphDto.Edge> edges,
+                       Map<Long, ScheduleDependencyGraphDto.Node> nodes, Map<Long, Integer> columns,
+                       Map<Long, Point> positions, int width, int height, int boxesHeight) {
+        StringBuilder svg = new StringBuilder("<svg width=\"").append(width).append("\" height=\"")
+                .append(height).append("\"><defs>");
+        List<String> variants = new ArrayList<>(TYPES.stream().map(type -> type.toLowerCase(Locale.ROOT)).toList());
+        variants.add("violated");
+        variants.add("unknown");
+        for (String variant : variants) {
+            svg.append("<marker id=\"dep-").append(projectId).append('-').append(variant)
+                    .append("\" viewBox=\"0 0 10 10\" refX=\"9\" refY=\"5\" markerWidth=\"8\" markerHeight=\"8\"")
+                    .append(" markerUnits=\"userSpaceOnUse\" orient=\"auto\"><path d=\"M0 0L10 5L0 10z\" class=\"head ")
+                    .append(variant).append("\"/></marker>");
+        }
+        svg.append("</defs>");
+        int lane = 0;
+        for (ScheduleDependencyGraphDto.Edge edge : edges) {
+            Point from = positions.get(edge.upstreamLineId());
+            Point to = positions.get(edge.downstreamLineId());
+            int x1 = from.x() + NODE_WIDTH;
+            int y1 = from.y() + NODE_HEIGHT / 2;
+            int x2 = to.x();
+            int y2 = to.y() + NODE_HEIGHT / 2;
+            String path;
+            int labelX;
+            int labelY;
+            if (columns.get(edge.downstreamLineId()) - columns.get(edge.upstreamLineId()) == 1) {
+                int middle = (x1 + x2) / 2;
+                path = "M" + x1 + " " + y1 + "C" + middle + " " + y1 + " " + middle + " " + y2 + " " + x2 + " " + y2;
+                labelX = middle;
+                labelY = (y1 + y2) / 2 - 4;
+            } else {
+                // Around the boxes: down through the gap, along a lane, up through the gap before the target.
+                int bottom = boxesHeight + lane++ * LANE_HEIGHT + LANE_HEIGHT / 2;
+                int left = x1 + 14;
+                int right = x2 - 14;
+                path = "M" + x1 + " " + y1 + "H" + left + "V" + bottom + "H" + right + "V" + y2 + "H" + x2;
+                labelX = (left + right) / 2;
+                labelY = bottom - 3;
+            }
+            String type = TYPES.contains(edge.type()) ? edge.type() : "UNKNOWN";
+            String variant = edge.violated() ? "violated" : type.toLowerCase(Locale.ROOT);
+            svg.append("<g><title>").append(escape(rule(edge, nodes))).append("</title>")
+                    .append("<path class=\"hit\" d=\"").append(path).append("\"/>")
+                    .append("<path class=\"link ").append(variant).append("\" d=\"").append(path)
+                    .append("\" marker-end=\"url(#dep-").append(projectId).append('-').append(variant).append(")\"/>");
+            String parameter = parameter(edge);
+            if (!parameter.isBlank()) {
+                svg.append("<text x=\"").append(labelX).append("\" y=\"").append(labelY).append("\">")
+                        .append(escape(parameter)).append("</text>");
+            }
+            svg.append("</g>");
+        }
+        return svg.append("</svg>").toString();
     }
 
-    private Div edgeRow(ScheduleDependencyGraphDto.Edge edge,
-                        Map<Long, ScheduleDependencyGraphDto.Node> nodes) {
-        String upstream = nodeLabel(nodes.get(edge.upstreamLineId()));
-        String downstream = nodeLabel(nodes.get(edge.downstreamLineId()));
-        Div row = new Div();
-        row.addClassName("schedule-dependency-graph__edge");
-        Span relationship = new Span(upstream + " → " + downstream);
-        Span details = new Span(Objects.toString(edge.label(), edge.type())
-                + (edge.violated() ? " · " + I18n.t("schedule.analytics.dependencies.violated") : ""));
-        row.add(relationship, details);
-        if (edge.conditional()) {
-            Button toggle = new Button(I18n.t(edge.conditionSatisfied()
-                    ? "schedule.analytics.dependencies.condition.reopen"
-                    : "schedule.analytics.dependencies.condition.satisfy"),
-                    event -> confirmConditionChange(edge));
-            row.add(toggle);
+    private Div box(ScheduleDependencyGraphDto.Node node, Point position, String prefix, boolean own,
+                    List<ScheduleDependencyGraphDto.Edge> edges) {
+        Div box = new Div();
+        box.addClassName("schedule-dependency-graph__box");
+        box.getStyle().set("left", position.x() + "px").set("top", position.y() + "px")
+                .set("width", NODE_WIDTH + "px").set("height", NODE_HEIGHT + "px");
+        String fullName = nodeLabel(node);
+        Button name = new Button(fullName.startsWith(prefix) ? fullName.substring(prefix.length()) : fullName,
+                event -> onSelectLine.accept(node.lineId()));
+        name.addClassName("schedule-dependency-graph__node");
+        name.addThemeVariants(ButtonVariant.LUMO_TERTIARY_INLINE);
+        name.setTooltipText(fullName + " · " + Objects.toString(node.projectName(), "") + " · "
+                + I18n.t("schedule.analytics.dependencies.openInGantt"));
+        Div footer = new Div();
+        footer.addClassName("schedule-dependency-graph__footer");
+        if (node.blocked()) {
+            box.addClassName("schedule-dependency-graph__box--blocked");
+            footer.add(tag(I18n.t("schedule.analytics.dependencies.blocked"), "violated", null));
+        } else if (node.hasRuns()) {
+            footer.add(tag(I18n.t("schedule.analytics.dependencies.legend.ready"), "planned", null));
+        } else {
+            box.addClassName("schedule-dependency-graph__box--idle");
+            footer.add(tag(I18n.t("schedule.analytics.dependencies.noRuns"), "idle", null));
         }
-        if (edge.violated()) {
-            row.addClassName("schedule-dependency-graph__edge--violated");
+        if (!own) {
+            box.addClassName("schedule-dependency-graph__box--external");
+        } else {
+            edges.stream()
+                    .filter(edge -> edge.conditional() && edge.downstreamLineId().equals(node.lineId()))
+                    .forEach(edge -> footer.add(conditionButton(edge)));
         }
-        return row;
+        box.add(name, footer);
+        return box;
+    }
+
+    private Button conditionButton(ScheduleDependencyGraphDto.Edge edge) {
+        Button toggle = new Button((edge.conditionSatisfied() ? VaadinIcon.UNLOCK : VaadinIcon.LOCK).create(),
+                event -> confirmConditionChange(edge));
+        String label = I18n.t(edge.conditionSatisfied()
+                ? "schedule.analytics.dependencies.condition.reopen"
+                : "schedule.analytics.dependencies.condition.satisfy");
+        toggle.setAriaLabel(label);
+        toggle.setTooltipText(Objects.toString(edge.label(), "") + " · " + label);
+        toggle.addThemeVariants(ButtonVariant.LUMO_SMALL, ButtonVariant.LUMO_TERTIARY_INLINE, ButtonVariant.LUMO_ICON);
+        return toggle;
+    }
+
+    private static String parameter(ScheduleDependencyGraphDto.Edge edge) {
+        String value = Objects.toString(edge.label(), "");
+        return switch (Objects.toString(edge.type(), "")) {
+            case "TEMPORAL" -> I18n.t("schedule.analytics.dependencies.offset", value.isBlank() ? "1" : value);
+            case "SEQUENTIAL" -> value.isBlank() || "0".equals(value)
+                    ? "" : I18n.t("schedule.analytics.dependencies.offset", value);
+            case "QUANTITY" -> value.isBlank() ? "" : "≥ " + value;
+            default -> "";
+        };
+    }
+
+    private static String rule(ScheduleDependencyGraphDto.Edge edge,
+                               Map<Long, ScheduleDependencyGraphDto.Node> nodes) {
+        String type = TYPES.contains(edge.type()) ? edge.type() : "UNKNOWN";
+        String value = Objects.toString(edge.label(), "");
+        if (value.isBlank() && "TEMPORAL".equals(type)) {
+            value = "1";
+        }
+        String rule = I18n.t("schedule.analytics.dependencies.rule." + type,
+                nodeLabel(nodes.get(edge.downstreamLineId())), nodeLabel(nodes.get(edge.upstreamLineId())), value);
+        return edge.violated() ? rule + " (" + I18n.t("schedule.analytics.dependencies.violated") + ")" : rule;
+    }
+
+    /** The "S1 P1 - " part shared by every line of a project, not repeated in the boxes. */
+    private static String commonPrefix(List<ScheduleDependencyGraphDto.Node> nodes) {
+        String first = nodeLabel(nodes.get(0));
+        int end = first.indexOf(" - ");
+        if (nodes.size() < 2 || end < 0) {
+            return "";
+        }
+        String prefix = first.substring(0, end + 3);
+        return nodes.stream().allMatch(node -> nodeLabel(node).startsWith(prefix)) ? prefix : "";
+    }
+
+    private static Span tag(String text, String variant, String tooltip) {
+        Span tag = new Span(text);
+        tag.addClassNames("schedule-dependency-graph__tag", "schedule-dependency-graph__tag--" + variant);
+        if (tooltip != null) {
+            Tooltip.forComponent(tag).setText(tooltip);
+        }
+        return tag;
+    }
+
+    private static String typeLabel(String type) {
+        return I18n.t("schedule.analytics.dependencies.type." + type);
+    }
+
+    private static String escape(String value) {
+        return value.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace("\"", "&quot;");
     }
 
     private void confirmConditionChange(ScheduleDependencyGraphDto.Edge edge) {
@@ -159,8 +358,8 @@ final class ScheduleDependencyGraphView extends Div {
     }
 
     private static String nodeLabel(ScheduleDependencyGraphDto.Node node) {
-        return node == null ? "" : Objects.toString(node.lineCode(),
-                Objects.toString(node.lineName(), String.valueOf(node.lineId())));
+        return node == null ? "" : Objects.toString(node.lineName(),
+                Objects.toString(node.lineCode(), String.valueOf(node.lineId())));
     }
 
     private static String color(Long projectId) {

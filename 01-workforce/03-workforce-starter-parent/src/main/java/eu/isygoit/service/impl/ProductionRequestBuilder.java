@@ -699,6 +699,7 @@ final class ProductionRequestBuilder {
                 IEnumEnforcement.Types.STRICTLY_REQUIRED, ConstraintScope.all(),
                 Map.of("groupByTagPrefix", ProductionTaskIds.RUN_PREFIX), null, 0, null));
         emitSequentialConstraints(in, lines, plans, slots);
+        emitFlowConstraints(in, lines, linesById, plans);
         emitDemandConstraints(in, lines, plans, slots);
         in.objectives().add(new Objective("production-value", "maximize_selected_value",
                 helpers.planning().getProductionValueObjectiveWeight(), 0, null,
@@ -1104,6 +1105,9 @@ final class ProductionRequestBuilder {
                     continue;
                 }
                 int offset = dependency.getShiftOffset() == null ? 0 : dependency.getShiftOffset();
+                if (offset <= 0 && !helpers.planning().isSequentialDependencyCampaign()) {
+                    continue; // the flow constraint alone applies
+                }
                 Map<String, Object> params = new LinkedHashMap<>();
                 params.put("from", Map.of("kind", "tag", "value", ProductionTaskIds.lineTag(dependency.getUpstreamLineId())));
                 params.put("to", Map.of("kind", "tag", "value", ProductionTaskIds.lineTag(line.getId())));
@@ -1116,6 +1120,61 @@ final class ProductionRequestBuilder {
                         null, 0, null));
             }
         }
+    }
+
+    /**
+     * SEQUENTIAL dependency as a flow: a virtual stock of work in progress, fed at the end of every upstream run and
+     * drawn at the start of every downstream run, that can never be negative. A precedence alone does not require the
+     * upstream line to run at all, since it only orders the runs the solver selects.
+     */
+    private void emitFlowConstraints(Input in, List<ProductionLineDto> lines,
+                                     Map<Long, ProductionLineDto> linesById,
+                                     Map<Long, TreeMap<Integer, Plan>> plans) {
+        for (ProductionLineDto line : lines) {
+            if (plans.getOrDefault(line.getId(), new TreeMap<>()).isEmpty() || line.getDependencies() == null) {
+                continue;
+            }
+            for (LineDependencyDto dependency : line.getDependencies()) {
+                ProductionLineDto upstream = linesById.get(dependency.getUpstreamLineId());
+                if (dependency.getType() != LineDependencyType.SEQUENTIAL || upstream == null) {
+                    continue;
+                }
+                List<Map<String, Object>> movements = new ArrayList<>();
+                if (!plans.getOrDefault(upstream.getId(), new TreeMap<>()).isEmpty()) {
+                    movements.add(stockMovement(new ConstraintScope("tag", ProductionTaskIds.lineTag(upstream.getId())),
+                            guaranteedQuantity(upstream), "END", "PRODUCE"));
+                }
+                movements.add(stockMovement(new ConstraintScope("tag", ProductionTaskIds.lineTag(line.getId())),
+                        guaranteedQuantity(line), "START", "CONSUME"));
+                // Work in progress left by the runs that are already produced and no longer planned here.
+                long initial = Math.max(0, unplannedActualQuantity(in, upstream.getId())
+                        - unplannedActualQuantity(in, line.getId()));
+                String id = ProductionTaskIds.FLOW_PREFIX + line.getId() + "-" + upstream.getId();
+                Map<String, Object> params = new LinkedHashMap<>();
+                params.put("stockId", id);
+                params.put("initial", initial);
+                params.put("min", 0L);
+                params.put("max", null);
+                params.put("movements", movements);
+                params.put("supplies", List.of());
+                in.constraints().add(new Constraint(id, "stock_balance",
+                        IEnumEnforcement.Types.STRICTLY_REQUIRED, ConstraintScope.all(), params, null, 0, null));
+            }
+        }
+    }
+
+    private long unplannedActualQuantity(Input in, Long lineId) {
+        if (in.model().getActuals() == null) {
+            return 0;
+        }
+        return in.model().getActuals().stream()
+                .filter(actual -> actual != null && Objects.equals(actual.getLineId(), lineId)
+                        && actual.getWorkDate() != null && actual.getShiftTemplateId() != null
+                        && actual.getProducedQuantity() != null)
+                .filter(actual -> !in.taskIds().contains(ProductionTaskIds.runId(lineId, actual.getWorkDate(),
+                        actual.getShiftTemplateId())))
+                .mapToLong(actual -> actual.getProducedQuantity())
+                .sum();
     }
 
     /**

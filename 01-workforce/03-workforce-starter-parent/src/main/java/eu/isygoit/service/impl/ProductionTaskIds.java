@@ -24,6 +24,8 @@ final class ProductionTaskIds {
     static final String RUN_PREFIX = "run-";
     static final String OPERATOR_PREFIX = "lineop-";
     static final String SUPERVISOR_PREFIX = "linesup-";
+    /** Ids of the work-in-progress stocks of SEQUENTIAL dependencies: constraints, not materials. */
+    static final String FLOW_PREFIX = "production-flow-";
     private static final Pattern OPERATOR_ID =
             Pattern.compile("^lineop-(\\d+)-(\\d+)-(\\d{4}-\\d{2}-\\d{2})-(\\d+)-(\\d+)$");
     private static final Pattern SUPERVISOR_ID =

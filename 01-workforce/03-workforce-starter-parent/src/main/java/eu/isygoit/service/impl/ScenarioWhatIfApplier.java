@@ -101,7 +101,9 @@ final class ScenarioWhatIfApplier {
                                                    int softWeight) {
         List<Constraint> result = new ArrayList<>();
         for (Constraint constraint : constraints) {
-            if (!"stock_balance".equals(constraint.type())) {
+            // The line-to-line flow is a process rule: a material shortage policy must not relax or drop it.
+            if (!"stock_balance".equals(constraint.type())
+                    || constraint.id() != null && constraint.id().startsWith(ProductionTaskIds.FLOW_PREFIX)) {
                 result.add(constraint);
             } else if (policy == MaterialShortagePolicy.SOFT) {
                 result.add(new Constraint(constraint.id(), constraint.type(), IEnumEnforcement.Types.SOFT,

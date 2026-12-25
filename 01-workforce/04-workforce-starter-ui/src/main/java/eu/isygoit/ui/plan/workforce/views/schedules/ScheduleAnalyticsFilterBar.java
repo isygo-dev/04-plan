@@ -68,6 +68,16 @@ final class ScheduleAnalyticsFilterBar extends HorizontalLayout {
                     apply(preferences);
                 });
         add(project, line, machine, from, to, apply, clear);
+        // A filter can be set from outside the bar (click on a line of the dependency diagram): show it.
+        state.addListener(this::show);
+    }
+
+    private void show(ScheduleProductionFilterState.Filters filters) {
+        select(project, filters.projectId());
+        select(line, filters.lineId());
+        select(machine, filters.machineId());
+        from.setValue(filters.fromDate());
+        to.setValue(filters.toDate());
     }
 
     private void configure(ComboBox<Choice> box, List<Choice> choices) {
@@ -91,8 +101,8 @@ final class ScheduleAnalyticsFilterBar extends HorizontalLayout {
         Map<Long, String> values = new TreeMap<>();
         graph.nodes().forEach(node -> {
             if (node.lineId() != null) {
-                values.putIfAbsent(node.lineId(), Objects.toString(node.lineCode(),
-                        Objects.toString(node.lineName(), String.valueOf(node.lineId()))));
+                values.putIfAbsent(node.lineId(), Objects.toString(node.lineName(),
+                        Objects.toString(node.lineCode(), String.valueOf(node.lineId()))));
             }
         });
         return values.entrySet().stream().map(entry -> new Choice(entry.getKey(), entry.getValue())).toList();
@@ -110,7 +120,9 @@ final class ScheduleAnalyticsFilterBar extends HorizontalLayout {
     }
 
     private static void select(ComboBox<Choice> box, Long id) {
-        if (id != null) {
+        if (id == null) {
+            box.clear();
+        } else {
             box.getListDataView().getItems().filter(value -> id.equals(value.id()))
                     .findFirst().ifPresent(box::setValue);
         }

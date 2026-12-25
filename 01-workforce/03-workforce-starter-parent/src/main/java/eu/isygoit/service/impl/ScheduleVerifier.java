@@ -38,6 +38,7 @@ public class ScheduleVerifier {
 
     void setPlanningProperties(eu.isygoit.config.WorkforcePlanningProperties planning) {
         this.planning = planning;
+        productionVerifier.setPlanningProperties(planning);
     }
 
     private static final Pattern TASK_ID = Pattern.compile("^coverage-(\\d+)-\\d{4}-\\d{2}-\\d{2}-\\d+$");

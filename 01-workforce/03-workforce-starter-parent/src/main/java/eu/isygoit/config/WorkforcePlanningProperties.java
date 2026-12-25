@@ -57,6 +57,13 @@ public class WorkforcePlanningProperties {
     /** Lexicographic tier of the contractual minimum objective (non strict mode). */
     private int contractMinimumHoursTier = 1;
 
+    /**
+     * A SEQUENTIAL line dependency always means that the downstream line cannot start more than the upstream line has
+     * finished. When true it is also a campaign: every upstream run ends before the first downstream run starts.
+     * A dependency with a shift offset is always handled as a campaign, which carries the lag.
+     */
+    private boolean sequentialDependencyCampaign = false;
+
     private double fullTimeWeeklyHours = 35.0;
     private double bottleneckUtilizationPercent = 90.0;
     private int qualificationExpiryAlertDays = 30;
