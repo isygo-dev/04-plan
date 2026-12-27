@@ -304,6 +304,8 @@ final class ProductionPreflight {
                 ? schedule.getStartDate().with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))
                 : schedule.getStartDate();
         List<String> unreachablePeriods = new ArrayList<>();
+        int periodCount = 0;
+        long totalCapacity = 0;
         for (LocalDate periodStart = firstPeriod; !periodStart.isAfter(schedule.getEndDate());
              periodStart = periodStart.plusDays(periodDays)) {
             LocalDate from = periodStart.isBefore(schedule.getStartDate()) ? schedule.getStartDate() : periodStart;
@@ -315,6 +317,7 @@ final class ProductionPreflight {
             if (target <= 0) {
                 continue;
             }
+            periodCount++;
             long capacity = tasks.stream().filter(task -> ProductionTaskIds.isRun(task.id()))
                     .filter(task -> Objects.equals(parseLong(task.attributes().get("lineId")), line.getId()))
                     .filter(task -> date(task.attributes().get("workDate"))
@@ -329,16 +332,21 @@ final class ProductionPreflight {
                             && (actual.getShiftTemplateId() == null || !taskIds.contains(ProductionTaskIds.runId(
                             line.getId(), actual.getWorkDate(), actual.getShiftTemplateId()))))
                     .mapToLong(actual -> actual.getProducedQuantity()).sum();
+            totalCapacity += capacity;
             if (capacity < target) {
-                unreachablePeriods.add(from + " to " + to.minusDays(1));
+                String period = periodDays == 1 ? from.toString() : from + " > " + to.minusDays(1);
+                unreachablePeriods.add(period + " : " + capacity + "/" + target);
             }
         }
         if (!unreachablePeriods.isEmpty()) {
-            List<String> examples = unreachablePeriods.subList(0, Math.min(3, unreachablePeriods.size()));
-            add(result, "TARGET_UNREACHABLE", ScheduleFindingSeverity.WARNING,
-                    lineLabel(line) + " target exceeds the theoretical capacity in "
-                            + unreachablePeriods.size() + " period(s); examples: " + String.join(", ", examples) + ".",
-                    "ProductionLine", line.getId());
+            // Message key followed by its arguments, separated by '|': the UI translates it with the detail.
+            String key = totalCapacity == 0 ? "targetUnreachableNoSlot" : "targetUnreachableDetail";
+            String examples = String.join("; ", unreachablePeriods.subList(0, Math.min(5, unreachablePeriods.size())));
+            String lineName = Objects.toString(line.getName(), String.valueOf(line.getId())).replace('|', '/');
+            result.add(new Finding("TARGET_UNREACHABLE", ScheduleFindingSeverity.WARNING,
+                    "@schedule.production.finding." + key + ".message|" + lineName + "|" + unreachablePeriods.size()
+                            + "|" + periodCount + "|" + examples,
+                    "ProductionLine", line.getId() == null ? null : line.getId().toString()));
         }
     }
 

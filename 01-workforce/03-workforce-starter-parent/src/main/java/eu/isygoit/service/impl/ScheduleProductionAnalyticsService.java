@@ -418,7 +418,7 @@ public class ScheduleProductionAnalyticsService {
                 .map(finding -> new ScheduleLineSlotExplanationDto.Cause(
                         "MATERIAL_SHORTAGE", finding.severity(), finding.message(), finding.objectType(),
                         finding.objectId(), Objects.toString(line.getName(), line.getCode()),
-                        "Review the material balance, replenishment timing, or reservation for this slot."))
+                        "@schedule.production.explanation.materialShortage.action"))
                 .forEach(causes::add);
 
         causes.sort(Comparator.comparingInt(cause -> switch (cause.severity()) {
@@ -689,7 +689,7 @@ public class ScheduleProductionAnalyticsService {
                             .map(finding -> new ScheduleLineSlotExplanationDto.Cause(
                                     "MATERIAL_SHORTAGE", finding.severity(), finding.message(), finding.objectType(),
                                     finding.objectId(), target.getLineName(),
-                                    "Review the material balance, replenishment timing, or reservation."))
+                                    "@schedule.production.explanation.materialShortage.action"))
                             .forEach(causes::add);
                 }
             }
@@ -952,14 +952,14 @@ public class ScheduleProductionAnalyticsService {
             default -> finding.getCode();
         };
         String action = switch (code) {
-            case "DEPENDENCY_NOT_MET" -> "Review the upstream line status and its dependency configuration.";
+            case "DEPENDENCY_NOT_MET" -> "@schedule.production.explanation.dependencyNotMet.action";
             case "NO_QUALIFIED_STAFF" -> "@schedule.production.explanation.noQualifiedStaff.action";
             case "STAFF_ABSENT" -> "@schedule.production.explanation.staffAbsent.action";
             case "LINE_SHIFT_NOT_OPERABLE", "MACHINE_WITHOUT_OPERATOR_PROFILE",
                     "ALTERNATIVE_MACHINES_PROFILE_MISMATCH" ->
                     "@schedule.production.finding.lineShiftNotOperable.action";
-            case "LINE_EVENT_UNAVAILABLE" -> "Review the production event that blocks this line or resource.";
-            default -> "Review the underlying planning finding before changing the schedule.";
+            case "LINE_EVENT_UNAVAILABLE" -> "@schedule.production.explanation.eventUnavailable.action";
+            default -> "@schedule.production.explanation.underlyingFinding.action";
         };
         String objectLabel = Objects.toString(line.getName(), line.getCode());
         if ("NO_QUALIFIED_STAFF".equals(code) || "STAFF_ABSENT".equals(code)) {
@@ -1474,12 +1474,12 @@ public class ScheduleProductionAnalyticsService {
                         }
                         MaterialDto material = materials.get(flow.getMaterialId());
                         result.add(new ScheduleFindingDto("RUN_WAITING_MATERIAL", ScheduleFindingSeverity.WARNING,
-                                "No run was scheduled for production line "
-                                        + Objects.toString(line.getName(), String.valueOf(line.getId()))
-                                        + " on " + date + " (" + shift.getName() + "): material "
-                                        + (material == null ? flow.getMaterialId() : material.getName())
-                                        + " has " + point.stockAtStart().toPlainString() + " available, below the "
-                                        + flow.getQuantityPerRun().toPlainString() + " required for one run.",
+                                "@schedule.production.explanation.materialShortage.detail|"
+                                        + Objects.toString(material == null ? null : material.getName(),
+                                        String.valueOf(flow.getMaterialId())).replace('|', '/')
+                                        + "|" + point.stockAtStart().stripTrailingZeros().toPlainString()
+                                        + "|" + flow.getQuantityPerRun().stripTrailingZeros().toPlainString()
+                                        + "|" + date + "|" + Objects.toString(shift.getName(), "").replace('|', '/'),
                                 "ProductionLine", line.getId() + ":" + date + ":" + shift.getId()
                                         + ":" + flow.getMaterialId(), null));
                     }

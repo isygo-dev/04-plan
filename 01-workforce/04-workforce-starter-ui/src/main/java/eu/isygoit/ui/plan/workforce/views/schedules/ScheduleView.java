@@ -991,6 +991,7 @@ public class ScheduleView extends Div {
     private Component findingsPanel(ScheduleDto schedule) {
         Grid<ScheduleFindingDto> findingGrid = new Grid<>(ScheduleFindingDto.class, false);
         findingGrid.addClassName("schedule-grid");
+        findingGrid.addThemeVariants(com.vaadin.flow.component.grid.GridVariant.LUMO_WRAP_CELL_CONTENT);
         findingGrid.addComponentColumn(value -> {
                     Span badge = new Span(I18n.t("schedule.finding.severity."
                             + value.severity().name().toLowerCase(Locale.ROOT)));
@@ -1320,6 +1321,7 @@ public class ScheduleView extends Div {
                         .setHeader(I18n.t("schedule.production.explanation.action"));
                 SchedulePaging.paginate(causes, explanation.causes());
                 causes.addClassNames("schedule-grid", "schedule-grid--dialog");
+                causes.addThemeVariants(com.vaadin.flow.component.grid.GridVariant.LUMO_WRAP_CELL_CONTENT);
                 dialog.add(causes);
             }
             Grid<ScheduleOrderExplanationDto.RunPegging> runs =
@@ -1352,7 +1354,13 @@ public class ScheduleView extends Div {
     }
 
     private static String explanationText(String value) {
-        return value != null && value.startsWith("@") ? I18n.t(value.substring(1)) : value;
+        if (value == null || !value.startsWith("@")) {
+            return value;
+        }
+        // "@key" or "@key|arg0|arg1..."
+        String[] parts = value.substring(1).split("\\|", -1);
+        return parts.length == 1 ? I18n.t(parts[0])
+                : I18n.t(parts[0], (Object[]) java.util.Arrays.copyOfRange(parts, 1, parts.length));
     }
 
     private Span productionOrderStatus(ScheduleOrderAllocationDto order) {

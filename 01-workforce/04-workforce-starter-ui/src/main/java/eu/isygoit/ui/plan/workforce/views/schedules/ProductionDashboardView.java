@@ -264,7 +264,13 @@ public class ProductionDashboardView extends Div implements HasDynamicTitle {
     }
 
     private static String explanationText(String value) {
-        return value != null && value.startsWith("@") ? I18n.t(value.substring(1)) : value;
+        if (value == null || !value.startsWith("@")) {
+            return value;
+        }
+        // "@key" or "@key|arg0|arg1..."
+        String[] parts = value.substring(1).split("\\|", -1);
+        return parts.length == 1 ? I18n.t(parts[0])
+                : I18n.t(parts[0], (Object[]) java.util.Arrays.copyOfRange(parts, 1, parts.length));
     }
 
     private String destination(ScheduleFindingDto finding, Long scheduleId) {

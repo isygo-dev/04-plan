@@ -308,6 +308,7 @@ final class ScheduleProductionGanttChart extends Div {
                         .setHeader(I18n.t("schedule.production.explanation.action"));
                 SchedulePaging.paginate(causes, explanation.causes());
                 causes.addClassNames("schedule-grid", "schedule-grid--dialog");
+                causes.addThemeVariants(com.vaadin.flow.component.grid.GridVariant.LUMO_WRAP_CELL_CONTENT);
                 dialog.add(causes);
             }
         } catch (RuntimeException exception) {
@@ -335,7 +336,13 @@ final class ScheduleProductionGanttChart extends Div {
     }
 
     private static String explanationText(String value) {
-        return value != null && value.startsWith("@") ? I18n.t(value.substring(1)) : value;
+        if (value == null || !value.startsWith("@")) {
+            return value;
+        }
+        // "@key" or "@key|arg0|arg1..."
+        String[] parts = value.substring(1).split("\\|", -1);
+        return parts.length == 1 ? I18n.t(parts[0])
+                : I18n.t(parts[0], (Object[]) java.util.Arrays.copyOfRange(parts, 1, parts.length));
     }
 
     private boolean inRange(LocalDate date) {
