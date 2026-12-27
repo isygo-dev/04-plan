@@ -508,6 +508,7 @@ public class ScheduleService extends CodeAssignableTenantService<Long, Schedule,
             schedule.setScenarioJobIds(new LinkedHashSet<>());
         }
         schedule.getScenarioJobIds().add(schedule.getPlanJobId());
+        recordCalculation(schedule, schedule.getPlanJobId(), "GENERATION", strategyName(schedule));
         schedule.setPlanJobStatus(response.getBody().getStatus() == null
                 ? "CREATED" : response.getBody().getStatus().name());
         markJobSubmitted(schedule);
@@ -1021,6 +1022,10 @@ public class ScheduleService extends CodeAssignableTenantService<Long, Schedule,
         }
         assignments.saveAll(toImport);
         schedule.getImportedJobIds().add(jobId);
+        if (schedule.getCalculations() != null) {
+            schedule.getCalculations().stream().filter(value -> jobId.equals(value.getJobId()))
+                    .forEach(value -> value.setImportedAt(Instant.now()));
+        }
         if (rollingWindow != null && rollingWindow.number() == rollingWindow.total()
                 && schedule.getScenarioJobIds() != null) {
             schedule.getScenarioJobIds().add(jobId);
@@ -1346,6 +1351,8 @@ public class ScheduleService extends CodeAssignableTenantService<Long, Schedule,
                 schedule.setScenarioJobIds(new LinkedHashSet<>());
             }
             schedule.getScenarioJobIds().add(schedule.getPlanJobId());
+            recordCalculation(schedule, schedule.getPlanJobId(), "REOPTIMIZATION",
+                    request.startDate() + " – " + request.endDate());
             schedule.setPlanJobStatus(response.getBody().getStatus() == null
                     ? "CREATED" : response.getBody().getStatus().name());
             markJobSubmitted(schedule);
@@ -1727,6 +1734,7 @@ public class ScheduleService extends CodeAssignableTenantService<Long, Schedule,
                 schedule.setScenarioJobIds(new LinkedHashSet<>());
             }
             schedule.getScenarioJobIds().add(jobResponse.getBody().getId());
+            recordCalculation(schedule, jobResponse.getBody().getId(), "SCENARIO", request.name().trim());
             schedules.save(schedule);
             return new ScheduleScenarioDto(scenarioResponse.getBody().id(), request.name().trim(),
                     jobResponse.getBody().getId(), Objects.toString(jobResponse.getBody().getStatus(), "CREATED"));
@@ -1866,6 +1874,86 @@ public class ScheduleService extends CodeAssignableTenantService<Long, Schedule,
         }
         schedule.setPlanJobId(scenarioJobId);
         return importResult(tenant, scheduleId);
+    }
+
+    /** The calculations submitted for the schedule, most recent first. */
+    @Transactional(readOnly = true)
+    public List<ScheduleCalculationDto> calculations(String tenant, Long id) {
+        Schedule schedule = requireSchedule(tenant, id);
+        if (schedule.getCalculations() == null) {
+            return List.of();
+        }
+        List<ScheduleCalculationDto> result = new ArrayList<>();
+        for (ScheduleCalculationEntry entry : schedule.getCalculations()) {
+            PlanJobStatusDto status = null;
+            try {
+                status = planJobs.getStatus(entry.getJobId()).getBody();
+            } catch (RuntimeException exception) {
+                log.warn("Plan Core returned no status for job {} of schedule {}", entry.getJobId(), id,
+                        exception);
+            }
+            boolean current = Objects.equals(entry.getJobId(), schedule.getPlanJobId());
+            boolean imported = current && schedule.getImportedJobIds() != null
+                    && schedule.getImportedJobIds().contains(entry.getJobId());
+            result.add(0, new ScheduleCalculationDto(entry.getJobId(), entry.getKind(), entry.getLabel(),
+                    entry.getSubmittedAt(), status == null ? null : status.completedAt(),
+                    status == null || status.status() == null ? null : status.status().name(),
+                    status == null ? null : status.resultStatus(), current, entry.getImportedAt(),
+                    !imported && isImportableFromHistory(schedule, entry) && status != null
+                            && status.resultAvailable()));
+        }
+        return result;
+    }
+
+    /**
+     * Imports an earlier calculation in place of the present result. It goes through the same independent
+     * verification as a fresh one, so a result computed with data that has changed since is refused.
+     */
+    public ScheduleDto importCalculation(String tenant, Long id, Long jobId) {
+        Schedule schedule = requireScheduleForUpdate(tenant, id);
+        ScheduleCalculationEntry entry = schedule.getCalculations() == null ? null
+                : schedule.getCalculations().stream().filter(value -> Objects.equals(value.getJobId(), jobId))
+                .findFirst().orElse(null);
+        if (entry == null) {
+            throw new BadRequestException("This calculation does not belong to the schedule.");
+        }
+        if (!isImportableFromHistory(schedule, entry)) {
+            throw new BadRequestException("This calculation cannot be imported in the present state of the schedule.");
+        }
+        schedule.setPlanJobId(jobId);
+        // an earlier import of the same job must be applied again
+        if (schedule.getImportedJobIds() != null) {
+            schedule.getImportedJobIds().remove(jobId);
+        }
+        clearRollingProgress(schedule);
+        clearReoptimizationWindow(schedule);
+        return importResult(tenant, id);
+    }
+
+    /**
+     * A rolling window or a reoptimization only makes sense in the sequence that submitted it: only full
+     * generations and scenarios can be taken back from the history.
+     */
+    private static boolean isImportableFromHistory(Schedule schedule, ScheduleCalculationEntry entry) {
+        boolean fullCalculation = "GENERATION".equals(entry.getKind()) || "SCENARIO".equals(entry.getKind());
+        return fullCalculation && (schedule.getStatus() == ScheduleStatus.DRAFT
+                || schedule.getStatus() == ScheduleStatus.GENERATED
+                || schedule.getStatus() == ScheduleStatus.VALIDATED);
+    }
+
+    private void recordCalculation(Schedule schedule, Long jobId, String kind, String label) {
+        if (schedule.getCalculations() == null) {
+            schedule.setCalculations(new ArrayList<>());
+        }
+        List<ScheduleCalculationEntry> history = schedule.getCalculations();
+        history.add(new ScheduleCalculationEntry(jobId, kind, label, Instant.now(), null));
+        while (history.size() > Math.max(1, planning.getCalculationHistorySize())) {
+            history.remove(0);
+        }
+    }
+
+    private static String strategyName(Schedule schedule) {
+        return schedule.getOptimizationProfile() == null ? null : schedule.getOptimizationProfile().getName();
     }
 
     public ScheduleScenarioComparisonDto compareScenariosDetailed(
@@ -2976,6 +3064,8 @@ public class ScheduleService extends CodeAssignableTenantService<Long, Schedule,
         schedule.setPlanJobId(response.getBody().getId());
         schedule.setRollingWindowIndex(window.number());
         schedule.setRollingWindowCount(window.total());
+        recordCalculation(schedule, schedule.getPlanJobId(), "ROLLING_WINDOW",
+                window.number() + " / " + window.total());
         schedule.setPlanJobStatus(response.getBody().getStatus() == null
                 ? "CREATED" : response.getBody().getStatus().name());
         markJobSubmitted(schedule);

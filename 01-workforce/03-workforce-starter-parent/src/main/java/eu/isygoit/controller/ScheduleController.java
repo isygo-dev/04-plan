@@ -319,6 +319,19 @@ public class ScheduleController extends ControllerUtils implements ScheduleServi
     }
 
     @Override
+    public ResponseEntity<java.util.List<eu.isygoit.dto.data.ScheduleCalculationDto>> calculations(Long id) {
+        return ResponseEntity.ok(schedules.calculations(
+                requestContextService().getCurrentContext().getSenderTenant(), id));
+    }
+
+    @Override
+    public ResponseEntity<ScheduleDto> importCalculation(Long id, Long jobId) {
+        String senderTenant = requestContextService().getCurrentContext().getSenderTenant();
+        return executeMutation("import calculation", "schedule", id + ", job " + jobId, senderTenant,
+                () -> ResponseFactory.responseOk(schedules.importCalculation(senderTenant, id, jobId)));
+    }
+
+    @Override
     public ResponseEntity<ScheduleDto> applyScenario(Long id, Long scenarioJobId) {
         String senderTenant = requestContextService().getCurrentContext().getSenderTenant();
         return executeMutation("apply scenario", "schedule", id, senderTenant,

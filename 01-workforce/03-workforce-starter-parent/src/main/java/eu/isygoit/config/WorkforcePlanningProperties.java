@@ -20,6 +20,8 @@ public class WorkforcePlanningProperties {
     private int rollingOverlapDays = 2;
     /** Assignments starting within this delay are locked during a reoptimization. */
     private int frozenHorizonHours = 48;
+    /** Number of past calculations kept for each schedule; the oldest are forgotten first. */
+    private int calculationHistorySize = 20;
     /** Break stagger window used when neither the schedule nor its rule set defines one. */
     private int defaultBreakStaggerWindowMinutes = 30;
     /** Minimum presence during breaks used when neither the schedule nor its rule set defines one. */

@@ -311,4 +311,12 @@ public class Schedule extends AuditableEntity<Long> implements ITenantAssignable
     @OrderColumn(name = SchemaColumnConstantName.C_ORDER_INDEX)
     @Builder.Default
     private List<ScheduleAssignmentAuditEntry> assignmentAudit = new ArrayList<>();
+
+    /** Calculations submitted for this schedule, oldest first; never cleared by a new generation or a reset. */
+    @ElementCollection
+    @CollectionTable(name = SchemaTableConstantName.T_WORKFORCE_SCHEDULE_CALCULATION,
+            joinColumns = @JoinColumn(name = SchemaColumnConstantName.C_SCHEDULE_ID))
+    @OrderColumn(name = SchemaColumnConstantName.C_ORDER_INDEX)
+    @Builder.Default
+    private List<ScheduleCalculationEntry> calculations = new ArrayList<>();
 }

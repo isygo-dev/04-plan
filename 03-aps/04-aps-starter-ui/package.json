@@ -40,12 +40,7 @@
     "transform-ast": "2.4.4",
     "typescript": "5.9.3",
     "vite": "7.3.6",
-    "vite-plugin-checker": "0.14.5",
-    "workbox-build": "7.4.1",
-    "workbox-core": "7.4.1",
-    "workbox-precaching": "7.4.1",
-    "workbox-routing": "7.4.1",
-    "workbox-strategies": "7.4.1"
+    "vite-plugin-checker": "0.14.5"
   },
   "vaadin": {
     "dependencies": {
@@ -85,14 +80,9 @@
       "transform-ast": "2.4.4",
       "typescript": "5.9.3",
       "vite": "7.3.6",
-      "vite-plugin-checker": "0.14.5",
-      "workbox-build": "7.4.1",
-      "workbox-core": "7.4.1",
-      "workbox-precaching": "7.4.1",
-      "workbox-routing": "7.4.1",
-      "workbox-strategies": "7.4.1"
+      "vite-plugin-checker": "0.14.5"
     },
-    "hash": "292be6f0e75bf6bc18b773fa64e41c6f93b40bc4246c4dda471d3e765c2b6a80",
+    "hash": "8995fb849a855a237b486a99b79e36d6c66994e6215c157061b5de840caea0e2",
     "overrides": {
       "@polymer/polymer": "$@polymer/polymer",
       "@vaadin/a11y-base": "24.10.4",
@@ -170,12 +160,7 @@
       "lit": "$lit",
       "react": "$react",
       "react-dom": "$react-dom",
-      "react-router": "$react-router",
-      "workbox-build": {
-        "@rollup/plugin-terser": "1.0.0",
-        "glob": "13.0.6",
-        "serialize-javascript": "7.0.4"
-      }
+      "react-router": "$react-router"
     }
   },
   "overrides": {
@@ -255,11 +240,6 @@
     "@vaadin/vaadin-lumo-styles": "$@vaadin/vaadin-lumo-styles",
     "leaflet": "$leaflet",
     "@vaadin/email-field": "24.10.4",
-    "@vaadin/message-input": "24.10.4",
-    "workbox-build": {
-      "serialize-javascript": "7.0.4",
-      "@rollup/plugin-terser": "1.0.0",
-      "glob": "13.0.6"
-    }
+    "@vaadin/message-input": "24.10.4"
   }
 }

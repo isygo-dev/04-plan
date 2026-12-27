@@ -29,6 +29,7 @@ import com.vaadin.flow.component.progressbar.ProgressBar;
 import com.vaadin.flow.component.tabs.Tab;
 import com.vaadin.flow.component.tabs.TabSheet;
 import eu.isygoit.ui.plan.workforce.views.schedules.dialog.ScheduleImportFailureDialog;
+import eu.isygoit.ui.plan.workforce.views.schedules.dialog.ScheduleCalculationHistoryDialog;
 import com.vaadin.flow.component.details.Details;
 import com.vaadin.flow.data.renderer.ComponentRenderer;
 import com.vaadin.flow.router.Route;
@@ -846,6 +847,7 @@ public class ScheduleView extends Div {
         root.getElement().setAttribute("aria-label", I18n.t("schedule.action.more"));
         root.getElement().setAttribute("title", I18n.t("schedule.action.more"));
         root.getSubMenu().addItem(I18n.t("schedule.action.report"), event -> reportDialog(schedule).open());
+        root.getSubMenu().addItem(I18n.t("schedule.history.title"), event -> openCalculationHistory(schedule));
         if (hasResult) {
             root.getSubMenu().addItem(I18n.t("schedule.action.audit"),
                     event -> assignmentAuditDialog(schedule).open());
@@ -877,6 +879,18 @@ public class ScheduleView extends Div {
             reset.addClassName("schedule-menu__danger");
         }
         return menu;
+    }
+
+    private void openCalculationHistory(ScheduleDto schedule) {
+        try {
+            new ScheduleCalculationHistoryDialog(requireBody(service.calculations(schedule.id()),
+                    "Calculation history is unavailable."),
+                    jobId -> performWithProgress(schedule.id(), "import", 4,
+                            () -> service.importCalculation(schedule.id(), jobId))).open();
+        } catch (RuntimeException exception) {
+            log.error("Failed to load the calculation history of schedule {}", schedule.id(), exception);
+            AppNotifications.error(I18n.t("schedule.action.failed"));
+        }
     }
 
     /** Next-step guidance, the key figures and the findings. */

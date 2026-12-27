@@ -148,6 +148,12 @@ public interface ScheduleServiceApi {
             @PathVariable("id") Long id, @RequestParam("left") Long leftJobId,
             @RequestParam("right") Long rightJobId);
 
+    @GetMapping("/{id}/calculations")
+    ResponseEntity<java.util.List<eu.isygoit.dto.data.ScheduleCalculationDto>> calculations(@PathVariable("id") Long id);
+
+    @PostMapping("/{id}/calculations/{jobId}/import")
+    ResponseEntity<ScheduleDto> importCalculation(@PathVariable("id") Long id, @PathVariable("jobId") Long jobId);
+
     @PostMapping("/{id}/scenarios/{jobId}/apply")
     ResponseEntity<ScheduleDto> applyScenario(@PathVariable("id") Long id,
                                                @PathVariable("jobId") Long scenarioJobId);
