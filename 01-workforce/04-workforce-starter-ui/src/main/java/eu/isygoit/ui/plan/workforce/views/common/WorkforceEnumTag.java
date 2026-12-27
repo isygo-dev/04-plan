@@ -59,7 +59,8 @@ public final class WorkforceEnumTag {
             return "—";
         }
         return switch (value.toUpperCase(Locale.ROOT)) {
-            case "CREATED", "ACCEPTED", "RUNNING", "SUCCEEDED", "FAILED", "INFEASIBLE", "UNKNOWN", "CANCELLED" ->
+            case "CREATED", "ACCEPTED", "RUNNING", "VALIDATING", "NORMALIZING", "SOLVING", "STOPPING",
+                    "SUCCEEDED", "FAILED", "INFEASIBLE", "UNKNOWN", "CANCELLED" ->
                     eu.isygoit.i18n.I18n.t("schedule.job.status."
                             + value.toLowerCase(Locale.ROOT));
             default -> value;
