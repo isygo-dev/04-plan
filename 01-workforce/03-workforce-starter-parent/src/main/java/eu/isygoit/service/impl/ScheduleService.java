@@ -574,6 +574,9 @@ public class ScheduleService extends CodeAssignableTenantService<Long, Schedule,
                 }
                 schedule.setStatus(ScheduleStatus.DRAFT);
                 clearReoptimizationWindow(schedule);
+                if (status.status() != IEnumJobStatusCode.Types.CANCELLED) {
+                    explainFailedProduction(tenant, schedule, status.status().name());
+                }
             }
             default -> schedule.setStatus(ScheduleStatus.GENERATING);
         }
@@ -1017,6 +1020,15 @@ public class ScheduleService extends CodeAssignableTenantService<Long, Schedule,
         if (productionOutcome != null) {
             replaceProductionOutcomeFindings(tenant, schedule, productionOutcome.findings());
         }
+        if (productionModel != null && Boolean.TRUE.equals(schedule.getIncludeProduction())) {
+            replaceProductionDiagnosticFindings(tenant, schedule, ProductionResultDiagnostics.analyze(
+                    schedule, productionModel, submittedTasks.values(), importedRuns, result));
+            findings.saveAll(ProductionResultDiagnostics.shortages(schedule, productionModel, machineRequirements,
+                            submittedResources.values()).stream()
+                    .map(value -> finding(tenant, schedule, value.code(), value.severity(), value.message(),
+                            value.objectType(), value.objectId()))
+                    .toList());
+        }
         if (schedule.getBreakCoveragePolicy() == BreakCoveragePolicy.STAGGER) {
             staggerBreaks(schedule, assignmentsToVerify);
         }
@@ -1151,7 +1163,8 @@ public class ScheduleService extends CodeAssignableTenantService<Long, Schedule,
         }
         List<ScheduleFinding> replacementFindings = findings.findByTenantIgnoreCaseAndScheduleId(
                         tenant, schedule.getId()).stream()
-                .filter(value -> "EMPLOYEE_REPLACED".equals(value.getCode())).toList();
+                .filter(value -> "EMPLOYEE_REPLACED".equals(value.getCode())
+                        || ProductionResultDiagnostics.CODES.contains(value.getCode())).toList();
         findings.deleteByTenantIgnoreCaseAndScheduleId(tenant, schedule.getId());
         List<ScheduleFinding> validationFindings = new ArrayList<>(violations.stream()
                 .map(violation -> finding(tenant, schedule, violation.code(),
@@ -3673,6 +3686,40 @@ public class ScheduleService extends CodeAssignableTenantService<Long, Schedule,
                                                    List<ProductionOutcomeCalculator.FindingDraft> drafts) {
         List<ScheduleFinding> previous = findings.findByTenantIgnoreCaseAndScheduleId(tenant, schedule.getId())
                 .stream().filter(value -> PRODUCTION_OUTCOME_FINDING_CODES.contains(value.getCode())).toList();
+        if (!previous.isEmpty()) {
+            findings.deleteAll(previous);
+            findings.flush();
+        }
+        findings.saveAll(drafts.stream()
+                .map(value -> finding(tenant, schedule, value.code(), value.severity(), value.message(),
+                        value.objectType(), value.objectId()))
+                .toList());
+    }
+
+    /** Adds what is missing to the findings of a schedule whose production calculation gave no result. */
+    private void explainFailedProduction(String tenant, Schedule schedule, String status) {
+        if (!Boolean.TRUE.equals(schedule.getIncludeProduction()) || productionClient == null) {
+            return;
+        }
+        ProductionModelDto model;
+        try {
+            model = productionClient.snapshot(schedule.getSite().getId());
+        } catch (RuntimeException exception) {
+            log.warn("Failure of schedule {} not explained: {}", schedule.getId(), exception.getMessage());
+            return;
+        }
+        List<Employee> siteEmployees = employees.findByTenantIgnoreCase(tenant).stream()
+                .filter(employee -> employee.getSite() != null
+                        && Objects.equals(employee.getSite().getId(), schedule.getSite().getId()))
+                .toList();
+        replaceProductionDiagnosticFindings(tenant, schedule, ProductionResultDiagnostics.failure(schedule, status,
+                model, machineShiftRequirements.findByTenantIgnoreCase(tenant), siteEmployees));
+    }
+
+    private void replaceProductionDiagnosticFindings(String tenant, Schedule schedule,
+                                                     List<ProductionOutcomeCalculator.FindingDraft> drafts) {
+        List<ScheduleFinding> previous = findings.findByTenantIgnoreCaseAndScheduleId(tenant, schedule.getId())
+                .stream().filter(value -> ProductionResultDiagnostics.CODES.contains(value.getCode())).toList();
         if (!previous.isEmpty()) {
             findings.deleteAll(previous);
             findings.flush();

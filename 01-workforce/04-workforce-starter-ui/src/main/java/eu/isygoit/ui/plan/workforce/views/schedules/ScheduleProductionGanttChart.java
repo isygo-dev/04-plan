@@ -17,6 +17,7 @@ import eu.isygoit.plan.feign.workforce.ScheduleFeignService;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.ResponseEntity;
 
+import java.util.stream.Stream;
 import java.time.LocalDate;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
@@ -109,8 +110,8 @@ final class ScheduleProductionGanttChart extends Div {
                 .filter(line -> focusedLineId == null || focusedLineId.equals(line.lineId()))
                 .sorted(Comparator.comparing(ScheduleProductionLineDto::projectName,
                                 Comparator.nullsLast(String.CASE_INSENSITIVE_ORDER))
-                        .thenComparing(ScheduleProductionLineDto::lineName,
-                                Comparator.nullsLast(String.CASE_INSENSITIVE_ORDER)))
+                        .thenComparing(ScheduleProductionLineDto::lineId,
+                                Comparator.nullsLast(Comparator.naturalOrder())))
                 .forEach(line -> {
                     List<ScheduleProductionRunDto> lineRuns = data.runs().stream()
                             .filter(run -> Objects.equals(run.lineId(), line.lineId()))
@@ -267,7 +268,8 @@ final class ScheduleProductionGanttChart extends Div {
             block.setWidthFull();
             block.getStyle().set("grid-column", String.valueOf(dayIndex * shifts.size() + shiftIndex + 1))
                     .set("grid-row", "1");
-            block.getStyle().set("background-color", color(run.projectId()));
+            block.getStyle().set("background-color", ProjectColors.phase(run.projectId(), run.lineId(),
+                    projectLineIds(run.projectId())));
             block.getStyle().set("opacity", run.blocked() ? "0.55" : "1");
             block.setTooltipText(tooltip(run));
             track.add(block);
@@ -364,9 +366,13 @@ final class ScheduleProductionGanttChart extends Div {
         return values;
     }
 
-    private static String color(Long projectId) {
-        int hue = Math.floorMod(Objects.hashCode(projectId), 360);
-        return "hsl(" + hue + ", 60%, 42%)";
+    private List<Long> projectLineIds(Long projectId) {
+        return Stream.concat(
+                        data.lines().stream().filter(line -> Objects.equals(line.projectId(), projectId))
+                                .map(ScheduleProductionLineDto::lineId),
+                        data.runs().stream().filter(run -> Objects.equals(run.projectId(), projectId))
+                                .map(ScheduleProductionRunDto::lineId))
+                .toList();
     }
 
     private void addLegend(Div chart) {
@@ -377,7 +383,7 @@ final class ScheduleProductionGanttChart extends Div {
                 .forEach(project -> {
                     Span swatch = new Span();
                     swatch.addClassName("schedule-production-gantt__swatch");
-                    swatch.getStyle().set("background-color", color(project.projectId()));
+                    swatch.getStyle().set("background", ProjectColors.gradient(project.projectId()));
                     Span label = new Span(Objects.toString(project.projectName(),
                             I18n.t("schedule.analytics.unknownProject")));
                     Div item = new Div(swatch, label);

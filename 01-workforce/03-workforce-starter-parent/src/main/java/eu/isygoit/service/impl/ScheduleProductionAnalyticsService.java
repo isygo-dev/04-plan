@@ -1854,6 +1854,12 @@ public class ScheduleProductionAnalyticsService {
     }
 
     private ScheduleDependencyGraphDto graph(Data data, ProductionModelDto model) {
+        // Target and planned quantities of the whole schedule horizon, as computed with the result.
+        Map<Long, ScheduleProductionLineMetricDto> metrics = data.metrics() == null
+                || data.metrics().productionLines() == null ? Map.of()
+                : data.metrics().productionLines().stream().filter(value -> value.lineId() != null)
+                .collect(Collectors.toMap(ScheduleProductionLineMetricDto::lineId, value -> value,
+                        (left, right) -> left));
         List<ProductionLineDto> lines = model.getLines() == null ? List.of() : model.getLines();
         Set<Long> scheduledLines = data.runs().stream().map(ScheduleLineRun::getLineId)
                 .filter(Objects::nonNull).collect(Collectors.toSet());
@@ -1868,7 +1874,12 @@ public class ScheduleProductionAnalyticsService {
                     return new ScheduleDependencyGraphDto.Node(line.getId(), line.getCode(), line.getName(),
                             project == null ? null : project.getId(), project == null ? null : project.getName(),
                             project == null ? null : project.getColor(), depths.getOrDefault(line.getId(), 0),
-                            scheduledLines.contains(line.getId()), blockedLines.contains(line.getId()));
+                            scheduledLines.contains(line.getId()), blockedLines.contains(line.getId()),
+                            metrics.containsKey(line.getId()) ? metrics.get(line.getId()).targetQuantity() : null,
+                            metrics.containsKey(line.getId()) ? metrics.get(line.getId()).plannedQuantity() : null,
+                            actualQuantity(model, line.getId(), data.schedule().getStartDate(),
+                                    data.schedule().getEndDate().plusDays(1)),
+                            line.getUnit());
                 })
                 .sorted(Comparator.comparingInt((ScheduleDependencyGraphDto.Node node) -> node.depth())
                         .thenComparing(ScheduleDependencyGraphDto.Node::lineCode,

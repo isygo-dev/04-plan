@@ -236,7 +236,8 @@ public class ProductionDashboardView extends Div implements HasDynamicTitle {
         object.addClassName("schedule-production-dashboard__object");
         Button open = new Button(I18n.t("schedule.dashboard.alert.open"), VaadinIcon.ARROW_RIGHT.create(),
                 event -> openFinding(finding, scheduleId));
-        item.add(badge, text, object, open);
+        Span correction = new Span(I18n.t("schedule.finding.correction") + " : " + FindingCorrections.of(finding));
+        item.add(badge, text, correction, object, open);
         return item;
     }
 

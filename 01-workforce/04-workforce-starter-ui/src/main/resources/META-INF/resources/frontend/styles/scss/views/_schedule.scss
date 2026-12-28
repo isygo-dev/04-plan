@@ -1891,6 +1891,40 @@ $gantt-divider: #e6eef8;
     gap: var(--lumo-space-xs);
   }
 
+  &__progress {
+    display: flex;
+    align-items: center;
+    gap: var(--lumo-space-s);
+    font-size: var(--lumo-font-size-xxs);
+    font-weight: 700;
+
+    &--met {
+      color: #166534;
+    }
+
+    &--near {
+      color: #92400e;
+    }
+
+    &--short {
+      color: #b91c1c;
+    }
+  }
+
+  &__bar {
+    flex: 1;
+    height: 6px;
+    overflow: hidden;
+    border-radius: 3px;
+    background: var(--lumo-contrast-10pct);
+  }
+
+  &__bar-fill {
+    height: 100%;
+    border-radius: 3px;
+    background: currentColor;
+  }
+
   &__tag {
     display: inline-block;
     padding: 0.1rem 0.5rem;
@@ -1938,6 +1972,102 @@ $gantt-divider: #e6eef8;
     &--violated {
       background: var(--lumo-error-color-10pct);
       color: var(--lumo-error-text-color);
+    }
+  }
+  // state of each box: tint for the target reached, thick top band for the project phase
+  &__box {
+    border-top-width: 7px;
+
+    &--met {
+      background: #f0fdf4;
+    }
+
+    &--near {
+      background: #fffbeb;
+    }
+
+    &--short {
+      background: #fef2f2;
+    }
+  }
+
+  &__tag {
+    &--met {
+      background: #dcfce7;
+      color: #166534;
+    }
+
+    &--near {
+      background: #fef3c7;
+      color: #92400e;
+    }
+
+    &--short {
+      background: #fee2e2;
+      color: #b91c1c;
+    }
+  }
+
+  &__project {
+    background: #f8fafc;
+  }
+
+  &__title {
+    color: var(--project-color, var(--lumo-header-text-color));
+  }
+
+}
+
+.schedule-dependency-popover {
+  display: flex;
+  flex-direction: column;
+  gap: var(--lumo-space-xs);
+  min-width: 15rem;
+  color: var(--lumo-body-text-color);
+  font-size: var(--lumo-font-size-s);
+
+  &__title {
+    color: var(--lumo-header-text-color);
+    font-weight: 700;
+  }
+
+  &__project,
+  &__hint {
+    color: var(--lumo-secondary-text-color);
+    font-size: var(--lumo-font-size-xs);
+  }
+
+  &__row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--lumo-space-l);
+  }
+
+  &__value {
+    padding: 0.1rem 0.5rem;
+    border-radius: var(--lumo-border-radius-m);
+    font-weight: 700;
+    white-space: nowrap;
+
+    &--neutral {
+      background: #e2e8f0;
+      color: #0f172a;
+    }
+
+    &--met {
+      background: #dcfce7;
+      color: #166534;
+    }
+
+    &--near {
+      background: #fef3c7;
+      color: #92400e;
+    }
+
+    &--short {
+      background: #fee2e2;
+      color: #b91c1c;
     }
   }
 }

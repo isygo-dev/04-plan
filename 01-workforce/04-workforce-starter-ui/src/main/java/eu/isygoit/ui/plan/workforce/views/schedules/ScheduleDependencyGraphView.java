@@ -8,6 +8,8 @@ import com.vaadin.flow.component.html.Div;
 import com.vaadin.flow.component.html.H3;
 import com.vaadin.flow.component.html.Span;
 import com.vaadin.flow.component.icon.VaadinIcon;
+import com.vaadin.flow.component.popover.Popover;
+import com.vaadin.flow.component.popover.PopoverPosition;
 import com.vaadin.flow.component.shared.Tooltip;
 import eu.isygoit.dto.data.ScheduleDependencyGraphDto;
 import eu.isygoit.i18n.I18n;
@@ -34,8 +36,8 @@ final class ScheduleDependencyGraphView extends Div {
     /** Dependency types, in the order of the legend. */
     private static final List<String> TYPES =
             List.of("SEQUENTIAL", "QUANTITY", "TEMPORAL", "SIMULTANEOUS", "CONDITIONAL");
-    private static final int NODE_WIDTH = 190;
-    private static final int NODE_HEIGHT = 66;
+    private static final int NODE_WIDTH = 200;
+    private static final int NODE_HEIGHT = 78;
     private static final int COLUMN_GAP = 76;
     private static final int ROW_GAP = 22;
     /** Height of one lane under the boxes, for the arrows that jump over a column. */
@@ -99,6 +101,9 @@ final class ScheduleDependencyGraphView extends Div {
                         I18n.t("schedule.analytics.dependencies.downstream"),
                         I18n.t("schedule.analytics.dependencies.upstream"), "N"))));
         toolbar.add(tag(I18n.t("schedule.analytics.dependencies.violated"), "violated", null));
+        String target = I18n.t("schedule.analytics.dependencies.target");
+        toolbar.add(tag(target + " ≥ 100 %", "met", null), tag(target + " 80–99 %", "near", null),
+                tag(target + " < 80 %", "short", null));
         Button help = new Button(I18n.t("schedule.analytics.dependencies.help"), VaadinIcon.INFO_CIRCLE_O.create(),
                 event -> showHelp());
         help.addThemeVariants(ButtonVariant.LUMO_TERTIARY, ButtonVariant.LUMO_SMALL);
@@ -143,7 +148,7 @@ final class ScheduleDependencyGraphView extends Div {
 
         Div section = new Div();
         section.addClassName("schedule-dependency-graph__project");
-        section.getStyle().set("--project-color", color(own.get(0).projectId()));
+        section.getStyle().set("--project-color", ProjectColors.project(own.get(0).projectId()));
         H3 title = new H3(Objects.toString(own.get(0).projectName(),
                 I18n.t("schedule.analytics.unknownProject")));
         title.addClassName("schedule-dependency-graph__title");
@@ -252,13 +257,14 @@ final class ScheduleDependencyGraphView extends Div {
         box.addClassName("schedule-dependency-graph__box");
         box.getStyle().set("left", position.x() + "px").set("top", position.y() + "px")
                 .set("width", NODE_WIDTH + "px").set("height", NODE_HEIGHT + "px");
+        box.getStyle().set("--project-color", ProjectColors.phase(node.projectId(), node.lineId(), graph.nodes().stream()
+                .filter(value -> Objects.equals(value.projectId(), node.projectId()))
+                .map(ScheduleDependencyGraphDto.Node::lineId).toList()));
         String fullName = nodeLabel(node);
         Button name = new Button(fullName.startsWith(prefix) ? fullName.substring(prefix.length()) : fullName,
                 event -> onSelectLine.accept(node.lineId()));
         name.addClassName("schedule-dependency-graph__node");
         name.addThemeVariants(ButtonVariant.LUMO_TERTIARY_INLINE);
-        name.setTooltipText(fullName + " · " + Objects.toString(node.projectName(), "") + " · "
-                + I18n.t("schedule.analytics.dependencies.openInGantt"));
         Div footer = new Div();
         footer.addClassName("schedule-dependency-graph__footer");
         if (node.blocked()) {
@@ -277,8 +283,81 @@ final class ScheduleDependencyGraphView extends Div {
                     .filter(edge -> edge.conditional() && edge.downstreamLineId().equals(node.lineId()))
                     .forEach(edge -> footer.add(conditionButton(edge)));
         }
-        box.add(name, footer);
+        if (node.targetQuantity() != null && node.targetQuantity() > 0) {
+            box.addClassName("schedule-dependency-graph__box--" + level(node));
+        }
+        box.add(name, progress(node), footer);
+        details(box, node, fullName);
         return box;
+    }
+
+    /** Compact view on the box: how much of the target the result reaches. The figures are in the details card. */
+    private static Div progress(ScheduleDependencyGraphDto.Node node) {
+        Div progress = new Div();
+        progress.addClassName("schedule-dependency-graph__progress");
+        if (node.targetQuantity() == null || node.targetQuantity() <= 0) {
+            return progress;
+        }
+        long percent = percent(node);
+        Div fill = new Div();
+        fill.addClassName("schedule-dependency-graph__bar-fill");
+        fill.getStyle().set("width", Math.min(100, percent) + "%");
+        Div bar = new Div(fill);
+        bar.addClassName("schedule-dependency-graph__bar");
+        progress.addClassName("schedule-dependency-graph__progress--" + level(node));
+        progress.add(bar, new Span(percent + " %"));
+        return progress;
+    }
+
+    /** Card shown when the box is hovered or focused. */
+    private static void details(Div box, ScheduleDependencyGraphDto.Node node, String fullName) {
+        Div card = new Div();
+        card.addClassName("schedule-dependency-popover");
+        Span title = new Span(fullName);
+        title.addClassName("schedule-dependency-popover__title");
+        Span project = new Span(Objects.toString(node.projectName(), ""));
+        project.addClassName("schedule-dependency-popover__project");
+        card.add(title, project);
+        if (node.targetQuantity() != null) {
+            long planned = Objects.requireNonNullElse(node.plannedQuantity(), 0L);
+            String unit = " " + Objects.toString(node.unit(), "");
+            card.add(row("target", node.targetQuantity() + unit, "neutral"),
+                    row("planned", planned + unit
+                            + (node.targetQuantity() > 0 ? " (" + percent(node) + " %)" : ""), level(node)),
+                    row("actual", Objects.requireNonNullElse(node.actualQuantity(), 0L) + unit, "neutral"));
+            if (planned < node.targetQuantity()) {
+                card.add(row("missing", (node.targetQuantity() - planned) + unit, level(node)));
+            }
+        }
+        Span hint = new Span(I18n.t("schedule.analytics.dependencies.openInGantt"));
+        hint.addClassName("schedule-dependency-popover__hint");
+        card.add(hint);
+        Popover popover = new Popover(card);
+        popover.setTarget(box);
+        popover.setOpenOnClick(false);
+        popover.setOpenOnHover(true);
+        popover.setOpenOnFocus(true);
+        popover.setHoverDelay(200);
+        popover.setPosition(PopoverPosition.TOP);
+    }
+
+    private static Div row(String key, String value, String level) {
+        Span label = new Span(I18n.t("schedule.analytics.dependencies." + key));
+        Span figure = new Span(value);
+        figure.addClassNames("schedule-dependency-popover__value", "schedule-dependency-popover__value--" + level);
+        Div row = new Div(label, figure);
+        row.addClassName("schedule-dependency-popover__row");
+        return row;
+    }
+
+    private static long percent(ScheduleDependencyGraphDto.Node node) {
+        return Objects.requireNonNullElse(node.plannedQuantity(), 0L) * 100 / Math.max(1L, node.targetQuantity());
+    }
+
+    /** met: target reached; near: at least 80 %; short: below. */
+    private static String level(ScheduleDependencyGraphDto.Node node) {
+        long percent = percent(node);
+        return percent >= 100 ? "met" : percent >= 80 ? "near" : "short";
     }
 
     private Button conditionButton(ScheduleDependencyGraphDto.Edge edge) {
@@ -360,11 +439,6 @@ final class ScheduleDependencyGraphView extends Div {
     private static String nodeLabel(ScheduleDependencyGraphDto.Node node) {
         return node == null ? "" : Objects.toString(node.lineName(),
                 Objects.toString(node.lineCode(), String.valueOf(node.lineId())));
-    }
-
-    private static String color(Long projectId) {
-        int hue = Math.floorMod(Objects.hashCode(projectId), 360);
-        return "hsl(" + hue + ", 60%, 42%)";
     }
 
     private void showHelp() {

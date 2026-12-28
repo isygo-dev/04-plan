@@ -9,7 +9,8 @@ public record ScheduleDependencyGraphDto(List<Node> nodes, List<Edge> edges) {
     }
 
     public record Node(Long lineId, String lineCode, String lineName, Long projectId, String projectName,
-                       String projectColor, int depth, boolean hasRuns, boolean blocked) {
+                       String projectColor, int depth, boolean hasRuns, boolean blocked,
+                       Long targetQuantity, Long plannedQuantity, Long actualQuantity, String unit) {
     }
 
     public record Edge(Long upstreamLineId, Long downstreamLineId, String type, String label, boolean violated,

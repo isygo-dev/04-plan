@@ -1007,6 +1007,9 @@ public class ScheduleView extends Div {
         findingGrid.addColumn(value -> explanationText(value.message()))
                 .setHeader(I18n.t("schedule.finding.message"))
                 .setTooltipGenerator(value -> explanationText(value.message())).setFlexGrow(4).setResizable(true);
+        findingGrid.addColumn(FindingCorrections::of)
+                .setHeader(I18n.t("schedule.finding.correction"))
+                .setTooltipGenerator(FindingCorrections::of).setFlexGrow(4).setResizable(true);
         findingGrid.addColumn(value -> findingObjectTypeLabel(value.objectType()))
                 .setHeader(I18n.t("schedule.finding.objectType"))
                 .setTooltipGenerator(value -> findingObjectTypeLabel(value.objectType()))
