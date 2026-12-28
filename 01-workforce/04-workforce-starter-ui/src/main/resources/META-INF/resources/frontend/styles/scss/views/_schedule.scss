@@ -14,6 +14,17 @@ $gantt-soft-bg: #eef4fc;
 $gantt-card-bg: #ffffff;
 $gantt-divider: #e6eef8;
 
+.schedule-production-unavailable,
+.schedule-timefold-compatibility-warning {
+  display: block;
+  padding: var(--lumo-space-s) var(--lumo-space-m);
+  border-left: 3px solid var(--lumo-error-color);
+  border-radius: var(--lumo-border-radius-s);
+  color: var(--lumo-error-text-color);
+  background: var(--lumo-error-color-10pct);
+  white-space: normal;
+}
+
 // ---------------------------------------------------------------------------------------------------------------
 // Page shell
 // ---------------------------------------------------------------------------------------------------------------

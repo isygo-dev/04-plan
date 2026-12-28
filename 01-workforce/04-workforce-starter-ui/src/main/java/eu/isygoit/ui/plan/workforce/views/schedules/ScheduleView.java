@@ -1354,13 +1354,74 @@ public class ScheduleView extends Div {
     }
 
     private static String explanationText(String value) {
-        if (value == null || !value.startsWith("@")) {
+        if (value == null) {
             return value;
+        }
+        if (!value.startsWith("@")) {
+            return localizedSolverMessage(value);
         }
         // "@key" or "@key|arg0|arg1..."
         String[] parts = value.substring(1).split("\\|", -1);
         return parts.length == 1 ? I18n.t(parts[0])
                 : I18n.t(parts[0], (Object[]) java.util.Arrays.copyOfRange(parts, 1, parts.length));
+    }
+
+    private static String localizedSolverMessage(String value) {
+        String retrySuffix = " (retried with Timefold after CP-SAT returned UNKNOWN without a solution)";
+        if (value.endsWith(retrySuffix)) {
+            String original = value.substring(0, value.length() - retrySuffix.length());
+            return I18n.t("schedule.explanation.message.retriedWithTimefold", explanationText(original));
+        }
+        String hardScorePrefix = "Timefold ended with hard score ";
+        String hardScoreSuffix = " (hard violations remain; infeasibility is not proven)";
+        if (value.startsWith(hardScorePrefix) && value.endsWith(hardScoreSuffix)) {
+            String score = value.substring(hardScorePrefix.length(), value.length() - hardScoreSuffix.length());
+            return I18n.t("schedule.explanation.message.timefoldHardScore", score);
+        }
+        String requiredTasksPrefix = "Timefold terminated before assigning required task(s): ";
+        String requiredTasksSuffix = " (the incomplete solution is not usable)";
+        if (value.startsWith(requiredTasksPrefix) && value.endsWith(requiredTasksSuffix)) {
+            String tasks = value.substring(requiredTasksPrefix.length(),
+                    value.length() - requiredTasksSuffix.length());
+            return I18n.t("schedule.explanation.message.timefoldRequiredTasks", tasks);
+        }
+        String solveFinishedPrefix = "Solve finished: ";
+        if (value.startsWith(solveFinishedPrefix)) {
+            String status = solverStatusText(value.substring(solveFinishedPrefix.length()));
+            return I18n.t("schedule.explanation.message.solveFinished", status);
+        }
+        return switch (value) {
+            case "No solution found within the time limit", "Solver time limit was reached" ->
+                    I18n.t("schedule.explanation.message.noSolutionWithinTimeLimit");
+            case "Solver stop was requested" ->
+                    I18n.t("schedule.explanation.message.solverStopRequested");
+            case "The solver found no solution within the time limit; a constructive heuristic plan is returned "
+                    + "(valid but not optimised)" ->
+                    I18n.t("schedule.explanation.message.constructiveFallback");
+            case "Timefold is a heuristic engine: the plan is feasible, optimality is not proven" ->
+                    I18n.t("schedule.explanation.message.timefoldHeuristic");
+            case "Timefold terminated before the solution was fully initialized" ->
+                    I18n.t("schedule.explanation.message.timefoldUninitialized");
+            case "Timefold returned no score" ->
+                    I18n.t("schedule.explanation.message.timefoldNoScore");
+            case "No feasible assignment satisfies the active hard constraints" ->
+                    I18n.t("schedule.explanation.message.noFeasibleAssignment");
+            case "Timefold result after CP-SAT returned UNKNOWN without a solution" ->
+                    I18n.t("schedule.explanation.message.timefoldAfterCpSatUnknown");
+            default -> value;
+        };
+    }
+
+    private static String solverStatusText(String status) {
+        String key = switch (status) {
+            case "OPTIMAL" -> "schedule.explanation.solverStatus.optimal";
+            case "FEASIBLE" -> "schedule.explanation.solverStatus.feasible";
+            case "INFEASIBLE" -> "schedule.explanation.solverStatus.infeasible";
+            case "UNKNOWN" -> "schedule.explanation.solverStatus.unknown";
+            case "STOPPED_FEASIBLE" -> "schedule.explanation.solverStatus.stoppedFeasible";
+            default -> null;
+        };
+        return key == null ? status : I18n.t(key);
     }
 
     private Span productionOrderStatus(ScheduleOrderAllocationDto order) {
@@ -1988,12 +2049,13 @@ public class ScheduleView extends Div {
                 throw new IllegalStateException("No planning explanation was returned.");
             }
             ScheduleExplanationDto explanation = response.getBody();
-            dialog.add(new Span(explanation.summary()));
+            dialog.add(new Span(explanationText(explanation.summary())));
             Grid<ScheduleExplanationDto.Item> grid = new Grid<>(ScheduleExplanationDto.Item.class, false);
             grid.addColumn(ScheduleExplanationDto.Item::kind).setHeader(I18n.t("schedule.explanation.kind"));
             grid.addColumn(ScheduleExplanationDto.Item::code).setHeader(I18n.t("schedule.explanation.code"));
-            grid.addColumn(ScheduleExplanationDto.Item::message).setHeader(I18n.t("schedule.explanation.message"));
-            grid.addColumn(ScheduleExplanationDto.Item::suggestedAction)
+            grid.addColumn(item -> explanationText(item.message()))
+                    .setHeader(I18n.t("schedule.explanation.message"));
+            grid.addColumn(item -> explanationText(item.suggestedAction()))
                     .setHeader(I18n.t("schedule.explanation.suggestion"));
             SchedulePaging.paginate(grid, explanation.items());
             grid.addClassNames("schedule-grid", "schedule-grid--dialog");

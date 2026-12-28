@@ -2202,18 +2202,18 @@ public class ScheduleService extends CodeAssignableTenantService<Long, Schedule,
         if (job.getDiagnostics() != null && job.getDiagnostics().core() != null) {
             job.getDiagnostics().core().items().forEach(item -> items.add(new ScheduleExplanationDto.Item(
                     item.kind(), item.reasonCode(), nonBlank(item.message(),
-                    "The planning engine identified a conflicting " + item.kind().toLowerCase(Locale.ROOT) + "."),
+                    "@schedule.explanation.message.conflict"),
                     suggestionFor(item.reasonCode()))));
         }
         if (items.isEmpty()) {
             String summary = job.getDiagnostics() == null ? job.getMessage() : job.getDiagnostics().message();
             items.add(new ScheduleExplanationDto.Item("UNKNOWN", "GENERIC",
-                    nonBlank(summary, "The planning engine could not produce a feasible schedule."),
-                    "Review the blocking preflight findings, staffing capacity, and hard rule parameters."));
+                    nonBlank(summary, "@schedule.explanation.message.noFeasibleSchedule"),
+                    "@schedule.explanation.action.blockingFindings"));
         }
         String summary = job.getDiagnostics() == null ? job.getMessage() : job.getDiagnostics().message();
         return new ScheduleExplanationDto(schedule.getPlanJobId(),
-                nonBlank(summary, "The planning engine could not produce a feasible schedule."), items);
+                nonBlank(summary, "@schedule.explanation.message.noFeasibleSchedule"), items);
     }
 
     public List<MyScheduleDto> myPublishedSchedules(String tenant, String username) {
@@ -2286,20 +2286,20 @@ public class ScheduleService extends CodeAssignableTenantService<Long, Schedule,
 
     private String suggestionFor(String reasonCode) {
         if (reasonCode == null) {
-            return "Review the affected planning inputs and hard rules.";
+            return "@schedule.explanation.action.default";
         }
         return switch (reasonCode) {
             case "NO_ELIGIBLE_RESOURCE", "CAPACITY_EXCEEDED", "GROUP_CAPACITY_EXCEEDED" ->
-                    "Add eligible employees, review qualifications, or reduce required simultaneous coverage.";
+                    "@schedule.explanation.action.resourceCapacity";
             case "WINDOW_EMPTY", "HORIZON" ->
-                    "Review the shift time window and schedule period, including time-zone boundaries.";
+                    "@schedule.explanation.action.shiftWindow";
             case "CRITICAL_PATH_TOO_LONG" ->
-                    "Review the schedule horizon and hard timing constraints.";
+                    "@schedule.explanation.action.horizon";
             case "PIN_CONFLICT", "LOCKED_CONFLICT" ->
-                    "Review locked assignments and resolve conflicting fixed assignments.";
+                    "@schedule.explanation.action.lockedAssignments";
             case "CONSTRAINT" ->
-                    "Review the corresponding hard rule and confirm its parameters with the HR planner.";
-            default -> "Review the affected planning inputs and hard rules.";
+                    "@schedule.explanation.action.constraint";
+            default -> "@schedule.explanation.action.default";
         };
     }
 

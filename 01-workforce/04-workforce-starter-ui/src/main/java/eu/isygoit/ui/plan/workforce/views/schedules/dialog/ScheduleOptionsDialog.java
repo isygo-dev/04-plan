@@ -34,6 +34,7 @@ public class ScheduleOptionsDialog extends AbstractEditionDialog {
     private final ComboBox<OptimizationProfileDto> optimizationProfile =
             new ComboBox<>(I18n.t("schedule.options.strategy"));
     private final Span productionEngineWarning = new Span();
+    private final Span timefoldCompatibilityWarning = new Span();
     private final NumberField seconds = new NumberField(I18n.t("schedule.options.maxTime"));
     private final TextField seed = new TextField(I18n.t("schedule.options.seed"));
     private final com.vaadin.flow.component.checkbox.Checkbox allowUncovered =
@@ -78,7 +79,10 @@ public class ScheduleOptionsDialog extends AbstractEditionDialog {
         engine.setValue(schedule.engine());
         productionEngineWarning.addClassName("schedule-production-unavailable");
         productionEngineWarning.setVisible(false);
-        engine.addValueChangeListener(event -> refreshProductionEngineWarning());
+        timefoldCompatibilityWarning.addClassName("schedule-timefold-compatibility-warning");
+        timefoldCompatibilityWarning.setVisible(false);
+        timefoldCompatibilityWarning.getElement().setAttribute("role", "alert");
+        engine.addValueChangeListener(event -> refreshEngineWarnings());
         seconds.setTooltipText(I18n.t("schedule.dialog.tooltip.maxTime"));
         seconds.setMin(1);
         seconds.setMax(3600);
@@ -96,6 +100,7 @@ public class ScheduleOptionsDialog extends AbstractEditionDialog {
         configureBreakOptions();
         configureOptimizationProfile();
         form.add(WorkforceFieldHelp.of(engine, I18n.t("schedule.help.engine")), productionEngineWarning,
+                timefoldCompatibilityWarning,
                 WorkforceFieldHelp.of(optimizationProfile, I18n.t("schedule.help.strategy")),
                 WorkforceFieldHelp.of(seconds, I18n.t("schedule.help.maxTime")),
                 WorkforceFieldHelp.of(seed, I18n.t("schedule.help.seed")),
@@ -105,7 +110,7 @@ public class ScheduleOptionsDialog extends AbstractEditionDialog {
                 WorkforceFieldHelp.of(breakCoveragePolicy, I18n.t("schedule.help.breakCoveragePolicy")),
                 WorkforceFieldHelp.of(staggerWindow, I18n.t("schedule.help.breakStaggerWindow")),
                 WorkforceFieldHelp.of(minPresent, I18n.t("schedule.help.breakMinPresent")));
-        refreshProductionEngineWarning();
+        refreshEngineWarnings();
         addContent(form);
         addContent(solverSection());
     }
@@ -191,12 +196,14 @@ public class ScheduleOptionsDialog extends AbstractEditionDialog {
                 fallbackTimefold.getValue(), objectiveScale.getValue(), lexicographicMode.getValue());
     }
 
-    private void refreshProductionEngineWarning() {
+    private void refreshEngineWarnings() {
         boolean productionRequiresCpSat = Boolean.TRUE.equals(schedule.includeProduction());
         boolean selectedEngineUnsupported = engine.getValue() != null
                 && !"cp_sat".equalsIgnoreCase(engine.getValue());
         productionEngineWarning.setText(I18n.t("schedule.production.engineRequired"));
         productionEngineWarning.setVisible(productionRequiresCpSat && selectedEngineUnsupported);
+        timefoldCompatibilityWarning.setText(I18n.t("schedule.options.engine.timefoldWarning"));
+        timefoldCompatibilityWarning.setVisible("timefold".equalsIgnoreCase(engine.getValue()));
     }
 
     private void configureBreakOptions() {
