@@ -56,7 +56,7 @@ For a `-SNAPSHOT`, build locally with `mvn clean install -DskipTests`.
 <dependency>
     <groupId>eu.isygo-it.services</groupId>
     <artifactId>workforce-shared</artifactId>
-    <version>PLAN-1.0.261228-T0840</version>
+    <version>PLAN-1.0.261231</version>
 </dependency>
 ```
 
@@ -82,7 +82,7 @@ Use `service-stack-parent` (from `01-wams-stack`, see its README) as your parent
 <dependency>
     <groupId>eu.isygo-it.services</groupId>
     <artifactId><module>-starter-parent</artifactId>
-    <version>PLAN-1.0.261228-T0840</version>
+    <version>PLAN-1.0.261231</version>
 </dependency>
 ```
 
